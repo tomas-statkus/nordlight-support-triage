@@ -2,9 +2,10 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+# console.py lives at the repo root (eval/tests -> eval -> root).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-import console  # noqa: E402
+import console
 
 
 class ConsoleTests(unittest.TestCase):
