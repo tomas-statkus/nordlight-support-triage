@@ -86,6 +86,11 @@ def load_prompt():
     return raw
 
 
+def prompt_id(prompt):
+    """First 8 hex chars of the SHA-256 of the prompt: the version ID in results files."""
+    return hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:8]
+
+
 def to_bool(value):
     if isinstance(value, bool):
         return value
@@ -144,11 +149,11 @@ def cell(text, limit=80):
 
 def main():
     prompt = load_prompt()
-    prompt_id = hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:8]
+    prompt_version = prompt_id(prompt)
     with open(DATA_DIR / "tickets.csv", newline="", encoding="utf-8") as f:
         tickets = list(csv.DictReader(f))
 
-    print(f"{len(tickets)} tickets · model {MODEL} · prompt {prompt_id}")
+    print(f"{len(tickets)} tickets · model {MODEL} · prompt {prompt_version}")
     print("Warming up the model (not timed)...")
     try:
         classify(prompt, "", "Hello")
@@ -200,7 +205,7 @@ def main():
         "",
         f"- **Date:** {datetime.now():%Y-%m-%d %H:%M}",
         f"- **Model:** `{MODEL}` via Ollama, `think: false`, temperature 0, JSON schema",
-        f"- **Prompt version:** `{prompt_id}` (first 8 characters of the SHA-256 of the system prompt)",
+        f"- **Prompt version:** `{prompt_version}` (first 8 characters of the SHA-256 of the system prompt)",
         f"- **Tickets:** {n}, written for this evaluation and not used in the prompt; expected labels set before the run",
         "",
         "## Results",

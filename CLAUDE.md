@@ -4,7 +4,8 @@ Work is planned in "Nordlight to production: build guide", Parts A–R.
 Each task is one Part. Its "Done when" line is the acceptance test: don't call a Part done until that check passes.
 
 # Commands
-- Venv: `source service/.venv/bin/activate`
+- Venv (repo root): `source .venv/bin/activate`
+- `service/` doesn't exist yet: until it does, the only tests are `python -m unittest discover -s eval/tests` (includes the v3 prompt-hash check). The `service/` commands below apply once it's created.
 - Tests (no model needed, must stay under 10 s): `cd service && pytest -q`
 - One test file: `pytest service/tests/test_redact.py -q`
 - Lint: `ruff check service eval`
