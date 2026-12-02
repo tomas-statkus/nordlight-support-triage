@@ -9,7 +9,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-
 HERE = Path(__file__).resolve().parent
 RESULTS_DIR = HERE / "results"
 

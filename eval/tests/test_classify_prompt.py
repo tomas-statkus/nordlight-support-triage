@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import run_eval  # noqa: E402
+import run_eval
 
 EXPECTED_PROMPT_ID = "98522427"  # v3, see CLAUDE.md and README "Prompt versions"
 TRIAGE_WORKFLOW = Path(__file__).resolve().parents[2] / "workflows" / "support-triage.json"
