@@ -1,0 +1,29 @@
+# Nordlight support assistant
+
+Work is planned in "Nordlight to production: build guide", Parts A–R.
+Each task is one Part. Its "Done when" line is the acceptance test: don't call a Part done until that check passes.
+
+# Commands
+- Venv: `source service/.venv/bin/activate`
+- Tests (no model needed, must stay under 10 s): `cd service && pytest -q`
+- One test file: `pytest service/tests/test_redact.py -q`
+- Lint: `ruff check service eval`
+- Coverage: `pytest --cov=app` (80%+ for `pipeline/`)
+- Old evaluation tests: `pytest eval/tests -q`
+- Classifier evaluation (needs Ollama running): `python eval/run_eval.py --target service`
+- Run everything: `docker compose up`. On this Mac, Ollama runs natively, not in Docker: `http://host.docker.internal:11434`
+
+# Rules the code doesn't show
+- v1 is history: `workflows/` and `eval/results/results_v1-3.*` are never edited. v2 lives in `service/`.
+- The classify prompt is v3, hash 98522427. Changing it needs a new evaluation run and a new results file.
+- In cloud mode, redaction and the PII guard run before every Anthropic API call. Code that skips them is wrong.
+- Model output that doesn't parse fails closed: sensitive, high urgency, complex, so a person gets it.
+- Nothing reaches a customer without review, except grounded FAQ chat answers on taskwirehq.com.
+- Schema changes are new numbered files in `service/migrations/`. Never edit one that has been applied.
+- Test data is fictional: no real names, emails or order numbers in fixtures.
+- Secrets live in `.env` (gitignored) and Container Apps secrets. Never in code, logs or commits.
+
+# Gotchas
+- Ollama: temperature goes inside `options`; send `think: false` for qwen3.5:4b.
+- Azure Postgres: add `VECTOR` to `azure.extensions` before `CREATE EXTENSION vector`.
+- Known misses are documented, not hidden: ticket 3's route, and the "Rūtos" guard gap (`xfail`).
