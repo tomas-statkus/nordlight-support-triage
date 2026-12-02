@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pytest *)",
+      "Bash(ruff check *)"
+    ],
+    "ask": [
+      "Bash(git push *)",
+      "Bash(az *)",
+      "Bash(docker push *)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./**/.env)"
+    ]
+  }
+}
