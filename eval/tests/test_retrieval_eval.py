@@ -5,7 +5,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app import page, retrieval_metrics
-from run_retrieval_eval import load_articles, load_cases, parse_articles, rank_articles
+from run_retrieval_eval import (
+    LANGS,
+    load_articles,
+    load_cases,
+    load_lang_cases,
+    parse_articles,
+    prefixes_for,
+    rank_articles,
+    results_path,
+)
 
 
 class RetrievalEvaluationTests(unittest.TestCase):
@@ -24,6 +33,33 @@ return articles;"""
         articles = load_articles()
 
         self.assertEqual(len(load_cases(articles)), 18)
+
+    def test_each_language_has_the_same_18_cases_and_expected_articles(self):
+        articles = load_articles()
+        baseline = {case["id"]: case["expected"] for case in load_cases(articles)}
+
+        for lang in LANGS:
+            with self.subTest(lang=lang):
+                cases = load_lang_cases(articles, lang)
+                self.assertEqual({case["id"]: case["expected"] for case in cases}, baseline)
+                self.assertTrue(all(case["query"] for case in cases))
+
+    def test_lithuanian_originals_are_kept_verbatim(self):
+        cases = {case["id"]: case["query"] for case in load_lang_cases(load_articles(), "lt")}
+
+        self.assertTrue(cases["E02"].startswith("Laba diena, prieš 10 dienų pirkau kilimėlį"))
+
+    def test_unknown_language_is_rejected(self):
+        with self.assertRaises(ValueError):
+            load_lang_cases(load_articles(), "de")
+
+    def test_nomic_gets_task_prefixes_and_bge_m3_gets_none(self):
+        self.assertEqual(prefixes_for("nomic-embed-text:latest"), ("search_query: ", "search_document: "))
+        self.assertEqual(prefixes_for("bge-m3:latest"), ("", ""))
+
+    def test_baseline_keeps_dashboard_file_and_comparison_runs_get_their_own(self):
+        self.assertEqual(results_path("nomic-embed-text:latest", None).name, "retrieval_results.csv")
+        self.assertEqual(results_path("bge-m3:latest", "lt").name, "retrieval_results_bge-m3_lt.csv")
 
     def test_rank_articles_returns_top_k_by_cosine_similarity(self):
         articles = [{"title": "Returns"}, {"title": "Delivery"}, {"title": "Warranty"}]

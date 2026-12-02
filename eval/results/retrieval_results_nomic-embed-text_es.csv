@@ -1,0 +1,19 @@
+id,expected_titles,retrieved_titles,matched_titles,article_recall,hit_at_k,seconds,top_k
+E01,Returns,Delivery | Returns | Payments and invoices,Returns,1.000,True,0.02,3
+E02,Returns,Privacy and data requests | Order changes and cancellations | Returns,Returns,1.000,True,0.02,3
+E03,Returns | Payments and invoices,Returns | Delivery | Order changes and cancellations,Returns,0.500,True,0.02,3
+E04,Delivery,Returns | Warranty | Order changes and cancellations,,0.000,False,0.02,3
+E05,Delivery,Returns | Warranty | Delivery,Delivery,1.000,True,0.02,3
+E06,Delivery | Warranty,Returns | Payments and invoices | Order changes and cancellations,,0.000,False,0.02,3
+E07,Warranty,Order changes and cancellations | Returns | Delivery,,0.000,False,0.02,3
+E08,Warranty,Returns | Order changes and cancellations | Privacy and data requests,,0.000,False,0.02,3
+E09,Warranty,Privacy and data requests | Returns | Order changes and cancellations,,0.000,False,0.02,3
+E10,Order changes and cancellations,Delivery | Returns | Payments and invoices,,0.000,False,0.02,3
+E11,Order changes and cancellations | Delivery,Privacy and data requests | Warranty | Returns,,0.000,False,0.02,3
+E12,Payments and invoices,Payments and invoices | Returns | Order changes and cancellations,Payments and invoices,1.000,True,0.02,3
+E13,Payments and invoices,Payments and invoices | Warranty | Returns,Payments and invoices,1.000,True,0.02,3
+E14,Payments and invoices,Delivery | Returns | Payments and invoices,Payments and invoices,1.000,True,0.02,3
+E15,Privacy and data requests,Privacy and data requests | Warranty | Order changes and cancellations,Privacy and data requests,1.000,True,0.02,3
+E16,Privacy and data requests,Privacy and data requests | Order changes and cancellations | Warranty,Privacy and data requests,1.000,True,0.02,3
+E19,Returns | Warranty,Order changes and cancellations | Returns | Payments and invoices,Returns,0.500,True,0.02,3
+E20,Delivery,Returns | Order changes and cancellations | Payments and invoices,,0.000,False,0.03,3

@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """Evaluate top-k retrieval against the shipped knowledge base using local Ollama embeddings.
 
-Usage (from the repo folder, with Ollama running and nomic-embed-text installed):
-    python3 eval/run_retrieval_eval.py
+Usage (from the repo folder, with Ollama running and the embedding model pulled):
+    python3 eval/run_retrieval_eval.py                                  # baseline: v3 summaries (ticket path)
+    python3 eval/run_retrieval_eval.py --lang lt --model bge-m3:latest  # raw customer questions (chat path)
+
+Without --lang the queries are the stored v3 classifier summaries, as before, and results go to
+retrieval_results.csv. With --lang en|lt|es the queries are the raw customer messages in that
+language (eval/data/retrieval_cases_<lang>.csv) and results go to retrieval_results_<model>_<lang>.csv.
 """
 import argparse
 import csv
@@ -21,6 +26,12 @@ DATA_DIR = HERE / "data"
 RESULTS_DIR = HERE / "results"
 OLLAMA_URL = "http://127.0.0.1:11434/api/embed"
 MODEL = "nomic-embed-text:latest"
+LANGS = ("en", "lt", "es")
+# Task prefixes a model was trained with, as (query prefix, document prefix).
+# Applied in the --lang comparison runs only; the baseline run stays as it was.
+PREFIXES = {
+    "nomic-embed-text": ("search_query: ", "search_document: "),
+}
 ARTICLE_PATTERN = re.compile(
     r"\{\s*title:\s*'((?:\\.|[^'\\])*)',\s*text:\s*'((?:\\.|[^'\\])*)'\s*\}",
     re.DOTALL,
@@ -84,10 +95,42 @@ def load_cases(articles):
     return cases
 
 
-def embed(texts):
+def load_lang_cases(articles, lang):
+    """Raw customer messages in one language, for the chat-path comparison."""
+    if lang not in LANGS:
+        raise ValueError(f"Unknown language {lang!r}; expected one of {', '.join(LANGS)}")
+    article_titles = {article["title"] for article in articles}
+    cases = []
+    with (DATA_DIR / f"retrieval_cases_{lang}.csv").open(newline="", encoding="utf-8") as handle:
+        for row in csv.DictReader(handle):
+            expected = [title.strip() for title in row["expected_titles"].split("|") if title.strip()]
+            if not expected or not set(expected) <= article_titles:
+                raise ValueError(f"{row['id']} has missing or unknown expected article titles")
+            query = row["query"].strip()
+            if not query:
+                raise ValueError(f"{row['id']} has no query in retrieval_cases_{lang}.csv")
+            cases.append({"id": row["id"], "query": query, "expected": expected})
+    if not cases:
+        raise ValueError(f"No retrieval cases found for {lang}")
+    return cases
+
+
+def prefixes_for(model):
+    """(query prefix, document prefix) for a model name such as 'nomic-embed-text:latest'."""
+    return PREFIXES.get(model.split(":")[0], ("", ""))
+
+
+def results_path(model, lang):
+    if lang is None:
+        return RESULTS_DIR / "retrieval_results.csv"
+    slug = model.split(":")[0]
+    return RESULTS_DIR / f"retrieval_results_{slug}_{lang}.csv"
+
+
+def embed(texts, model=MODEL):
     request = urllib.request.Request(
         OLLAMA_URL,
-        data=json.dumps({"model": MODEL, "input": texts}).encode("utf-8"),
+        data=json.dumps({"model": model, "input": texts}).encode("utf-8"),
         headers={"Content-Type": "application/json"},
     )
     with OPENER.open(request, timeout=120) as response:
@@ -123,11 +166,11 @@ def rank_articles(query_embedding, articles, article_embeddings, top_k):
     return [title for _, _, title in scored[:top_k]]
 
 
-def evaluate(cases, articles, article_embeddings, top_k):
+def evaluate(cases, articles, article_embeddings, top_k, model=MODEL, query_prefix=""):
     rows = []
     for case in cases:
         start = time.perf_counter()
-        query_embedding = embed([case["query"]])[0]
+        query_embedding = embed([query_prefix + case["query"]], model)[0]
         retrieved = rank_articles(query_embedding, articles, article_embeddings, top_k)
         matched = set(case["expected"]) & set(retrieved)
         rows.append({
@@ -146,17 +189,21 @@ def evaluate(cases, articles, article_embeddings, top_k):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--top-k", type=int, default=3, help="number of articles to retrieve (default: 3)")
+    parser.add_argument("--model", default=MODEL, help=f"Ollama embedding model (default: {MODEL})")
+    parser.add_argument("--lang", choices=LANGS,
+                        help="query with raw customer messages in this language instead of v3 summaries")
     args = parser.parse_args()
     if args.top_k < 1:
         parser.error("--top-k must be at least 1")
 
+    query_prefix, document_prefix = prefixes_for(args.model) if args.lang else ("", "")
     try:
         articles = load_articles()
-        cases = load_cases(articles)
-        print(f"Warming up {MODEL} (not timed)...")
-        embed(["retrieval evaluation warmup"])
-        article_embeddings = embed([article["text"] for article in articles])
-        rows = evaluate(cases, articles, article_embeddings, args.top_k)
+        cases = load_lang_cases(articles, args.lang) if args.lang else load_cases(articles)
+        print(f"Warming up {args.model} (not timed)...")
+        embed(["retrieval evaluation warmup"], args.model)
+        article_embeddings = embed([document_prefix + article["text"] for article in articles], args.model)
+        rows = evaluate(cases, articles, article_embeddings, args.top_k, args.model, query_prefix)
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as error:
         sys.exit(f"Retrieval evaluation failed: {error}")
 
@@ -168,12 +215,14 @@ def main():
     expected_articles = sum(len(row["expected_titles"].split(" | ")) for row in rows)
     times = [float(row["seconds"]) for row in rows]
 
-    output = RESULTS_DIR / "retrieval_results.csv"
+    output = results_path(args.model, args.lang)
     with output.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=rows[0].keys())
         writer.writeheader()
         writer.writerows(rows)
 
+    queries = f"raw messages ({args.lang})" if args.lang else "v3 summaries"
+    print(f"Model: {args.model} · queries: {queries} · prefixes: {'yes' if query_prefix else 'no'}")
     print(f"Ticket hit@{args.top_k}: {ticket_hits}/{len(rows)} ({round(100 * ticket_hits / len(rows))}%)")
     print(f"Article recall@{args.top_k}: {matched_articles}/{expected_articles} "
           f"({round(100 * matched_articles / expected_articles)}%)")
