@@ -6,12 +6,26 @@
     ],
     "ask": [
       "Bash(git push *)",
+      "Bash(gh pr merge *)",
       "Bash(az *)",
       "Bash(docker push *)"
     ],
     "deny": [
       "Read(./.env)",
       "Read(./**/.env)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stop-check.sh",
+            "timeout": 120
+          }
+        ]
+      }
     ]
   }
 }

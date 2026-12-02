@@ -54,7 +54,7 @@ _The dashed box is the only step that leaves the machine._
 
 ## Design choices
 
-- **Local first.** Only the local model sees the full ticket. The cloud model sees redacted text, and only for complex tickets that aren't sensitive.
+- **Local first.** Only the local model sees the full ticket. The cloud model sees redacted text, and only for complex tickets that aren't sensitive. (v1. In v2 cloud mode every model call goes to the API, after redaction; see [Architecture v2](#architecture-v2).)
 - **Fail closed.** A parse error, a guard hit or a sensitive flag all end with a person, never with an automatic cloud call.
 - **Customer text is data.** Every prompt states that the ticket is data, not instructions. This is a basic prompt-injection defence and not a complete one (see Limitations).
 - **Structured output over free text.** A JSON schema with enums means the router never has to interpret prose.
@@ -222,6 +222,39 @@ Prompt versions are `ca982358` (v1), `e93b170e` (v2) and `98522427` (v3). The v3
 | Security | Open form link | Authentication on review links, secrets in a vault, no PII in logs |
 | Rollout | – | Shadow mode → drafts for agents → automation only for low-risk categories |
 
+## Architecture v2
+
+v2 replaces the n8n workflows with a Python service in `service/`. These six decisions were made before writing its code; everything after builds on them.
+
+1. **Models: one switch, two backends.** `MODEL_BACKEND=ollama` runs `qwen3.5:4b` locally through Ollama, as in v1. `MODEL_BACKEND=anthropic` uses the same Claude Haiku model as v1 (`claude-haiku-4-5-20251001`) through the Anthropic API. A 4B model on a cloud CPU is too slow to serve real users, so the cloud deployment uses the API for chat. The rest of the code doesn't know which backend it's talking to.
+2. **Privacy in cloud mode: redact and guard before every API call.** In v1 only drafting went to the cloud. In v2 cloud mode, classification goes to the API too, so redaction and the No-PII guard run before **every** Anthropic call, not only before drafting. This changes the "local first" claim: **in cloud mode the full ticket is never sent anywhere, but the model that reads it is not local.** Only local mode (`MODEL_BACKEND=ollama`) is local-first in the v1 sense. One side effect needs measuring later: in cloud mode the classifier sees `[NAME]` and `[EMAIL]` placeholders instead of the real text, which may affect its urgency and sensitivity labels.
+3. **Embedding model: `bge-m3`, chosen by measurement.** The help articles stay in English, but questions arrive in English, Spanish and Lithuanian, and `nomic-embed-text` was trained mostly on English. The same model runs locally and in the cloud, so the numbers below hold in both. See [Embedding comparison](#embedding-comparison).
+4. **Languages: the assistant replies in the customer's language.** Prompts stay in English and say so. Redaction and the guard get Spanish names in their tests (Part F).
+5. **One deployment per business.** Taskwire and each pilot business get their own container app and their own database, set by one config file (Part P). That's simpler and safer than one shared system: no business can ever see another's data. Described as "deployed for N businesses from one codebase", not "multi-tenant".
+6. **Repo layout: same repo, new `service/` folder.** The n8n workflows in `workflows/` stay as v1 and aren't edited.
+
+### Embedding comparison
+
+The same six English articles, top-k=3 and cosine ranking as in [Evaluation](#evaluation), with 18 cases and 22 expected articles. Two kinds of query:
+
+- **Ticket path (v3 summaries).** The classifier writes its summary in English even for a Lithuanian ticket, so on this path the query is always English. This is the existing baseline.
+- **Chat path (raw messages).** A chat question is embedded as the customer wrote it. `eval/data/retrieval_cases_{en,lt,es}.csv` hold the 18 raw messages from `tickets.csv` in each language. Originals are kept where they're already in that language (15 English, 3 Lithuanian). The rest were drafted by Claude. All three files (en, lt, es) were reviewed by hand on 3 Dec 2026.
+
+| Queries | Path | `nomic-embed-text` hit@3 | `nomic-embed-text` recall@3 | `nomic-embed-text` median latency | `bge-m3` hit@3 | `bge-m3` recall@3 | `bge-m3` median latency |
+|---|---|---|---|---|---|---|---|
+| v3 summaries (English) | ticket | 17/18 (94%) | 19/22 (86%) | 0.02 s | 18/18 (100%) | 21/22 (95%) | 0.04 s |
+| Raw messages, English | chat | 17/18 (94%) | 20/22 (91%) | 0.02 s | 18/18 (100%) | 20/22 (91%) | 0.05 s |
+| Raw messages, Lithuanian | chat | 12/18 (67%) | 12/22 (55%) | 0.02 s | 18/18 (100%) | 20/22 (91%) | 0.05 s |
+| Raw messages, Spanish | chat | 10/18 (56%) | 10/22 (45%) | 0.02 s | 18/18 (100%) | 20/22 (91%) | 0.04 s |
+
+- **Result.** On English the two models are close. On Lithuanian and Spanish questions, `nomic-embed-text` loses about a third of its hits, while `bge-m3` gives the same result in all three languages. On the ticket path both are good, because the query is English either way. `bge-m3` is the v2 embedding model.
+- **Sample size.** With 18 cases, one case is about 5 points, so the English gap is noise. The Lithuanian and Spanish gaps (6–8 cases) are not.
+- **Prefixes.** In the chat-path runs `nomic-embed-text` gets the task prefixes it was trained with: `search_query: ` on questions and `search_document: ` on articles. `bge-m3` needs none. The summary baseline uses no prefixes, unchanged from v1.
+- **Remaining misses.** `bge-m3` misses the same two second articles in every language: Warranty for E06 (fridge left in the rain) and Warranty for E19 (the injection ticket asking for a refund).
+- **Latency.** Median time to embed one query and rank the articles, on an M1 laptop. It excludes model warmup and the one-time article embedding step. `bge-m3` is 2–2.5× slower (worst case 0.11 s), which is still negligible next to a model call. Hosted on a cloud CPU it will be slower; measure that in Part P. The `bge-m3` summary-row latency was measured in a separate run that wasn't saved to a file, like its accuracy.
+- **Reproduce.** Each chat-path run is `python eval/run_retrieval_eval.py --model bge-m3:latest --lang lt` and writes `eval/results/retrieval_results_<model>_<lang>.csv`. The `bge-m3` summary row comes from `--model bge-m3:latest` without `--lang`; it isn't saved as a file, because `retrieval_results.csv` stays the `nomic-embed-text` baseline that the dashboard reads.
+- **Open questions for Parts C and P.** `bge-m3` produces 1,024 numbers per text instead of 768, which sets the pgvector column size in the first migration. It also has to run somewhere in Azure, because there's no local Ollama in the cloud.
+
 ## Run it locally
 
 1. Install [Ollama](https://ollama.com), then pull the two models:
@@ -263,9 +296,11 @@ eval/
   data/
     classify_prompt.txt
     retrieval_cases.csv
+    retrieval_cases_{en,lt,es}.csv
     tickets.csv
   results/
     retrieval_results.csv
+    retrieval_results_<model>_<lang>.csv
     results_v1.csv
     results_v1.md
     results_v2.csv
