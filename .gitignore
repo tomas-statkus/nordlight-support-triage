@@ -2,3 +2,4 @@
 __pycache__/
 CLAUDE.local.md
 .env
+.venv/
