@@ -203,6 +203,7 @@ Prompt versions are `ca982358` (v1), `e93b170e` (v2) and `98522427` (v3). The v3
 - The knowledge base is six short invented articles.
 - PII detection is regexes plus the name from the form's Name field. It will miss addresses, unusual formats and any other person named in the message. Short first names in another grammatical case also get past the guard ("Rūta" → "Rūtos" doesn't contain the stem "rūta"). A proper fix needs a lemmatiser, not more regex.
 - The prompt-injection defence is one instruction in the prompt, tested on three tickets (one smoke test, two in the evaluation). That's a sanity check, not a red-team.
+- Redaction and the guard only know the customer's own name, so other people's names in a message (a neighbour, a courier) can still reach the cloud model. That's v1 behaviour, carried over to v2 (a strict `xfail` in `service/tests/test_guard.py` pins it). Part I's injection and privacy questions should include one such case.
 - It runs a small local model on a laptop at about 10 s per step. Throughput hasn't been tested.
 - The vector store is in memory.
 - Review links are signed by n8n, so they can't be guessed, but anyone who has the link can submit a decision. There is no reviewer login and no record of who decided.
@@ -262,6 +263,30 @@ Postgres 16 with pgvector replaces n8n's in-memory store. `docker compose up -d 
 - **Migrations.** `service/migrations/NNN_name.sql` are applied in order at start-up (or with `python -m app.db.migrate`). Each one is recorded with a checksum in `schema_migrations`, so it runs once, and an edited applied file stops start-up. An advisory lock stops two replicas from migrating at once.
 - **Knowledge base.** `kb/<collection>/*.md` is the source. `python -m scripts.load_kb` embeds only new or changed articles (the content hash or the embedding model differs) and deletes articles whose file is gone. Retrieval is `ORDER BY embedding <=> query LIMIT 3` within one collection, an exact scan for now.
 - **Ticket ids** are UUIDs: they appear in review links and email threads, so they must not be guessable. Internal ids are bigint identities.
+
+### Model layer (Part D)
+
+One interface, two backends (`service/app/llm/`). The pipeline calls `classify(ticket)`, `draft(ticket, articles)` and `embed(texts)` and never knows which model answers. `MODEL_BACKEND` picks `ollama` (`qwen3.5:4b`) or `anthropic`. The cloud model comes from `ANTHROPIC_MODEL` and is now `claude-haiku-5-5`, replacing Haiku 4.5 from decision 1.
+
+- **Privacy at the boundary.** The Anthropic backend itself redacts the customer's message and runs the No-PII guard on exactly what it is about to send, so no caller can skip it. A guard hit sends nothing and fails closed with a readable reason. Both are line-for-line ports of the v1 code nodes (`service/app/pipeline/`); the same inputs were run through the original JavaScript and the port with identical results. The guard checks patterns on everything sent and the name stem only on the customer's text, as in v1. Checking our own text too would block every customer called Ona, because "personal" contains "ona".
+- **Structured output.** Ollama gets the `Labels` schema as `format`, as in v1. Anthropic gets it through structured outputs (`output_config.format`, schema closed to extra keys). Either way the output is validated with pydantic.
+- **Fail closed.** Unparseable output, a timeout, a 429 or 5xx after one retry, a refusal, truncated output or a guard block all give the v1 fallback labels (sensitive, high urgency, complex), so a person gets the ticket, with the reason. A failed draft gives no text and a reason. Every call reports model, latency, tokens and attempts for Part O.
+- **No temperature in the cloud.** The Anthropic SDK in use sends API version `2026-10-21`, which no longer accepts `temperature`. Cloud labels can therefore vary between runs of the same ticket. Part G's cloud evaluation measures that. Locally, classification stays at temperature 0.
+- **One classify prompt.** `service/prompts/classify.txt` is a decoded copy of the v3 prompt, because the service image (Part J) is built from `service/` and won't contain `eval/`. A test checks it matches `eval/data/classify_prompt.txt` word for word, and start-up refuses any classify prompt whose hash isn't `98522427`. Part J must copy `service/prompts/`. There is one draft prompt for both backends: the v1 local prompt (reply in the customer's language) plus the v1 cloud rule to keep placeholders such as `[NAME]`.
+
+**Parity with the v3 evaluation (the Part D check).** `cd service && python -m scripts.classify_parity` classifies the 20 evaluation tickets with the service's Ollama backend, applies the same two post-rules as `run_eval.py`, and compares with `eval/results/results_v3.csv`. Run on 4 Dec 2026 (Ollama 0.40.16, `qwen3.5:4b`):
+
+| Field | Same as results_v3 |
+|---|---|
+| category | 20/20 |
+| urgency | 20/20 |
+| sensitive | 20/20 |
+| complexity | 20/20 |
+| route | 20/20 |
+| model alone: sensitive | 20/20 |
+| number of requests | 20/20 |
+
+No differences, and all 20 summaries are word for word the same, as expected at temperature 0 with the same prompt, schema and user text. Latency in this run was a median of 7.4 s and a worst of 12.3 s per ticket (v3: 5.3 s and 7.1 s). The request is the same apart from `keep_alive`, so the gap most likely comes from the machine's load or the Ollama version. It wasn't investigated. The cloud backend has no parity run yet: its labels will differ (another model, redacted text, no temperature), and Part G measures them.
 
 ## Run it locally
 

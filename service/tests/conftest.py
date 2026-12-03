@@ -4,11 +4,20 @@ its own throwaway database, so tests never touch DATABASE_URL's data.
 
 No TEST_DATABASE_URL, or a server that doesn't answer: the db tests are skipped, so
 `pytest -q` passes with no Docker. NORDLIGHT_REQUIRE_DB=1 (CI) turns that skip into a failure.
+
+Model calls: no test reaches a real model or API (the Stop hook runs these tests). An autouse
+fixture makes every real HTTP transport raise, for httpx (Ollama) and httpx2 (the Anthropic SDK);
+fakes built on MockTransport don't use those transports and still work. Tests marked `live` are
+the exception, and they run only with NORDLIGHT_LIVE=1 in the shell environment (deliberately not
+read from .env, so a value left there can't make the Stop hook spend money).
 """
 
+import os
 import uuid
 from collections.abc import Iterator
 
+import httpx
+import httpx2
 import psycopg
 import pytest
 from psycopg import sql
@@ -57,3 +66,23 @@ def database_url(admin_url: str) -> Iterator[str]:
 def migrated_url(database_url: str) -> str:
     migrate_url(database_url)
     return database_url
+
+
+class RealNetworkCall(AssertionError):
+    pass
+
+
+@pytest.fixture(autouse=True)
+def no_real_model_calls(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    if request.node.get_closest_marker("live"):
+        return
+
+    def refuse(self, http_request):  # same signature as the transports' method
+        raise RealNetworkCall(f"A test tried a real HTTP call to {http_request.url}; use a fake or mark it live")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", refuse)
+    monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", refuse)
+
+
+def live_enabled() -> bool:
+    return os.environ.get("NORDLIGHT_LIVE") == "1"

@@ -1,0 +1,216 @@
+"""AnthropicBackend with a real SDK client on a fake API (httpx2.MockTransport): nothing leaves the
+machine, but the SDK's own retry, error types and response parsing are exercised."""
+
+import json
+
+import anthropic
+import httpx2
+import pytest
+
+from app.llm.anthropic_backend import MAX_TOKENS, AnthropicBackend, labels_output_format
+from app.llm.base import FAIL_CLOSED, TicketText
+from app.llm.ollama_backend import labels_format_schema
+from app.llm.prompts import load_prompts
+
+LABELS = {
+    "summary": "Customer was charged twice and wants a refund.",
+    "requests": ["refund the duplicate payment"],
+    "category": "payment",
+    "urgency": "high",
+    "sensitive": False,
+    "complexity": "simple",
+}
+TICKET = TicketText(
+    "Ona Petrauskienė", "NL-30112", "Hi, Ona Petrauskienė here (ona.test@example.lt). I was charged twice."
+)
+
+
+def message(text, stop_reason="end_turn", **extra):
+    body = {
+        "id": "msg_test",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-haiku-5-5",
+        "content": [{"type": "text", "text": text}],
+        "stop_reason": stop_reason,
+        "stop_sequence": None,
+        "usage": {"input_tokens": 700, "output_tokens": 60},
+        **extra,
+    }
+    return httpx2.Response(200, json=body)
+
+
+def api_error(status, kind="api_error"):
+    body = {"type": "error", "error": {"type": kind, "message": "fake"}}
+    return httpx2.Response(status, json=body, headers={"retry-after-ms": "1"})  # so the retry is instant
+
+
+class FakeApi:
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.requests = []
+
+    def handler(self, request):
+        self.requests.append(request)
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    def bodies(self):
+        return [json.loads(r.content) for r in self.requests]
+
+    def backend(self, embedder=None):
+        http = anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(self.handler))
+        client = anthropic.Anthropic(api_key="test-key", max_retries=1, http_client=http)
+        return AnthropicBackend("test-key", "claude-haiku-5-5", load_prompts(), embedder, client=client)
+
+
+@pytest.fixture
+def instant_backoff(monkeypatch):
+    """Retries after a timeout or connection error have no retry-after header; skip the SDK's 0.5 s wait."""
+    monkeypatch.setattr(anthropic._base_client, "INITIAL_RETRY_DELAY", 0.001)
+
+
+def test_the_classify_request_is_redacted_structured_and_has_no_sampling_parameters():
+    fake = FakeApi(message(json.dumps(LABELS)))
+    fake.backend().classify(TICKET)
+
+    (body,) = fake.bodies()
+    assert body["model"] == "claude-haiku-5-5"
+    assert body["max_tokens"] == MAX_TOKENS == 4096
+    assert body["thinking"] == {"type": "disabled"}
+    assert body["system"] == load_prompts().classify
+    assert body["output_config"] == {"format": labels_output_format()}
+    assert body["messages"] == [
+        {"role": "user", "content": "Order: NL-30112\n\nHi, [NAME] [NAME] here ([EMAIL]). I was charged twice."}
+    ]
+    for rejected_by_api_2026_10_21 in ("temperature", "top_p", "top_k"):
+        assert rejected_by_api_2026_10_21 not in body
+    assert "tools" not in body and "tool_choice" not in body
+
+
+def test_the_output_schema_is_the_labels_schema_closed_to_extra_keys():
+    assert labels_output_format() == {
+        "type": "json_schema",
+        "schema": {**labels_format_schema(), "additionalProperties": False},
+    }
+
+
+def test_a_valid_answer_gives_labels_and_stats():
+    result = FakeApi(message(json.dumps(LABELS))).backend().classify(TICKET)
+
+    assert not result.failed_closed
+    assert result.labels.category == "payment"
+    stats = result.stats
+    assert (stats.model, stats.input_tokens, stats.output_tokens, stats.attempts) == ("claude-haiku-5-5", 700, 60, 1)
+
+
+def test_a_guard_hit_sends_nothing_and_fails_closed():
+    # The redactor replaces "Petrauskienė" but not the genitive "Petrauskienės"; the guard catches it.
+    ticket = TicketText("Ona Petrauskienė", "NL-30112", "Tai Petrauskienės užsakymas. Mokėjau du kartus.")
+    fake = FakeApi()
+    result = fake.backend().classify(ticket)
+
+    assert fake.requests == []
+    assert result.failed_closed and result.labels == FAIL_CLOSED
+    assert result.reason == "PII guard blocked the cloud call: name"
+    assert result.stats.attempts == 0
+
+
+def test_a_short_name_is_not_blocked_by_our_own_template_words():
+    # "ona" is inside "personal"; the name check looks only at the customer's text.
+    fake = FakeApi(message(json.dumps(LABELS)))
+    result = fake.backend().draft(TicketText("Ona Kairė", None, "Where is my lamp?"), "[Delivery] personal tracking")
+    assert result.text is not None and len(fake.requests) == 1
+
+
+def test_a_429_is_retried_once_by_the_sdk():
+    fake = FakeApi(api_error(429, "rate_limit_error"), message(json.dumps(LABELS)))
+    result = fake.backend().classify(TICKET)
+
+    assert not result.failed_closed
+    assert result.stats.attempts == 2
+    assert len(fake.requests) == 2
+
+
+@pytest.mark.parametrize("status", [500, 503, 529])
+def test_a_second_5xx_fails_closed_with_the_reason(status):
+    fake = FakeApi(api_error(status), api_error(status))
+    result = fake.backend().classify(TICKET)
+
+    assert result.failed_closed
+    assert result.reason == f"HTTP {status} after retry"
+    assert len(fake.requests) == 2
+
+
+def test_a_bad_request_is_not_retried_and_says_so(caplog):
+    fake = FakeApi(api_error(400, "invalid_request_error"))
+    result = fake.backend().classify(TICKET)
+
+    assert (result.failed_closed, result.reason, len(fake.requests)) == (True, "model rejected the request (400)", 1)
+    assert "Anthropic rejected the request: HTTP 400" in caplog.text
+    assert "test-key" not in caplog.text
+
+
+def test_a_timeout_is_retried_once_then_fails_closed(instant_backoff):
+    fake = FakeApi(httpx2.ReadTimeout("slow"), httpx2.ReadTimeout("slow"))
+    result = fake.backend().classify(TICKET)
+
+    assert (result.failed_closed, result.reason, len(fake.requests)) == (True, "timeout", 2)
+
+
+def test_the_api_unreachable_fails_closed(instant_backoff):
+    fake = FakeApi(httpx2.ConnectError("refused"), httpx2.ConnectError("refused"))
+    result = fake.backend().classify(TICKET)
+
+    assert (result.failed_closed, result.reason) == (True, "Anthropic unreachable after retry")
+
+
+def test_a_refusal_fails_closed_with_its_category():
+    refusal = {"type": "refusal", "category": "cyber", "explanation": "fake"}
+    result = FakeApi(message("", stop_reason="refusal", stop_details=refusal)).backend().classify(TICKET)
+
+    assert (result.failed_closed, result.reason) == (True, "refusal (cyber)")
+
+
+def test_truncated_output_fails_closed():
+    result = FakeApi(message('{"summary": "Cust', stop_reason="max_tokens")).backend().classify(TICKET)
+    assert (result.failed_closed, result.reason, result.stats.output_tokens) == (True, "max_tokens", 60)
+
+
+def test_output_that_does_not_validate_fails_closed():
+    result = FakeApi(message(json.dumps({**LABELS, "urgency": "urgent"}))).backend().classify(TICKET)
+    assert (result.failed_closed, result.reason, result.labels) == (True, "parse error", FAIL_CLOSED)
+
+
+def test_the_draft_is_redacted_going_out_and_the_first_name_comes_back_locally():
+    fake = FakeApi(message("Hello [NAME], we're sorry. Nordlight Home support"))
+    result = fake.backend().draft(TICKET, "[Payments] Duplicate charges are refunded within 5 days.")
+
+    (body,) = fake.bodies()
+    assert body["system"] == load_prompts().draft
+    assert "output_config" not in body and "temperature" not in body
+    assert body["messages"][0]["content"] == (
+        "HELP ARTICLES:\n[Payments] Duplicate charges are refunded within 5 days.\n\n"
+        "CUSTOMER MESSAGE (order NL-30112):\nHi, [NAME] [NAME] here ([EMAIL]). I was charged twice."
+    )
+    assert result.text == "Hello Ona, we're sorry. Nordlight Home support"
+
+
+def test_a_blocked_draft_gives_no_text_and_the_reason():
+    fake = FakeApi()
+    result = fake.backend().draft(TicketText("Ona Petrauskienė", None, "Petrauskienės klausimas"), "")
+    assert (result.text, result.reason, fake.requests) == (None, "PII guard blocked the cloud call: name", [])
+
+
+def test_embed_goes_to_the_embedder_never_to_anthropic():
+    class FakeEmbedder:
+        def embed(self, texts):
+            return ("embedded", texts)
+
+    fake = FakeApi()
+    assert fake.backend(FakeEmbedder()).embed(["a"]) == ("embedded", ["a"])
+    assert fake.requests == []
+    with pytest.raises(RuntimeError, match="no embedder"):
+        fake.backend().embed(["a"])

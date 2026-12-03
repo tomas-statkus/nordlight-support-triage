@@ -1,0 +1,55 @@
+"""Prompts live in service/prompts/ and are loaded once at start-up.
+
+classify.txt is a copy of the v3 classify prompt (eval/data/classify_prompt.txt, which is stored
+JSON-escaped; this copy is decoded). It's a copy rather than a read of the eval file because the
+Part J image is built from service/, where eval/ doesn't exist. Two checks keep the copies equal:
+tests/test_prompts.py compares it with the eval file, and load_prompts() refuses any classify
+prompt whose hash isn't the v3 one, so an edited copy can't be served even if tests were skipped.
+Changing the prompt needs a new evaluation run and a new results file (CLAUDE.md).
+"""
+
+import hashlib
+from dataclasses import dataclass
+from pathlib import Path
+
+PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"  # service/prompts
+CLASSIFY_PROMPT_ID = "98522427"  # v3: first 8 hex characters of the SHA-256, as in eval/run_eval.py
+
+
+def prompt_id(prompt: str) -> str:
+    """Same as eval/run_eval.py prompt_id: the version ID in the results files."""
+    return hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:8]
+
+
+@dataclass(frozen=True)
+class Prompts:
+    classify: str
+    draft: str
+
+
+class PromptChanged(RuntimeError):
+    pass
+
+
+def load_prompts(directory: Path = PROMPTS_DIR) -> Prompts:
+    """Reads both prompts. Raises PromptChanged if classify.txt isn't the v3 prompt."""
+    classify = (directory / "classify.txt").read_text(encoding="utf-8").strip()
+    draft = (directory / "draft.txt").read_text(encoding="utf-8").strip()
+    found = prompt_id(classify)
+    if found != CLASSIFY_PROMPT_ID:
+        raise PromptChanged(
+            f"{directory / 'classify.txt'} has prompt ID {found}, expected v3 {CLASSIFY_PROMPT_ID}. "
+            "A new classify prompt needs a new evaluation run and a new results file."
+        )
+    return Prompts(classify=classify, draft=draft)
+
+
+def classify_user_message(order_number: str | None, message: str) -> str:
+    """The user message the classifier gets: byte-for-byte what the n8n Classify node and
+    eval/run_eval.py send, so labels are comparable."""
+    return f"Order: {order_number or ''}\n\n{message}"
+
+
+def draft_user_message(context: str, order_number: str | None, message: str) -> str:
+    """The user message for a draft, laid out as in v1: help articles, then the customer's message."""
+    return f"HELP ARTICLES:\n{context}\n\nCUSTOMER MESSAGE (order {order_number or 'none'}):\n{message}"

@@ -16,13 +16,17 @@ Each task is one Part. Its "Done when" line is the acceptance test: don't call a
 - Database (Part C): `docker compose up -d db` (host port 5433). Migrate: `cd service && python -m app.db.migrate` (the app also migrates at start-up)
 - Load the KB (re-runnable): `cd service && python -m scripts.load_kb [--collection nordlight]`
 - Retrieval parity with Part A (needs Ollama + bge-m3): `cd service && python -m scripts.retrieval_parity`
+- Classifier parity with results_v3 (Part D; needs Ollama + qwen3.5:4b): `cd service && python -m scripts.classify_parity`
+- Live model tests (real Ollama/Anthropic calls, cost tokens): `cd service && NORDLIGHT_LIVE=1 pytest -m live -q`. The flag is read from the shell only, never `.env`; without it they're skipped
 - Database tests only: `cd service && pytest -m db -q` (need `TEST_DATABASE_URL`; skipped without it, failed instead if `NORDLIGHT_REQUIRE_DB=1`)
 - Run everything: `docker compose up`. On this Mac, Ollama runs natively, not in Docker: `http://host.docker.internal:11434`
 
 # Rules the code doesn't show
 - v1 is history: `workflows/` and `eval/results/results_v1-3.*` are never edited. v2 lives in `service/`.
 - The classify prompt is v3, hash 98522427. Changing it needs a new evaluation run and a new results file.
-- In cloud mode, redaction and the PII guard run before every Anthropic API call. Code that skips them is wrong.
+- In cloud mode, redaction and the PII guard run before every Anthropic API call. Code that skips them is wrong. They live inside `AnthropicBackend._send`; never add another path to the API.
+- Tests never call a real model or API: `tests/conftest.py` makes real HTTP transports raise. Use `httpx.MockTransport` / `httpx2.MockTransport` fakes, or mark a test `live`.
+- No `temperature`/`top_p`/`top_k` on Anthropic calls: API version 2026-10-21 (anthropic 2.x) rejects them.
 - Model output that doesn't parse fails closed: sensitive, high urgency, complex, so a person gets it.
 - Nothing reaches a customer without review, except grounded FAQ chat answers on taskwirehq.com.
 - Schema changes are new numbered files in `service/migrations/`. Never edit one that has been applied: `schema_migrations` stores checksums and start-up refuses an edited file.

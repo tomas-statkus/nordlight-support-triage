@@ -31,4 +31,7 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-markers = ["db: needs a Postgres server at TEST_DATABASE_URL; skipped if it is not reachable"]
+markers = [
+    "db: needs a Postgres server at TEST_DATABASE_URL; skipped if it is not reachable",
+    "live: calls a real model (Ollama or the Anthropic API); runs only with NORDLIGHT_LIVE=1 in the environment",
+]

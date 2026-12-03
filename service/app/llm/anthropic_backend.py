@@ -1,0 +1,134 @@
+"""Cloud backend: the Anthropic Messages API.
+
+Privacy is enforced here, at the boundary, not left to callers (Part A, decision 2). Every request
+goes through `_send`: the customer's message is redacted, the user content is built around it, and
+the No-PII guard checks exactly what will be sent (patterns on all of it, the name stem on the
+customer's part, as in v1). If the guard finds anything, nothing is sent and the call fails closed.
+The system prompts and help articles are ours and contain no customer data.
+
+Structured output uses `output_config.format` with the Labels JSON schema (supported on
+claude-haiku-5-5 and the other current models); the text is then validated with pydantic in
+base.py like any other backend's output.
+
+No `temperature`: the SDK sends API version 2026-10-21, which rejects sampling parameters, so
+cloud labels can vary between runs (README, Part D; Part G measures it). Thinking is disabled:
+classification and short drafts don't need it, and it would use up max_tokens and add latency.
+
+Timeout 60 s per attempt; `max_retries=1` makes the SDK retry once, with backoff, on 408/409/429,
+5xx, connection errors and timeouts. Then the call fails closed.
+"""
+
+import logging
+from typing import Any
+
+import anthropic
+
+from app.llm.base import Embeddings, ModelBackend, ModelCallFailed, TicketText, Usage
+from app.llm.ollama_backend import OllamaEmbedder, labels_format_schema
+from app.llm.prompts import Prompts, classify_user_message, draft_user_message
+from app.pipeline import guard
+from app.pipeline.redact import redact
+
+logger = logging.getLogger(__name__)
+
+MAX_TOKENS = 4096  # case study 2: a low cap truncated output, and truncated JSON fails closed
+TIMEOUT_S = 60.0
+MAX_RETRIES = 1
+NO_THINKING = {"type": "disabled"}
+
+
+def labels_output_format() -> dict[str, Any]:
+    """The Labels schema for structured outputs, which requires additionalProperties: false."""
+    return {"type": "json_schema", "schema": {**labels_format_schema(), "additionalProperties": False}}
+
+
+def refill_first_name(draft: str, customer_name: str) -> str:
+    """Puts the customer's first name back in place of [NAME], locally, after the reply comes
+    back (as the v1 "Cloud result" node did). Other placeholders stay for the reviewer to see."""
+    parts = customer_name.split()
+    return draft.replace("[NAME]", parts[0]) if parts else draft
+
+
+class AnthropicBackend(ModelBackend):
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        prompts: Prompts,
+        embedder: OllamaEmbedder | None,
+        *,
+        client: anthropic.Anthropic | None = None,
+    ) -> None:
+        super().__init__(model, prompts)
+        self._client = client or anthropic.Anthropic(api_key=api_key, timeout=TIMEOUT_S, max_retries=MAX_RETRIES)
+        self._embedder = embedder
+
+    def _classify_raw(self, ticket: TicketText) -> tuple[str, Usage]:
+        message = redact(ticket.message, ticket.customer_name).text
+        user = classify_user_message(ticket.order_number, message)
+        return self._send(
+            self.prompts.classify, user, message, ticket, output_config={"format": labels_output_format()}
+        )
+
+    def _draft_raw(self, ticket: TicketText, context: str) -> tuple[str, Usage]:
+        message = redact(ticket.message, ticket.customer_name).text
+        user = draft_user_message(context, ticket.order_number, message)
+        text, usage = self._send(self.prompts.draft, user, message, ticket)
+        return refill_first_name(text, ticket.customer_name), usage
+
+    def embed(self, texts: list[str]) -> Embeddings:
+        """The Messages API has no embeddings. bge-m3 is used in both modes (Part A, decision 3),
+        so this delegates to the Ollama embedder; Part P decides where that runs in Azure.
+        The texts never go to Anthropic, so they aren't redacted."""
+        if self._embedder is None:
+            raise RuntimeError("AnthropicBackend has no embedder: set OLLAMA_URL and OLLAMA_EMBED_MODEL")
+        return self._embedder.embed(texts)
+
+    # -- the only path to the API --------------------------------------------------------------
+
+    def _send(
+        self, system: str, outgoing: str, customer_text: str, ticket: TicketText, **extra: Any
+    ) -> tuple[str, Usage]:
+        """`outgoing` is the exact user content; `customer_text` the redacted message inside it."""
+        try:
+            guard.check(outgoing, customer_text, ticket.customer_name)
+        except guard.PiiBlocked as blocked:
+            raise ModelCallFailed(blocked.reason, Usage(self.model, attempts=0)) from blocked
+
+        try:
+            raw = self._client.messages.with_raw_response.create(
+                model=self.model,
+                max_tokens=MAX_TOKENS,
+                thinking=NO_THINKING,
+                system=system,
+                messages=[{"role": "user", "content": outgoing}],
+                **extra,
+            )
+        except anthropic.APITimeoutError as error:  # a subclass of APIConnectionError: catch it first
+            raise ModelCallFailed("timeout", Usage(self.model, attempts=MAX_RETRIES + 1)) from error
+        except anthropic.APIConnectionError as error:
+            reason = "Anthropic unreachable after retry"
+            raise ModelCallFailed(reason, Usage(self.model, attempts=MAX_RETRIES + 1)) from error
+        except anthropic.APIStatusError as error:
+            status = error.status_code
+            if status in (408, 409, 429) or status >= 500:
+                reason = f"HTTP {status} after retry"
+                raise ModelCallFailed(reason, Usage(self.model, attempts=MAX_RETRIES + 1)) from error
+            # 400/401/403/404/413: retrying won't help, and it's a configuration problem worth an alert.
+            logger.error("Anthropic rejected the request: HTTP %s (%s)", status, type(error).__name__)
+            raise ModelCallFailed(f"model rejected the request ({status})", Usage(self.model)) from error
+
+        message = raw.parse()
+        usage = Usage(
+            model=message.model,
+            input_tokens=message.usage.input_tokens,
+            output_tokens=message.usage.output_tokens,
+            attempts=raw.retries_taken + 1,
+        )
+        if message.stop_reason == "refusal":
+            category = message.stop_details.category if message.stop_details else None
+            raise ModelCallFailed(f"refusal ({category or 'no category'})", usage)
+        if message.stop_reason != "end_turn":  # max_tokens, model_context_window_exceeded, ...: cut short
+            raise ModelCallFailed(str(message.stop_reason), usage)
+        text = "".join(block.text for block in message.content if block.type == "text")
+        return text, usage
