@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from eval import app as eval_app
+from eval import dashboard
 from eval.run_retrieval_eval import load_articles
 
 ROOT = Path(__file__).resolve().parent
@@ -131,18 +131,18 @@ def check_n8n(base_url, fetch=fetch_json):
 
 
 def quality_snapshot():
-    rows = eval_app.load_results("v3")
+    rows = dashboard.load_results("v3")
     snapshot = {"classifier": None, "retrieval": None}
     if rows:
         sensitive = [r for r in rows if r["expected_sensitive"] == "True"]
         snapshot["classifier"] = {
-            "route_pct": eval_app.accuracy(rows, "route"),
+            "route_pct": dashboard.accuracy(rows, "route"),
             "tickets": len(rows),
             "sensitive_leaked": sum(r["got_route"] != "human" for r in sensitive),
             "sensitive_total": len(sensitive),
             "median_seconds": statistics.median(float(r["seconds"]) for r in rows),
         }
-    snapshot["retrieval"] = eval_app.retrieval_metrics(eval_app.load_retrieval_results())
+    snapshot["retrieval"] = dashboard.retrieval_metrics(dashboard.load_retrieval_results())
     return snapshot
 
 
@@ -358,9 +358,9 @@ class Handler(BaseHTTPRequestHandler):
             version = parse_qs(url.query).get("run", ["v3"])[0]
             if version not in ("v1", "v2", "v3"):
                 version = "v3"
-            rows = eval_app.load_results(version)
+            rows = dashboard.load_results(version)
             body = (
-                eval_app.page(version, rows, eval_app.load_retrieval_results(), home_href="/")
+                dashboard.page(version, rows, dashboard.load_retrieval_results(), home_href="/")
                 if rows is not None
                 else '<h1>No results found</h1><p><a href="/">Back to the console</a></p>'
             )

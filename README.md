@@ -148,7 +148,7 @@ Run the evaluations, then open the dashboard:
 ```bash
 python3 eval/run_eval.py
 python3 eval/run_retrieval_eval.py
-python3 eval/app.py
+python3 eval/dashboard.py
 python3 -m unittest discover -s eval/tests
 ```
 The classifier run writes the latest output to `eval/results/latest.csv` and `eval/results/latest.md`; the versioned results below are the recorded v1–v3 runs.
@@ -290,7 +290,7 @@ README.md
 workflows/support-triage.json
 workflows/kb-loader.json
 eval/
-  app.py
+  dashboard.py
   run_eval.py
   run_retrieval_eval.py
   data/

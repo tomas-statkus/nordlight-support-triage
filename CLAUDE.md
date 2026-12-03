@@ -5,12 +5,13 @@ Each task is one Part. Its "Done when" line is the acceptance test: don't call a
 
 # Commands
 - Venv (repo root): `source .venv/bin/activate`
-- `service/` doesn't exist yet: until it does, the only tests are `python -m unittest discover -s eval/tests` (includes the v3 prompt-hash check). The `service/` commands below apply once it's created.
+- Install (repo root): `pip install --group service/pyproject.toml:dev`. `service/pyproject.toml` is the only dependency list; there is no requirements.txt.
+- Run the API: `cd service && uvicorn app.main:app --reload`, then open http://127.0.0.1:8000/docs
 - Tests (no model needed, must stay under 10 s): `cd service && pytest -q`
 - One test file: `pytest service/tests/test_redact.py -q`
 - Lint: `ruff check service eval`
 - Coverage: `pytest --cov=app` (80%+ for `pipeline/`)
-- Old evaluation tests: `pytest eval/tests -q`
+- Old evaluation tests: `pytest eval/tests -q` (includes the v3 prompt-hash check)
 - Classifier evaluation (needs Ollama running): `python eval/run_eval.py --target service`
 - Run everything: `docker compose up`. On this Mac, Ollama runs natively, not in Docker: `http://host.docker.internal:11434`
 
@@ -26,5 +27,7 @@ Each task is one Part. Its "Done when" line is the acceptance test: don't call a
 
 # Gotchas
 - Ollama: temperature goes inside `options`; send `think: false` for qwen3.5:4b.
+- `pip install --group` needs pip 25.1+. The Dockerfile (Part J) and CI (Part K) must run `pip install --upgrade pip` before it.
+- The service package is `app`; the eval dashboard is `eval/dashboard.py` (renamed from `eval/app.py` so the two never clash).
 - Azure Postgres: add `VECTOR` to `azure.extensions` before `CREATE EXTENSION vector`.
 - Known misses are documented, not hidden: ticket 3's route, and the "Rūtos" guard gap (`xfail`).
