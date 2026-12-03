@@ -18,15 +18,18 @@ from fastapi.responses import HTMLResponse
 from app import db
 from app.config import Settings, get_settings
 from app.db.migrate import migrate_url
+from app.llm.prompts import load_prompts
 from app.schemas import ComponentStatus, Health, Review, Ticket, TicketStatus
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    """Applies pending migrations before serving. If that fails, start-up fails: serving with
-    the wrong schema is worse than a container that restarts until the database is back."""
+async def lifespan(api: FastAPI) -> AsyncIterator[None]:
+    """Loads the prompts and applies pending migrations before serving. If either fails, start-up
+    fails: serving with an unevaluated classify prompt or the wrong schema is worse than a
+    container that restarts until someone looks."""
+    api.state.prompts = load_prompts()  # raises PromptChanged unless classify.txt is v3
     url = get_settings().database_url
     if url is not None:
         applied = migrate_url(url.get_secret_value())
