@@ -19,14 +19,15 @@ EXPECTED = {
     ("post", "/privacy/erase"),
 }
 
+TICKET_ID = "00000000-0000-4000-8000-000000000001"  # fictional
 VALID_TICKET = {"customer_name": "Test Customer", "customer_email": "test@example.com", "message": "Where is my parcel?"}
 
 # A valid request to each placeholder, so the 501 isn't hidden behind a 422.
 PLACEHOLDERS = [
     ("post", "/tickets", {"json": VALID_TICKET}),
     ("get", "/tickets?status=pending_review", {}),
-    ("get", "/tickets/T-TEST1", {}),
-    ("post", "/tickets/T-TEST1/review", {"json": {"decision": "approve"}}),
+    ("get", f"/tickets/{TICKET_ID}", {}),
+    ("post", f"/tickets/{TICKET_ID}/review", {"json": {"decision": "approve"}}),
     ("get", "/review", {}),
     ("post", "/chat", {}),
     ("post", "/inbound/email", {}),
@@ -52,3 +53,8 @@ def test_unbuilt_endpoints_return_501(method, url, kwargs):
 
 def test_unknown_status_filter_is_rejected():
     assert client.get("/tickets?status=pending").status_code == 422
+
+
+@pytest.mark.parametrize("url", ["/tickets/T-TEST1", "/tickets/12345"])
+def test_ticket_ids_must_be_uuids(url):
+    assert client.get(url).status_code == 422

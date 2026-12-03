@@ -13,6 +13,10 @@ Each task is one Part. Its "Done when" line is the acceptance test: don't call a
 - Coverage: `pytest --cov=app` (80%+ for `pipeline/`)
 - Old evaluation tests: `pytest eval/tests -q` (includes the v3 prompt-hash check)
 - Classifier evaluation (needs Ollama running): `python eval/run_eval.py --target service`
+- Database (Part C): `docker compose up -d db` (host port 5433). Migrate: `cd service && python -m app.db.migrate` (the app also migrates at start-up)
+- Load the KB (re-runnable): `cd service && python -m scripts.load_kb [--collection nordlight]`
+- Retrieval parity with Part A (needs Ollama + bge-m3): `cd service && python -m scripts.retrieval_parity`
+- Database tests only: `cd service && pytest -m db -q` (need `TEST_DATABASE_URL`; skipped without it, failed instead if `NORDLIGHT_REQUIRE_DB=1`)
 - Run everything: `docker compose up`. On this Mac, Ollama runs natively, not in Docker: `http://host.docker.internal:11434`
 
 # Rules the code doesn't show
@@ -21,7 +25,7 @@ Each task is one Part. Its "Done when" line is the acceptance test: don't call a
 - In cloud mode, redaction and the PII guard run before every Anthropic API call. Code that skips them is wrong.
 - Model output that doesn't parse fails closed: sensitive, high urgency, complex, so a person gets it.
 - Nothing reaches a customer without review, except grounded FAQ chat answers on taskwirehq.com.
-- Schema changes are new numbered files in `service/migrations/`. Never edit one that has been applied.
+- Schema changes are new numbered files in `service/migrations/`. Never edit one that has been applied: `schema_migrations` stores checksums and start-up refuses an edited file.
 - Test data is fictional: no real names, emails or order numbers in fixtures.
 - Secrets live in `.env` (gitignored) and Container Apps secrets. Never in code, logs or commits.
 
@@ -29,5 +33,6 @@ Each task is one Part. Its "Done when" line is the acceptance test: don't call a
 - Ollama: temperature goes inside `options`; send `think: false` for qwen3.5:4b.
 - `pip install --group` needs pip 25.1+. The Dockerfile (Part J) and CI (Part K) must run `pip install --upgrade pip` before it.
 - The service package is `app`; the eval dashboard is `eval/dashboard.py` (renamed from `eval/app.py` so the two never clash).
+- `kb/nordlight/` is a copy of the v1 articles in `workflows/kb-loader.json`; a test checks they match until Part H rewrites them.
 - Azure Postgres: add `VECTOR` to `azure.extensions` before `CREATE EXTENSION vector`.
 - Known misses are documented, not hidden: ticket 3's route, and the "Rūtos" guard gap (`xfail`).

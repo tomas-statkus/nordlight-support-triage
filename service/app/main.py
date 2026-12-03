@@ -5,14 +5,36 @@ Before any route that shows or changes customer data is implemented, it gets rev
 authentication (Part E); /privacy/erase also gets a confirmation step and an audit record (Part O).
 """
 
-from typing import NoReturn
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Annotated, NoReturn
+from uuid import UUID
 
-from fastapi import FastAPI, HTTPException
+import psycopg
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 
-from app.schemas import Health, Review, Ticket, TicketStatus
+from app import db
+from app.config import Settings, get_settings
+from app.db.migrate import migrate_url
+from app.schemas import ComponentStatus, Health, Review, Ticket, TicketStatus
 
-app = FastAPI(title="Nordlight support service", version="0.1.0")
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Applies pending migrations before serving. If that fails, start-up fails: serving with
+    the wrong schema is worse than a container that restarts until the database is back."""
+    url = get_settings().database_url
+    if url is not None:
+        applied = migrate_url(url.get_secret_value())
+        logger.info("Migrations: %d applied %s", len(applied), applied)
+    yield
+
+
+app = FastAPI(title="Nordlight support service", version="0.1.0", lifespan=lifespan)
 
 NOT_IMPLEMENTED = {501: {"description": "Not implemented yet"}}
 
@@ -21,11 +43,23 @@ def not_implemented(part: str) -> NoReturn:
     raise HTTPException(status_code=501, detail=f"Not implemented yet (Part {part})")
 
 
+def database_status(settings: Settings) -> ComponentStatus:
+    if settings.database_url is None:
+        return "not_configured"
+    try:
+        db.check(settings.database_url.get_secret_value())
+    except psycopg.Error as error:
+        # The type only: a driver message can include the host and user name.
+        logger.warning("Database check failed: %s", type(error).__name__)
+        return "error"
+    return "ok"
+
+
 @app.get("/health")
-def health() -> Health:
+def health(settings: Annotated[Settings, Depends(get_settings)]) -> Health:
     """Status of the app, the database and the model backend. Always 200: a liveness
     probe must not restart the app because a dependency is down; the body says which."""
-    return Health(app="ok", database="not_configured", model_backend="not_configured")
+    return Health(app="ok", database=database_status(settings), model_backend="not_configured")
 
 
 @app.post("/tickets", responses=NOT_IMPLEMENTED)
@@ -41,13 +75,13 @@ def list_tickets(status: TicketStatus | None = None) -> None:
 
 
 @app.get("/tickets/{ticket_id}", responses=NOT_IMPLEMENTED)
-def get_ticket(ticket_id: str) -> None:
+def get_ticket(ticket_id: UUID) -> None:
     """One ticket with labels, route, articles, draft and its messages."""
     not_implemented("E")
 
 
 @app.post("/tickets/{ticket_id}/review", responses=NOT_IMPLEMENTED)
-def review_ticket(ticket_id: str, review: Review) -> None:
+def review_ticket(ticket_id: UUID, review: Review) -> None:
     """Approve, edit or reject, with the final reply; approving an email ticket sends it (Part N)."""
     not_implemented("E")
 
