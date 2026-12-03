@@ -1,0 +1,23 @@
+# Local stack. Part C: the database only; the app service comes in Part J.
+# POSTGRES_PASSWORD comes from the repo-root .env, which Compose reads on its own.
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: nordlight
+      POSTGRES_DB: nordlight
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    ports:
+      # Localhost only, and 5433 on the host so it never collides with a local Postgres on 5432.
+      # Containers in this file reach it as db:5432.
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data  # data survives restarts and `down`; only `down -v` deletes it
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nordlight -d nordlight"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

@@ -255,6 +255,14 @@ The same six English articles, top-k=3 and cosine ranking as in [Evaluation](#ev
 - **Reproduce.** Each chat-path run is `python eval/run_retrieval_eval.py --model bge-m3:latest --lang lt` and writes `eval/results/retrieval_results_<model>_<lang>.csv`. The `bge-m3` summary row comes from `--model bge-m3:latest` without `--lang`; it isn't saved as a file, because `retrieval_results.csv` stays the `nomic-embed-text` baseline that the dashboard reads.
 - **Open questions for Parts C and P.** `bge-m3` produces 1,024 numbers per text instead of 768, which sets the pgvector column size in the first migration. It also has to run somewhere in Azure, because there's no local Ollama in the cloud.
 
+### Database (Part C)
+
+Postgres 16 with pgvector replaces n8n's in-memory store. `docker compose up -d db` starts it on host port 5433, with a named volume so data survives restarts.
+
+- **Migrations.** `service/migrations/NNN_name.sql` are applied in order at start-up (or with `python -m app.db.migrate`). Each one is recorded with a checksum in `schema_migrations`, so it runs once, and an edited applied file stops start-up. An advisory lock stops two replicas from migrating at once.
+- **Knowledge base.** `kb/<collection>/*.md` is the source. `python -m scripts.load_kb` embeds only new or changed articles (the content hash or the embedding model differs) and deletes articles whose file is gone. Retrieval is `ORDER BY embedding <=> query LIMIT 3` within one collection, an exact scan for now.
+- **Ticket ids** are UUIDs: they appear in review links and email threads, so they must not be guessable. Internal ids are bigint identities.
+
 ## Run it locally
 
 1. Install [Ollama](https://ollama.com), then pull the two models:
