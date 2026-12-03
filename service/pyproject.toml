@@ -1,0 +1,33 @@
+# The only list of dependencies in the repo (it replaces the root requirements.txt).
+# The service is an application run from this folder, not a package: there is no
+# [project] table or build system, and nothing installs `app` into the venv.
+#
+#   Dev (repo root, venv active): pip install --group service/pyproject.toml:dev
+#   Image (Part J):               pip install --group runtime
+# `--group` needs pip 25.1 or newer.
+#
+# Python 3.12. Direct dependencies only, pinned; add more as each Part needs them.
+
+[dependency-groups]
+runtime = [
+    "fastapi==0.165.0",
+    "uvicorn==0.55.0",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.3",
+    "psycopg==3.3.9",
+    "pgvector==0.5.1",
+    "httpx==0.29.0",
+    "anthropic==2.16.0",
+    "jinja2==3.1.6",
+    "lingua-language-detector==2.2.0",
+]
+dev = [
+    { include-group = "runtime" },
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "ruff==0.17.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

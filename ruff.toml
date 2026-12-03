@@ -1,2 +1,4 @@
 target-version = "py312"
 line-length = 120
+# service/ is a source root: `app` there is first-party for import sorting.
+src = [".", "service"]

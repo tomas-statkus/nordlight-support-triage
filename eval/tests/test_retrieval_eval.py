@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app import page, retrieval_metrics
+from dashboard import page, retrieval_metrics
 from run_retrieval_eval import (
     LANGS,
     load_articles,
