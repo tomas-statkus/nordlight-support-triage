@@ -1,5 +1,6 @@
-"""Retrieval through the service against Part A (Parts C and G): for each language's chat-path cases,
-Postgres (pgvector, bge-m3) must give the same ordered top 3 as Part A's in-memory evaluation.
+"""Retrieval through the service against Part A (Parts C, G and H): for each language's chat-path
+cases, Postgres (bge-m3, the service's retrieval mode) must find at least as many expected articles as
+Part A's in-memory evaluation.
 
     cd service && python -m scripts.retrieval_parity [--lang en|lt|es|all] [--database-url URL]
 
@@ -9,7 +10,11 @@ dashboard's baseline). OLLAMA_EMBED_MODEL must be bge-m3. Uses the evaluation da
 (scripts/eval_db.py, `nordlight_eval` by default) and loads the KB into it first.
 
 Writes eval/results/retrieval_results_service_<lang>.csv in Part A's format and prints hit@3 and
-article recall@3 per language next to Part A's. Exits 1 if any ordered top 3 differs.
+article recall@3 per language next to Part A's, and every case whose ordered top 3 differs.
+
+Until Part H it exited 1 on any difference: the service had to reproduce Part A exactly. Part H embeds
+chunks that start with the article's title (and may search hybrid), so the order is allowed to change;
+it now exits 1 only if article recall@3 drops in a language.
 """
 
 import argparse
@@ -20,7 +25,7 @@ from pathlib import Path
 
 from app.config import get_settings
 from app.db import connect
-from app.kb import retrieve
+from app.kb import RETRIEVAL_MODE, retrieve
 from app.llm.embed import ollama_embedder
 from app.pipeline.triage import KB_COLLECTION, TOP_K
 from scripts import eval_db
@@ -93,7 +98,8 @@ def main() -> None:
             for want in part_a:
                 started = time.perf_counter()
                 vector = embed([cases[want["id"]]["query"]])[0]
-                got = [title for title, _ in retrieve(conn, KB_COLLECTION, vector, k=TOP_K)]
+                query = cases[want["id"]]["query"]
+                got = [title for title, _ in retrieve(conn, KB_COLLECTION, vector, k=TOP_K, query=query)]
                 rows.append(result_row(want["id"], titles(cases[want["id"]]["expected_titles"]), got,
                                        time.perf_counter() - started))
                 same = got == titles(want["retrieved_titles"])
@@ -113,9 +119,13 @@ def main() -> None:
     for lang, (a_hits, n, a_matched, total), (s_hits, _, s_matched, _) in summary:
         print(f"| {lang} | {pct(a_hits, n)} | {pct(s_hits, n)} | {pct(a_matched, total)} | {pct(s_matched, total)} |")
     cases_run = sum(n for _, (_, n, _, _), _ in summary)
-    print(f"\n{cases_run - mismatches}/{cases_run} cases have the same ordered top {TOP_K} as Part A")
+    print(f"\n{cases_run - mismatches}/{cases_run} cases have the same ordered top {TOP_K} as Part A "
+          f"(retrieval mode: {RETRIEVAL_MODE})")
     print("Saved " + ", ".join(f"retrieval_results_service_{lang}.csv" for lang, _, _ in summary) + " in eval/results")
-    sys.exit(1 if mismatches else 0)
+    dropped = [lang for lang, (_, _, a_matched, _), (_, _, s_matched, _) in summary if s_matched < a_matched]
+    if dropped:
+        print(f"Article recall@{TOP_K} dropped below Part A in: {', '.join(dropped)}")
+    sys.exit(1 if dropped else 0)
 
 
 if __name__ == "__main__":

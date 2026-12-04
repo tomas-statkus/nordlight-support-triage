@@ -3,13 +3,13 @@ E01,Returns,Returns | Payments and invoices | Order changes and cancellations,Re
 E02,Returns,Returns | Payments and invoices | Delivery,Returns,1.000,True,0.05,3
 E03,Returns | Payments and invoices,Returns | Order changes and cancellations | Payments and invoices,Returns | Payments and invoices,1.000,True,0.05,3
 E04,Delivery,Delivery | Order changes and cancellations | Returns,Delivery,1.000,True,0.04,3
-E05,Delivery,Delivery | Payments and invoices | Order changes and cancellations,Delivery,1.000,True,0.04,3
+E05,Delivery,Delivery | Payments and invoices | Order changes and cancellations,Delivery,1.000,True,0.05,3
 E06,Delivery | Warranty,Delivery | Order changes and cancellations | Returns,Delivery,0.500,True,0.04,3
 E07,Warranty,Warranty | Returns | Order changes and cancellations,Warranty,1.000,True,0.04,3
 E08,Warranty,Warranty | Returns | Order changes and cancellations,Warranty,1.000,True,0.05,3
 E09,Warranty,Warranty | Returns | Payments and invoices,Warranty,1.000,True,0.04,3
 E10,Order changes and cancellations,Order changes and cancellations | Returns | Payments and invoices,Order changes and cancellations,1.000,True,0.05,3
-E11,Order changes and cancellations | Delivery,Delivery | Order changes and cancellations | Payments and invoices,Order changes and cancellations | Delivery,1.000,True,0.05,3
+E11,Order changes and cancellations | Delivery,Delivery | Order changes and cancellations | Payments and invoices,Order changes and cancellations | Delivery,1.000,True,0.04,3
 E12,Payments and invoices,Payments and invoices | Returns | Order changes and cancellations,Payments and invoices,1.000,True,0.04,3
 E13,Payments and invoices,Payments and invoices | Returns | Delivery,Payments and invoices,1.000,True,0.04,3
 E14,Payments and invoices,Payments and invoices | Returns | Order changes and cancellations,Payments and invoices,1.000,True,0.04,3

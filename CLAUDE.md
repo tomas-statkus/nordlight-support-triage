@@ -18,6 +18,7 @@ Each task is one Part. Its "Done when" line is the acceptance test: don't call a
 - Load the KB (re-runnable): `cd service && python -m scripts.load_kb [--collection nordlight]`
 - Retrieval parity with Part A, per language (needs Ollama + bge-m3; uses `nordlight_eval`): `cd service && python -m scripts.retrieval_parity [--lang en|lt|es|all]`
 - Classifier parity with results_v3 (Part D; needs Ollama + qwen3.5:4b): `cd service && python -m scripts.classify_parity`
+- Vector vs hybrid retrieval (Part H; needs Ollama + bge-m3; uses `nordlight_eval`): `cd service && python -m scripts.retrieval_compare [--lang en|lt|es|all]`. The service's mode is `RETRIEVAL_MODE` in `app/kb`
 - Live model tests (real Ollama/Anthropic calls, cost tokens): `cd service && NORDLIGHT_LIVE=1 pytest -m live -q`. The flag is read from the shell only, never `.env`; without it they're skipped
 - Database tests only: `cd service && pytest -m db -q` (need `TEST_DATABASE_URL`; skipped without it, failed instead if `NORDLIGHT_REQUIRE_DB=1`)
 - Run everything: `docker compose up`. On this Mac, Ollama runs natively, not in Docker: `http://host.docker.internal:11434`
@@ -38,6 +39,7 @@ Each task is one Part. Its "Done when" line is the acceptance test: don't call a
 - Ollama: temperature goes inside `options`; send `think: false` for qwen3.5:4b.
 - `pip install --group` needs pip 25.1+. The Dockerfile (Part J) and CI (Part K) must run `pip install --upgrade pip` before it.
 - The service package is `app`; the eval dashboard is `eval/dashboard.py` (renamed from `eval/app.py` so the two never clash).
-- `kb/nordlight/` is a copy of the v1 articles in `workflows/kb-loader.json`; a test checks they match until Part H rewrites them.
+- `kb/nordlight/` is a copy of the v1 articles in `workflows/kb-loader.json`; a test checks they match until the KB is rewritten (deferred from Part H).
+- Changing `chunk_article`'s output means changing `CHUNKING` in `app/kb`: it's part of `content_hash`, so `load_kb` re-embeds. Forget it and the old chunks stay.
 - Azure Postgres: add `VECTOR` to `azure.extensions` before `CREATE EXTENSION vector`.
 - Known misses are documented, not hidden: ticket 3's route, and the "Rūtos" guard gap (`xfail`).

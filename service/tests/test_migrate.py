@@ -73,7 +73,7 @@ SCHEMA = """SELECT table_name, column_name, data_type, udt_name, is_nullable, co
 
 @pytest.mark.db
 def test_running_twice_changes_nothing(database_url):
-    assert migrate_url(database_url) == ["001_init.sql", "002_ticket_calls.sql"]
+    assert migrate_url(database_url) == ["001_init.sql", "002_ticket_calls.sql", "003_fulltext.sql"]
     with connect(database_url) as conn:
         before = conn.execute(SCHEMA).fetchall()
 
@@ -83,6 +83,7 @@ def test_running_twice_changes_nothing(database_url):
         assert conn.execute("SELECT version, name FROM schema_migrations").fetchall() == [
             (1, "001_init.sql"),
             (2, "002_ticket_calls.sql"),
+            (3, "003_fulltext.sql"),
         ]
 
 

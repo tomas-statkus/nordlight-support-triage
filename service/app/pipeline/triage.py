@@ -41,9 +41,9 @@ logger = logging.getLogger(__name__)
 KB_COLLECTION = "nordlight"  # Part P makes the collection configurable
 TOP_K = 3
 
-# Takes the query's embedding; returns the closest articles. The app passes a function that uses
-# the connection pool; tests pass a fake.
-Retrieve = Callable[[list[float]], list[RetrievedArticle]]
+# Takes the query text and its embedding (hybrid search needs both); returns the best articles.
+# The app passes a function that uses the connection pool; tests pass a fake.
+Retrieve = Callable[[str, list[float]], list[RetrievedArticle]]
 
 
 @dataclass(frozen=True)
@@ -134,7 +134,7 @@ def process(ticket: Ticket, backends: Backends, retrieve: Retrieve) -> Triaged:
     try:
         embedded = backends.embedder.embed([query])
         calls.append(Call.of("embed", embedded.stats))
-        articles = retrieve(embedded.vectors[0])
+        articles = retrieve(query, embedded.vectors[0])
     # Ollama down, database down, a bug: the ticket must still be stored and reach a person.
     except Exception as error:  # noqa: BLE001  the type only is logged: a driver message can name the host
         logger.warning("retrieval failed: %s", type(error).__name__)

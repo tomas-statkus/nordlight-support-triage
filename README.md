@@ -382,6 +382,59 @@ python ../eval/dashboard.py                              # the v4 runs are on th
 ```
 Each script uses `nordlight_eval` on the dev server unless `--database-url` names another database, and it refuses the dev database and any database without "eval" in its name. It creates, migrates and loads the KB into it. Results files are never overwritten without `--overwrite`. The CSVs have results_v3's columns, followed by `failed_closed_reason`, `input_tokens` and `output_tokens`. `eval/run_eval.py` still calls Ollama directly, so v1–v3 stay reproducible: its report writers are shared, and a test rebuilds `results_v3.csv` with them byte for byte.
 
+### Retrieval: chunking and hybrid search (Part H)
+
+**Result: hybrid search didn't win, so the service stays on vector-only search** (`RETRIEVAL_MODE = "vector"` in `service/app/kb`). Measuring it is still the point: the number backs a "no" just as well as a "yes".
+
+**What was built.**
+- **Chunking.** Articles are split at `##` headings, then into ~800-character pieces with 100 overlapping. Pieces of a split article start with "Title: " or "Title, Heading: ".
+- **Full text.** `003_fulltext.sql` adds a `tsv` column (`simple` configuration, GIN index).
+- **Hybrid search.** Vector top 10 and full-text top 10, merged with reciprocal rank fusion. A chunk scores 1/(60 + rank) in each list, summed. An article counts once, scored by its best chunk.
+- **Decision rule, fixed before the first run.** A hybrid variant wins only if its article recall@3 is at least vector-only's in every language, and higher in at least one.
+
+**Cases.** Each language has 29 cases with 35 expected articles:
+- Part A's 18 cases;
+- **E21**, the damaged-table ticket from the known issues below;
+- **X01–X10**, each built around an exact term that is in the KB: VAT invoice, GDPR, DPO, status "Shipped", "Return item" in My Account, free return label, EUR 29, manufacturer website, Estonia, bank link.
+
+The Lithuanian and Spanish cases are written the way a customer would write them: "PVM sąskaita", "BDAR", "factura con IVA", "RGPD". English UI labels stay verbatim. All runs used `nordlight_eval`.
+
+| Language | Vector-only recall@3 | Hybrid (words ORed) recall@3 | Hybrid (AND, as first specified) recall@3 |
+|---|---|---|---|
+| English | **32/35** | 32/35 | 32/35 |
+| Lithuanian | **32/35** | 31/35 (−1: E03) | 32/35 |
+| Spanish | **32/35** | 29/35 (−3: E03, E10, E11) | 32/35 |
+
+Ticket hit@3: vector-only 29/29 in every language; hybrid-OR got 28/29 in Spanish. The exact-term cases scored 11/11 articles in every mode and language, so `bge-m3` already handles these terms without help. One case is about 3% of a language's articles: these are small samples. Per-case results are in `eval/results/retrieval_compare_<lang>.csv`.
+
+**Why hybrid didn't help here.**
+- **AND matches nothing.** `websearch_to_tsquery` requires every word, and no chunk contains every word of a customer message. That held for **0 of 87** queries. So the AND variant is vector-only under another name.
+- **OR matches false friends.** The KB is English only, and `simple` has no stopwords. In Lithuanian and Spanish the only shared tokens were function words that happen to be English stopwords: Spanish "no" and "a", Lithuanian "be" ("without") and "to" ("that"). Those matches pushed a wrong article up in every case that got worse. `ts_rank` has no IDF to discount them.
+- **"PVM" can't match an English article.** The KB says "VAT". Full text pays off when the query and the KB share a language and the exact term: a KB per language, product codes, order numbers. This KB has none of those.
+
+**Chunking and the title prefix.**
+- **Chunking changes nothing on this KB.** Every article is one paragraph under 400 characters, so each stays one chunk. The chunker is tested on synthetic long articles only.
+- **The title prefix was measured on its own and lost.** Prefixing "Title: " to the six whole articles dropped Lithuanian vector recall from 32/35 to 31/35: E16, "correct my address, delete my old phone number", lost Privacy. English and Spanish didn't change. So only pieces of a split article get the prefix, because without it they lose their context. An article that stays whole is embedded as its body, as in Part A, and the draft's context shows its title anyway.
+- **Parity with Part A is intact.** `retrieval_parity` still gives the same ordered top 3 as Part A in 54/54 cases. Its exit code is now a regression gate: it exits 1 only if recall@3 drops in a language. That gate is what caught the prefix.
+
+**E21 on the ticket path.** The original miss happened when searching with the classifier's stored summary ("Dining table damaged on arrival; wants replacement and additional chairs added."):
+
+| Mode | Top 3 | Warranty? |
+|---|---|---|
+| Vector-only (in use) | Delivery, Order changes and cancellations, Payments and invoices | no |
+| Hybrid-OR | Delivery, Payments and invoices, Warranty | yes, but Order changes is lost |
+| Hybrid-AND | Delivery, Order changes and cancellations, Payments and invoices | no |
+
+As a raw message, E21 finds 1 of its 2 articles in every language and mode. Hybrid trades one right article for the other, so neither mode fixes it. It stays in the known issues below.
+
+**Content hash.** `kb_articles.content_hash` now also covers the chunking settings (the `CHUNKING` constant). After a chunker change, `load_kb` re-embeds every article. The first run here reported "6 re-embedded" and the next one "6 unchanged".
+
+```bash
+cd service
+python -m scripts.retrieval_compare      # vector vs hybrid per language, E21-summary, the decision
+python -m scripts.retrieval_parity       # still the same top 3 as Part A; exits 1 if recall drops
+```
+
 ## Run it locally
 
 1. Install [Ollama](https://ollama.com), then pull the two models:
@@ -410,14 +463,14 @@ Found while testing Parts E and F (4 Dec 2026), each assigned to the Part that f
   - The guard's stem check catches some of them ("kazlauska" ends before the "ė"), but not a short first name ("Ruta"), not "Zilinskas" (its stem "žilinsk" keeps the "ž") and not "Nunez".
   - Pinned by strict xfails: `test_redact.py::test_a_name_typed_without_diacritics_is_redacted` and `test_guard.py::test_a_name_typed_without_diacritics_is_blocked`.
   - Fix: fold accents on both sides (`unicodedata.normalize("NFD")`, then drop combining marks), in the redactor's name matching and in the guard's stem check. Then re-run `python -m scripts.pipeline_parity` to confirm the routes still match results_v3, and turn the xfails into ordinary tests.
-- **Part H: no article for an item damaged on arrival, and multi-request tickets search with a single query.**
+- **Still open after Part H: no article for an item damaged on arrival, and multi-request tickets search with a single query.**
   - A fictional ticket ("the table arrived scratched, I want a replacement; also add two chairs to the order") went to the cloud route.
   - Retrieval searches with the model's one-line summary, as in v1, and returned Delivery, Order changes and cancellations, and Payments and invoices. It missed Warranty ("repair, replace or refund") and Returns ("faulty items get a free return label"), which partly cover the case.
   - The draft answered the chair request and handed the table to a colleague. That's honest, but it shouldn't have been needed.
-  - When Part H rewrites the KB:
-    - add an article on items damaged on arrival;
-    - try retrieving per request (the classifier already lists them), as in next step 1 below;
-    - add this ticket to the retrieval cases.
+  - Part H added this ticket to the retrieval cases (E21 in en/lt/es) and searched with its stored summary. Neither vector-only nor hybrid search finds both Warranty and Order changes (see [Part H](#retrieval-chunking-and-hybrid-search-part-h)).
+  - Part H kept the v1 articles, so the KB still has to be rewritten. Still to do:
+    - add an article on items damaged on arrival, then re-label E06 and E21;
+    - try retrieving per request (the classifier already lists them), as in next step 1 below. E21's two requests each match a different article, which a single query can't cover.
 - **Part P: the follow-up promise is hard-coded.** "A colleague will follow up within one working day" comes from `service/prompts/draft.txt` (inherited from v1's draft prompt), not from any help article. It is a promise to the customer, and each business sets its own response time. Part P makes it a per-deployment setting that's put into the draft prompt. That's the draft prompt only, so the classify prompt and its v3 hash are untouched.
 - **Part M: the number check must allow the configured response time.**
   - Part M's check before sending requires every number in a draft to appear in the retrieved articles. It would flag the fallback sentence above, because "one" is in no article, and escalate a correct draft.
