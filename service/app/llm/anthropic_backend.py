@@ -72,7 +72,7 @@ class AnthropicBackend(ModelBackend):
 
     def _draft_raw(self, ticket: TicketText, context: str) -> tuple[str, Usage]:
         message = redact(ticket.message, ticket.customer_name).text
-        user = draft_user_message(context, ticket.order_number, message)
+        user = draft_user_message(context, ticket.order_number, message, ticket.language)
         text, usage = self._send(self.prompts.draft, user, message, ticket)
         return refill_first_name(text, ticket.customer_name), usage
 

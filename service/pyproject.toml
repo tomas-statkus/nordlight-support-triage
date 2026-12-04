@@ -20,6 +20,8 @@ runtime = [
     "anthropic==2.16.0",
     "jinja2==3.1.6",
     "lingua-language-detector==2.2.0",
+    "psycopg-pool==3.3.3",  # Part E: the connection pool Part C deferred
+    "python-multipart==0.0.34",  # Part E: FastAPI needs it to read the review page's form posts
 ]
 dev = [
     { include-group = "runtime" },

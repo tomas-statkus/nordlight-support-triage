@@ -1,0 +1,174 @@
+"""POST /tickets' pipeline: the steps of the v1 n8n workflow, in its order, with no database access.
+
+1. Redact personal data; detect the language in code.
+2. Classify (in cloud mode the AnthropicBackend redacts and runs the guard inside the call).
+3. Parse, or fail closed: done by ModelBackend.classify.
+4. Injection rule, 5. requests rule (app/pipeline/rules.py).
+6. Retrieve the top three articles.
+7. Route: human gets no draft; cloud and local get a draft from Backends.cloud / Backends.local.
+8. Status and escalation reason, for the caller to store.
+
+Nothing here can send anything to a customer: the result is stored for review (Part E), and only
+Parts M and N send.
+
+Escalation reasons. n8n's three are kept verbatim and in n8n's order of precedence:
+"PII guard blocked the cloud call: <kinds>" > "possible prompt injection" > "sensitive ticket".
+Part E adds reasons for outcomes v1 had no path for (each one escalates rather than quietly using
+another model): "classification failed: <why>", "retrieval failed", "cloud backend not configured",
+"draft failed: <why>".
+
+`route` is always the router's decision. When a draft can't be written, the ticket keeps its route
+and is escalated with the reason (v1 rewrote the route to "human", which hid the router's decision).
+"""
+
+import logging
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+
+from app.kb import RetrievedArticle
+from app.llm import Backends
+from app.llm.base import CallStats, TicketText
+from app.llm.prompts import CLASSIFY_PROMPT_ID
+from app.pipeline.guard import BLOCKED_PREFIX
+from app.pipeline.language import detect_language
+from app.pipeline.redact import redact
+from app.pipeline.rules import Route, apply_rules, route
+from app.schemas import Labels, Ticket
+
+logger = logging.getLogger(__name__)
+
+KB_COLLECTION = "nordlight"  # Part P makes the collection configurable
+TOP_K = 3
+
+# Takes the query's embedding; returns the closest articles. The app passes a function that uses
+# the connection pool; tests pass a fake.
+Retrieve = Callable[[list[float]], list[RetrievedArticle]]
+
+
+@dataclass(frozen=True)
+class Call:
+    """One model call, for the tickets.calls column (Part O prices them per model)."""
+
+    step: str  # classify, embed or draft
+    model: str
+    latency_s: float
+    input_tokens: int | None
+    output_tokens: int | None
+    attempts: int
+
+    @classmethod  # a named constructor: like a static factory method in Java
+    def of(cls, step: str, stats: CallStats) -> "Call":
+        return cls(step, stats.model, stats.latency_s, stats.input_tokens, stats.output_tokens, stats.attempts)
+
+
+@dataclass(frozen=True)
+class Triaged:
+    """Everything POST /tickets stores about a new ticket."""
+
+    language: str | None
+    redacted_message: str
+    labels: Labels
+    failed_closed: bool
+    injection: bool
+    upgraded: bool
+    route: Route
+    articles: list[RetrievedArticle]
+    draft: str | None
+    draft_model: str | None
+    escalation_reason: str | None
+    calls: list[Call]
+    prompt_version: str = CLASSIFY_PROMPT_ID
+
+    @property
+    def status(self) -> str:
+        return "pending_review" if self.draft is not None else "escalated"
+
+    def calls_json(self) -> list[dict]:
+        return [asdict(call) for call in self.calls]
+
+
+def classification_reason(failed_closed: bool, reason: str | None, injection: bool, sensitive: bool) -> str | None:
+    """Why a ticket goes to a person before any draft is tried; None if it doesn't."""
+    if failed_closed:
+        reason = reason or "unknown"
+        # A guard block during a cloud classify keeps v1's wording; other failures say the labels are fake.
+        return reason if reason.startswith(BLOCKED_PREFIX) else f"classification failed: {reason}"
+    if injection:
+        return "possible prompt injection"
+    if sensitive:
+        return "sensitive ticket"
+    return None
+
+
+def draft_failure_reason(reason: str | None) -> str:
+    reason = reason or "unknown"
+    return reason if reason.startswith(BLOCKED_PREFIX) else f"draft failed: {reason}"
+
+
+def context_of(articles: list[RetrievedArticle]) -> str:
+    """As n8n's "Add context" node: "[title] body", separated by blank lines."""
+    return "\n\n".join(f"[{a.title}] {a.body}" for a in articles)
+
+
+def process(ticket: Ticket, backends: Backends, retrieve: Retrieve) -> Triaged:
+    calls: list[Call] = []
+
+    # 1. Redact, and detect the language on the redacted text (a customer's name can't tip it).
+    redacted = redact(ticket.message, ticket.customer_name).text
+    language = detect_language(redacted)
+    text = TicketText(ticket.customer_name, ticket.order_number, ticket.message, language)
+
+    # 2-3. Classify; parse or fail closed. The backend gets the raw text: Ollama is local, and the
+    # Anthropic backend redacts and guards inside its only path to the API.
+    classification = backends.classifier.classify(text)
+    calls.append(Call.of("classify", classification.stats))
+
+    # 4-5. Injection and requests rules, in code.
+    labels, injection, upgraded = apply_rules(classification.labels, ticket.message)
+
+    # 6. Retrieve. v1 searched with the model's summary; a fail-closed summary is a placeholder, so
+    # then the redacted message is used instead. Done for every route: the reviewer sees the articles.
+    query = redacted if classification.failed_closed else labels.summary
+    articles: list[RetrievedArticle] | None
+    try:
+        embedded = backends.embedder.embed([query])
+        calls.append(Call.of("embed", embedded.stats))
+        articles = retrieve(embedded.vectors[0])
+    # Ollama down, database down, a bug: the ticket must still be stored and reach a person.
+    except Exception as error:  # noqa: BLE001  the type only is logged: a driver message can name the host
+        logger.warning("retrieval failed: %s", type(error).__name__)
+        articles = None
+
+    # 7. Route.
+    decided = route(labels)
+    reason = classification_reason(classification.failed_closed, classification.reason, injection, labels.sensitive)
+    draft = draft_model = None
+    if reason is None:  # only non-sensitive tickets reach here, so decided is cloud or local
+        drafter = backends.cloud if decided == "cloud" else backends.local
+        if articles is None:
+            reason = "retrieval failed"
+        elif drafter is None:
+            reason = "cloud backend not configured"
+        else:
+            result = drafter.draft(text, context_of(articles))
+            calls.append(Call.of("draft", result.stats))
+            if result.text is None:
+                reason = draft_failure_reason(result.reason)
+            else:
+                draft, draft_model = result.text, result.stats.model
+
+    # 8. The caller stores it as pending_review (a draft to check) or escalated (a person writes it).
+    return Triaged(
+        language=language,
+        redacted_message=redacted,
+        labels=labels,
+        failed_closed=classification.failed_closed,
+        injection=injection,
+        upgraded=upgraded,
+        route=decided,
+        articles=articles or [],
+        draft=draft,
+        draft_model=draft_model,
+        escalation_reason=reason,
+        calls=calls,
+    )

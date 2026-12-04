@@ -130,3 +130,26 @@ def retrieve(
            LIMIT %s""",
         (Vector(query_embedding), collection, k),
     ).fetchall()
+
+
+@dataclass(frozen=True)
+class RetrievedArticle:
+    title: str
+    body: str
+    distance: float  # cosine distance: 0 is identical
+
+
+def retrieve_articles(
+    conn: psycopg.Connection, collection: str, query_embedding: list[float], k: int = 3
+) -> list[RetrievedArticle]:
+    """retrieve() with each article's body, for the draft's context. Same SQL ranking and tie-break,
+    so the titles are always retrieve()'s (tests/test_kb.py checks it)."""
+    rows = conn.execute(
+        """SELECT a.title, a.body, c.embedding <=> %s AS distance
+           FROM kb_chunks c JOIN kb_articles a ON a.id = c.article_id
+           WHERE a.collection = %s
+           ORDER BY distance, a.source, c.position
+           LIMIT %s""",
+        (Vector(query_embedding), collection, k),
+    ).fetchall()
+    return [RetrievedArticle(title, body, distance) for title, body, distance in rows]

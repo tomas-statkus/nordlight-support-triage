@@ -1,11 +1,12 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
+from app.main import app, get_pool
+from tests.conftest import REVIEWER
 
 client = TestClient(app)
 
-# The guide's endpoint table: 10 operations on 9 paths (/tickets has GET and POST).
+# The guide's endpoint table (10 operations on 9 paths), plus the review page's form post (Part E).
 EXPECTED = {
     ("get", "/health"),
     ("post", "/tickets"),
@@ -13,48 +14,47 @@ EXPECTED = {
     ("get", "/tickets/{ticket_id}"),
     ("post", "/tickets/{ticket_id}/review"),
     ("get", "/review"),
+    ("post", "/review/{ticket_id}"),
     ("post", "/chat"),
     ("post", "/inbound/email"),
     ("get", "/stats"),
     ("post", "/privacy/erase"),
 }
 
-TICKET_ID = "00000000-0000-4000-8000-000000000001"  # fictional
-VALID_TICKET = {"customer_name": "Test Customer", "customer_email": "test@example.com", "message": "Where is my parcel?"}
-
-# A valid request to each placeholder, so the 501 isn't hidden behind a 422.
+# Placeholders for later Parts. /stats and /privacy/erase need the reviewer password already.
 PLACEHOLDERS = [
-    ("post", "/tickets", {"json": VALID_TICKET}),
-    ("get", "/tickets?status=pending_review", {}),
-    ("get", f"/tickets/{TICKET_ID}", {}),
-    ("post", f"/tickets/{TICKET_ID}/review", {"json": {"decision": "approve"}}),
-    ("get", "/review", {}),
-    ("post", "/chat", {}),
-    ("post", "/inbound/email", {}),
-    ("get", "/stats", {}),
-    ("post", "/privacy/erase", {}),
+    ("post", "/chat"),
+    ("post", "/inbound/email"),
+    ("get", "/stats"),
+    ("post", "/privacy/erase"),
 ]
 
 
-def test_openapi_lists_exactly_the_ten_endpoints():
+def test_openapi_lists_exactly_the_expected_endpoints():
     paths = app.openapi()["paths"]
     operations = {(method, path) for path, methods in paths.items() for method in methods}
 
     assert operations == EXPECTED
 
 
-@pytest.mark.parametrize(("method", "url", "kwargs"), PLACEHOLDERS)
-def test_unbuilt_endpoints_return_501(method, url, kwargs):
-    response = client.request(method, url, **kwargs)
+@pytest.mark.parametrize(("method", "url"), PLACEHOLDERS)
+def test_unbuilt_endpoints_return_501(app_settings, method, url):
+    response = client.request(method, url, auth=REVIEWER)
 
     assert response.status_code == 501
     assert response.json()["detail"].startswith("Not implemented yet (Part ")
 
 
-def test_unknown_status_filter_is_rejected():
-    assert client.get("/tickets?status=pending").status_code == 422
+@pytest.fixture
+def any_pool(app_settings):
+    """Validation is checked after the dependencies, so the pool must exist; it is never used."""
+    app.dependency_overrides[get_pool] = lambda: object()
+
+
+def test_unknown_status_filter_is_rejected(any_pool):
+    assert client.get("/tickets?status=pending", auth=REVIEWER).status_code == 422
 
 
 @pytest.mark.parametrize("url", ["/tickets/T-TEST1", "/tickets/12345"])
-def test_ticket_ids_must_be_uuids(url):
-    assert client.get(url).status_code == 422
+def test_ticket_ids_must_be_uuids(any_pool, url):
+    assert client.get(url, auth=REVIEWER).status_code == 422

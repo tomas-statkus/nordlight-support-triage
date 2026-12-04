@@ -1,49 +1,106 @@
 """FastAPI app and routes.
 
 Routes that later Parts build return 501 Not Implemented, never fake data.
-Before any route that shows or changes customer data is implemented, it gets reviewer
-authentication (Part E); /privacy/erase also gets a confirmation step and an audit record (Part O).
+Every route that shows or changes customer data needs the reviewer password (app/auth.py), even the
+501 placeholders; /privacy/erase also gets a confirmation step and an audit record (Part O).
+/chat (Part M) and /inbound/email (Part N, signed webhook) are the public intake routes.
+
+Routes are plain `def`, not `async def`: psycopg and the model clients are synchronous, and FastAPI
+runs sync routes in a thread pool, so a slow model call doesn't block the event loop.
 """
 
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Annotated, NoReturn
+from pathlib import Path
+from typing import Annotated, Literal, NoReturn
 from uuid import UUID
 
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+from psycopg_pool import ConnectionPool
+from pydantic import ValidationError
 
-from app import db
+from app import db, tickets
+from app.auth import SECURITY_HEADERS, Reviewer, check_csrf, csrf_token
 from app.config import Settings, get_settings
 from app.db.migrate import migrate_url
+from app.kb import RetrievedArticle, retrieve_articles
+from app.llm import BackendNotConfigured, Backends, make_backends
 from app.llm.prompts import load_prompts
-from app.schemas import ComponentStatus, Health, Review, Ticket, TicketStatus
+from app.pipeline.triage import KB_COLLECTION, TOP_K, process
+from app.schemas import ComponentStatus, Health, Review, Ticket, TicketCreated, TicketOut, TicketStatus
 
 logger = logging.getLogger(__name__)
+
+templates = Jinja2Templates(directory=Path(__file__).parent / "templates")  # autoescapes HTML
 
 
 @asynccontextmanager
 async def lifespan(api: FastAPI) -> AsyncIterator[None]:
     """Loads the prompts and applies pending migrations before serving. If either fails, start-up
     fails: serving with an unevaluated classify prompt or the wrong schema is worse than a
-    container that restarts until someone looks."""
+    container that restarts until someone looks. Then opens the connection pool and builds the
+    model backends; a missing setting leaves that part unconfigured (503 on the routes needing it)."""
+    settings = get_settings()
     api.state.prompts = load_prompts()  # raises PromptChanged unless classify.txt is v3
-    url = get_settings().database_url
-    if url is not None:
-        applied = migrate_url(url.get_secret_value())
+    api.state.pool = None
+    if settings.database_url is not None:
+        url = settings.database_url.get_secret_value()
+        applied = migrate_url(url)
         logger.info("Migrations: %d applied %s", len(applied), applied)
-    yield
+        api.state.pool = db.make_pool(url)
+        api.state.pool.open()
+    try:
+        api.state.backends = make_backends(settings, api.state.prompts)
+    except BackendNotConfigured as error:
+        logger.warning("Model backends not configured: %s", error)
+        api.state.backends = None
+    try:
+        yield
+    finally:
+        if api.state.pool is not None:
+            api.state.pool.close()
 
 
-app = FastAPI(title="Nordlight support service", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Nordlight support service", version="0.2.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.update(SECURITY_HEADERS)
+    return response
+
 
 NOT_IMPLEMENTED = {501: {"description": "Not implemented yet"}}
 
 
 def not_implemented(part: str) -> NoReturn:
     raise HTTPException(status_code=501, detail=f"Not implemented yet (Part {part})")
+
+
+# -- dependencies (tests replace them through app.dependency_overrides) -------------------------
+
+
+def get_pool(request: Request) -> ConnectionPool:
+    pool = getattr(request.app.state, "pool", None)
+    if pool is None:
+        raise HTTPException(status_code=503, detail="Database not configured (DATABASE_URL)")
+    return pool
+
+
+def get_backends(request: Request) -> Backends:
+    backends = getattr(request.app.state, "backends", None)
+    if backends is None:
+        raise HTTPException(status_code=503, detail="Model backends not configured (MODEL_BACKEND)")
+    return backends
+
+
+Pool = Annotated[ConnectionPool, Depends(get_pool)]
+SettingsDep = Annotated[Settings, Depends(get_settings)]
 
 
 def database_status(settings: Settings) -> ComponentStatus:
@@ -59,40 +116,126 @@ def database_status(settings: Settings) -> ComponentStatus:
 
 
 @app.get("/health")
-def health(settings: Annotated[Settings, Depends(get_settings)]) -> Health:
+def health(request: Request, settings: SettingsDep) -> Health:
     """Status of the app, the database and the model backend. Always 200: a liveness
-    probe must not restart the app because a dependency is down; the body says which."""
-    return Health(app="ok", database=database_status(settings), model_backend="not_configured")
+    probe must not restart the app because a dependency is down; the body says which.
+    Public, and it says nothing about tickets."""
+    backends = getattr(request.app.state, "backends", None)
+    return Health(
+        app="ok",
+        database=database_status(settings),
+        model_backend="ok" if backends is not None else "not_configured",
+    )
 
 
-@app.post("/tickets", responses=NOT_IMPLEMENTED)
-def create_ticket(ticket: Ticket) -> None:
-    """Runs the whole pipeline on a new ticket and stores the result."""
-    not_implemented("E")
+# -- tickets ------------------------------------------------------------------------------------
 
 
-@app.get("/tickets", responses=NOT_IMPLEMENTED)
-def list_tickets(status: TicketStatus | None = None) -> None:
-    """Lists tickets, filtered by status (for example pending_review)."""
-    not_implemented("E")
+@app.post("/tickets", status_code=201)
+def create_ticket(
+    ticket: Ticket, reviewer: Reviewer, pool: Pool, backends: Annotated[Backends, Depends(get_backends)]
+) -> TicketCreated:
+    """Runs the whole pipeline on a new ticket and stores it as pending_review or escalated.
+    Sends nothing to the customer."""
+
+    def retrieve(vector: list[float]) -> list[RetrievedArticle]:
+        # A connection per step, not one held through the model calls (they take seconds).
+        with pool.connection() as conn:
+            return retrieve_articles(conn, KB_COLLECTION, vector, TOP_K)
+
+    triaged = process(ticket, backends, retrieve)
+    with pool.connection() as conn:
+        ticket_id = tickets.insert_ticket(conn, ticket, triaged)
+    logger.info("ticket %s: route %s, %s", ticket_id, triaged.route, triaged.status)
+    return TicketCreated(
+        id=ticket_id, status=triaged.status, route=triaged.route, escalation_reason=triaged.escalation_reason
+    )
 
 
-@app.get("/tickets/{ticket_id}", responses=NOT_IMPLEMENTED)
-def get_ticket(ticket_id: UUID) -> None:
-    """One ticket with labels, route, articles, draft and its messages."""
-    not_implemented("E")
+@app.get("/tickets")
+def list_tickets(reviewer: Reviewer, pool: Pool, status: TicketStatus | None = None) -> list[TicketOut]:
+    """Lists tickets, oldest first, optionally filtered by status (for example pending_review)."""
+    with pool.connection() as conn:
+        rows = tickets.list_tickets(conn, [status] if status else None)
+    return [TicketOut.model_validate(row) for row in rows]
 
 
-@app.post("/tickets/{ticket_id}/review", responses=NOT_IMPLEMENTED)
-def review_ticket(ticket_id: UUID, review: Review) -> None:
-    """Approve, edit or reject, with the final reply; approving an email ticket sends it (Part N)."""
-    not_implemented("E")
+def _get(pool: ConnectionPool, ticket_id: UUID) -> TicketOut:
+    with pool.connection() as conn:
+        try:
+            return TicketOut.model_validate(tickets.get_ticket(conn, ticket_id))
+        except tickets.TicketNotFound:
+            raise HTTPException(status_code=404, detail="No such ticket") from None
 
 
-@app.get("/review", response_class=HTMLResponse, responses=NOT_IMPLEMENTED)
-def review_page() -> None:
-    """The review page."""
-    not_implemented("E")
+@app.get("/tickets/{ticket_id}", responses={404: {"description": "No such ticket"}})
+def get_ticket(ticket_id: UUID, reviewer: Reviewer, pool: Pool) -> TicketOut:
+    """One ticket with labels, route, retrieved articles, draft and its reviews."""
+    return _get(pool, ticket_id)
+
+
+REVIEW_ERRORS = {
+    404: {"description": "No such ticket"},
+    409: {"description": "Already reviewed, or approving a ticket that has no draft"},
+}
+
+
+def _review(pool: ConnectionPool, ticket_id: UUID, review: Review, reviewer: str) -> None:
+    with pool.connection() as conn:
+        try:
+            tickets.apply_review(conn, ticket_id, review, reviewer)
+        except tickets.TicketNotFound:
+            raise HTTPException(status_code=404, detail="No such ticket") from None
+        except tickets.ReviewConflict as conflict:
+            raise HTTPException(status_code=409, detail=str(conflict)) from None
+        except tickets.InvalidReview as invalid:
+            raise HTTPException(status_code=422, detail=str(invalid)) from None
+
+
+@app.post("/tickets/{ticket_id}/review", responses=REVIEW_ERRORS)
+def review_ticket(ticket_id: UUID, review: Review, reviewer: Reviewer, pool: Pool) -> TicketOut:
+    """Approve, edit or reject, with the final reply. Stores the decision only: sending comes with
+    Part M (chat) and Part N (email)."""
+    _review(pool, ticket_id, review, reviewer)
+    return _get(pool, ticket_id)
+
+
+# -- review page ----------------------------------------------------------------------------------
+
+
+@app.get("/review", response_class=HTMLResponse)
+def review_page(request: Request, reviewer: Reviewer, pool: Pool, settings: SettingsDep) -> HTMLResponse:
+    """The review queue: pending and escalated tickets, oldest first, each with its own form."""
+    with pool.connection() as conn:
+        rows = [TicketOut.model_validate(r) for r in tickets.list_tickets(conn, list(tickets.REVIEWABLE))]
+    tokens = {t.id: csrf_token(settings, reviewer, t.id) for t in rows}
+    return templates.TemplateResponse(
+        request, "review.html", {"tickets": rows, "tokens": tokens, "reviewer": reviewer}
+    )
+
+
+@app.post("/review/{ticket_id}", response_class=RedirectResponse, status_code=303, responses=REVIEW_ERRORS)
+def review_form(
+    request: Request,
+    ticket_id: UUID,
+    reviewer: Reviewer,
+    pool: Pool,
+    settings: SettingsDep,
+    decision: Annotated[Literal["approve", "edit", "reject"], Form()],
+    final_reply: Annotated[str, Form()] = "",
+    csrf_token: Annotated[str, Form()] = "",  # missing: refused by check_csrf with 403, like a wrong one
+) -> RedirectResponse:
+    """The review page's form. The textarea is posted with every button; only Edit uses it."""
+    check_csrf(request, settings, reviewer, ticket_id, csrf_token)
+    try:
+        review = Review(decision=decision, final_reply=final_reply if decision == "edit" else None)
+    except ValidationError:
+        raise HTTPException(status_code=422, detail="An edit needs a reply") from None
+    _review(pool, ticket_id, review, reviewer)
+    return RedirectResponse("/review", status_code=303)  # post/redirect/get: a reload doesn't resubmit
+
+
+# -- later Parts ----------------------------------------------------------------------------------
 
 
 @app.post("/chat", responses=NOT_IMPLEMENTED)
@@ -109,12 +252,12 @@ def inbound_email() -> None:
 
 
 @app.get("/stats", response_class=HTMLResponse, responses=NOT_IMPLEMENTED)
-def stats_page() -> None:
+def stats_page(reviewer: Reviewer) -> None:
     """The numbers page."""
     not_implemented("O")
 
 
 @app.post("/privacy/erase", responses=NOT_IMPLEMENTED)
-def privacy_erase() -> None:
+def privacy_erase(reviewer: Reviewer) -> None:
     """Deletes everything stored for one email address."""
     not_implemented("O")

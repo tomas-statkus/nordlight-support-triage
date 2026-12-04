@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nordlight review queue</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; color: #1d1d1f; }
+  h1 { font-size: 1.4rem; }
+  .ticket { border: 1px solid #ccc; border-radius: 6px; padding: 1rem; margin: 1rem 0; }
+  .ticket.escalated { border-left: 6px solid #b3261e; }
+  .ticket.pending_review { border-left: 6px solid #1a73e8; }
+  .meta { color: #555; font-size: 0.9rem; }
+  .reason { color: #b3261e; font-weight: 600; }
+  pre { white-space: pre-wrap; background: #f6f6f6; padding: 0.6rem; border-radius: 4px; }
+  textarea { width: 100%; min-height: 9rem; font: inherit; }
+  button { margin-right: 0.5rem; padding: 0.4rem 0.9rem; }
+  dt { font-weight: 600; margin-top: 0.6rem; }
+</style>
+</head>
+<body>
+<h1>Review queue ({{ tickets|length }})</h1>
+<p class="meta">Signed in as {{ reviewer }}. Nothing here is sent to a customer: approving or editing stores the final reply only.</p>
+
+{% for t in tickets %}
+<section class="ticket {{ t.status }}" id="t-{{ t.id }}">
+  <div class="meta">
+    {{ t.created_at.strftime("%Y-%m-%d %H:%M") }} · {{ t.status }} · route <strong>{{ t.route }}</strong>
+    · language {{ t.language or "unknown" }}
+    {% if t.labels %} · {{ t.labels.category }} · urgency {{ t.labels.urgency }}{% endif %}
+    {% if t.injection_flag %} · injection rule fired{% endif %}
+  </div>
+  {% if t.escalation_reason %}<p class="reason">Escalated: {{ t.escalation_reason }}</p>{% endif %}
+  <dl>
+    <dt>Customer</dt><dd>{{ t.customer_name }} &lt;{{ t.customer_email }}&gt;{% if t.order_number %}, order {{ t.order_number }}{% endif %}</dd>
+    <dt>Summary</dt><dd>{{ t.labels.summary if t.labels else "" }}</dd>
+    <dt>Message</dt><dd><pre>{{ t.message }}</pre></dd>
+    <dt>Retrieved articles</dt>
+    <dd>{% if t.retrieved_titles %}{{ t.retrieved_titles|join(" · ") }}{% else %}none{% endif %}</dd>
+  </dl>
+  <form method="post" action="/review/{{ t.id }}">
+    <input type="hidden" name="csrf_token" value="{{ tokens[t.id] }}">
+    <label for="reply-{{ t.id }}"><strong>{% if t.draft %}Draft ({{ t.model }}){% else %}No draft: write the reply{% endif %}</strong></label>
+    <textarea id="reply-{{ t.id }}" name="final_reply">{{ t.draft or "" }}</textarea>
+    <p>
+      {% if t.draft %}<button name="decision" value="approve">Approve draft</button>{% endif %}
+      <button name="decision" value="edit">Save edited reply</button>
+      <button name="decision" value="reject">Reject</button>
+    </p>
+  </form>
+</section>
+{% else %}
+<p>No tickets waiting for review.</p>
+{% endfor %}
+</body>
+</html>

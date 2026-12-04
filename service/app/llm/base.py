@@ -42,6 +42,7 @@ class TicketText:
     customer_name: str
     order_number: str | None
     message: str
+    language: str | None = None  # "en", "es" or "lt", detected in code (Part E); None: the model decides
 
 
 @dataclass(frozen=True)
