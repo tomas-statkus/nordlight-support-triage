@@ -50,12 +50,13 @@ def test_a_simple_ticket_gets_a_local_draft_for_review():
 
 
 def test_steps_1_to_6_redact_detect_and_search_with_the_summary():
-    b = backends()
-    result = run(b)
+    b, retrieve = backends(), FakeRetrieve()
+    result = run(b, retrieve)
 
     assert result.redacted_message == "Hi, I'm [NAME] [NAME] ([EMAIL]). The curtains are unused. How do I send them back?"
     assert result.language == "en"
     assert b.embedder.texts == [["Customer wants to return unused curtains."]]  # v1 searched with the summary
+    assert retrieve.queries == ["Customer wants to return unused curtains."]  # the same text, for full-text search
     assert [a.title for a in result.articles] == ["Returns", "Refunds", "Delivery"]
 
 

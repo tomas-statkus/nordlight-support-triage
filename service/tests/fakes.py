@@ -68,9 +68,10 @@ class FakeEmbedder:
 
 class FakeRetrieve:
     def __init__(self, articles=ARTICLES, error: Exception | None = None):
-        self.articles, self.error, self.vectors = list(articles), error, []
+        self.articles, self.error, self.queries, self.vectors = list(articles), error, [], []
 
-    def __call__(self, vector):
+    def __call__(self, query, vector):
+        self.queries.append(query)
         self.vectors.append(vector)
         if self.error:
             raise self.error

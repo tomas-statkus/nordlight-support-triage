@@ -111,3 +111,17 @@ def test_the_recorder_keeps_each_classification_and_delegates_the_rest():
 
     assert recorder.results == [result]
     assert recorder.model == "qwen-fake"
+
+
+# -- Part H: the retrieval decision rule ------------------------------------------------------------
+
+
+def test_hybrid_wins_only_if_no_language_drops_and_one_improves():
+    from scripts.retrieval_compare import winners
+
+    vector = {"en": 30, "lt": 29, "es": 29}
+    assert winners({"vector": vector, "hybrid": {"en": 31, "lt": 29, "es": 29}, "hybrid_and": vector}) == ["hybrid"]
+    assert winners({"vector": vector, "hybrid": vector, "hybrid_and": vector}) == []  # a tie keeps vector-only
+    assert winners({"vector": vector, "hybrid": {"en": 33, "lt": 28, "es": 29}, "hybrid_and": vector}) == []
+    both = {"vector": vector, "hybrid": {"en": 31, "lt": 30, "es": 29}, "hybrid_and": {"en": 31, "lt": 29, "es": 29}}
+    assert winners(both) == ["hybrid", "hybrid_and"]  # best total first

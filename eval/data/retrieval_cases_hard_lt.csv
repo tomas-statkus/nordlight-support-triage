@@ -1,0 +1,12 @@
+id,query,expected_titles
+E21,"Valgomojo stalas atvyko sugadintas, per visą viršų gilus įbrėžimas. Noriu, kad jį pakeistumėte. Be to, ar galite prie to paties užsakymo pridėti dar dvi kėdes?",Warranty|Order changes and cancellations
+X01,"Ar dar galiu gauti PVM sąskaitą faktūrą užsakymui, pateiktam prieš 5 dienas?",Payments and invoices
+X02,Teikiu BDAR prašymą: prašau ištrinti mano paskyrą.,Privacy and data requests
+X03,Kaip susisiekti su jūsų duomenų apsaugos pareigūnu?,Privacy and data requests
+X04,"Užsakymo būsena rodo „Shipped“. Ar dar galiu jį atšaukti?",Order changes and cancellations|Returns
+X05,"Paskyroje (My Account) nerandu mygtuko „Return item“.",Returns
+X06,"Ar gausiu nemokamą grąžinimo etiketę, jei prekė su defektu?",Returns
+X07,Kodėl už pristatymą man nuskaičiavo 29 EUR?,Delivery
+X08,Užregistravau gręžtuvą gamintojo svetainėje. Ar man taikomi 3 metai?,Warranty
+X09,Kiek kainuoja siuntimas į Estiją?,Delivery
+X10,Ar galima sumokėti per el. bankininkystę?,Payments and invoices

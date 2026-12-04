@@ -138,10 +138,10 @@ def create_ticket(
     """Runs the whole pipeline on a new ticket and stores it as pending_review or escalated.
     Sends nothing to the customer."""
 
-    def retrieve(vector: list[float]) -> list[RetrievedArticle]:
+    def retrieve(query: str, vector: list[float]) -> list[RetrievedArticle]:
         # A connection per step, not one held through the model calls (they take seconds).
         with pool.connection() as conn:
-            return retrieve_articles(conn, KB_COLLECTION, vector, TOP_K)
+            return retrieve_articles(conn, KB_COLLECTION, vector, TOP_K, query=query)
 
     triaged = process(ticket, backends, retrieve)
     with pool.connection() as conn:

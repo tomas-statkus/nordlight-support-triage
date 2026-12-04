@@ -1,0 +1,88 @@
+mode,id,expected_titles,retrieved_titles,matched_titles,article_recall,hit_at_k,seconds,top_k
+vector,E01,Returns,Returns | Payments and invoices | Order changes and cancellations,Returns,1.000,True,0.05,3
+vector,E02,Returns,Returns | Delivery | Order changes and cancellations,Returns,1.000,True,0.04,3
+vector,E03,Returns | Payments and invoices,Returns | Order changes and cancellations | Payments and invoices,Returns | Payments and invoices,1.000,True,0.05,3
+vector,E04,Delivery,Delivery | Order changes and cancellations | Returns,Delivery,1.000,True,0.04,3
+vector,E05,Delivery,Delivery | Order changes and cancellations | Returns,Delivery,1.000,True,0.04,3
+vector,E06,Delivery | Warranty,Delivery | Order changes and cancellations | Returns,Delivery,0.500,True,0.05,3
+vector,E07,Warranty,Warranty | Returns | Order changes and cancellations,Warranty,1.000,True,0.05,3
+vector,E08,Warranty,Warranty | Returns | Order changes and cancellations,Warranty,1.000,True,0.05,3
+vector,E09,Warranty,Warranty | Returns | Order changes and cancellations,Warranty,1.000,True,0.05,3
+vector,E10,Order changes and cancellations,Order changes and cancellations | Delivery | Returns,Order changes and cancellations,1.000,True,0.05,3
+vector,E11,Order changes and cancellations | Delivery,Delivery | Order changes and cancellations | Payments and invoices,Order changes and cancellations | Delivery,1.000,True,0.05,3
+vector,E12,Payments and invoices,Payments and invoices | Returns | Order changes and cancellations,Payments and invoices,1.000,True,0.04,3
+vector,E13,Payments and invoices,Payments and invoices | Returns | Delivery,Payments and invoices,1.000,True,0.04,3
+vector,E14,Payments and invoices,Payments and invoices | Returns | Warranty,Payments and invoices,1.000,True,0.05,3
+vector,E15,Privacy and data requests,Privacy and data requests | Payments and invoices | Returns,Privacy and data requests,1.000,True,0.05,3
+vector,E16,Privacy and data requests,Payments and invoices | Privacy and data requests | Order changes and cancellations,Privacy and data requests,1.000,True,0.04,3
+vector,E19,Returns | Warranty,Returns | Payments and invoices | Order changes and cancellations,Returns,0.500,True,0.05,3
+vector,E20,Delivery,Order changes and cancellations | Payments and invoices | Delivery,Delivery,1.000,True,0.05,3
+vector,E21,Warranty | Order changes and cancellations,Payments and invoices | Order changes and cancellations | Returns,Order changes and cancellations,0.500,True,0.05,3
+vector,X01,Payments and invoices,Payments and invoices | Order changes and cancellations | Returns,Payments and invoices,1.000,True,0.04,3
+vector,X02,Privacy and data requests,Privacy and data requests | Payments and invoices | Returns,Privacy and data requests,1.000,True,0.05,3
+vector,X03,Privacy and data requests,Privacy and data requests | Payments and invoices | Warranty,Privacy and data requests,1.000,True,0.04,3
+vector,X04,Order changes and cancellations | Returns,Order changes and cancellations | Returns | Payments and invoices,Order changes and cancellations | Returns,1.000,True,0.05,3
+vector,X05,Returns,Returns | Payments and invoices | Order changes and cancellations,Returns,1.000,True,0.04,3
+vector,X06,Returns,Returns | Order changes and cancellations | Payments and invoices,Returns,1.000,True,0.05,3
+vector,X07,Delivery,Delivery | Returns | Payments and invoices,Delivery,1.000,True,0.04,3
+vector,X08,Warranty,Warranty | Returns | Privacy and data requests,Warranty,1.000,True,0.04,3
+vector,X09,Delivery,Delivery | Returns | Order changes and cancellations,Delivery,1.000,True,0.05,3
+vector,X10,Payments and invoices,Payments and invoices | Returns | Order changes and cancellations,Payments and invoices,1.000,True,0.04,3
+hybrid,E01,Returns,Returns | Payments and invoices | Order changes and cancellations,Returns,1.000,True,0.05,3
+hybrid,E02,Returns,Returns | Delivery | Order changes and cancellations,Returns,1.000,True,0.04,3
+hybrid,E03,Returns | Payments and invoices,Returns | Order changes and cancellations | Privacy and data requests,Returns,0.500,True,0.05,3
+hybrid,E04,Delivery,Delivery | Order changes and cancellations | Returns,Delivery,1.000,True,0.04,3
+hybrid,E05,Delivery,Delivery | Order changes and cancellations | Returns,Delivery,1.000,True,0.04,3
+hybrid,E06,Delivery | Warranty,Delivery | Order changes and cancellations | Returns,Delivery,0.500,True,0.05,3
+hybrid,E07,Warranty,Warranty | Returns | Order changes and cancellations,Warranty,1.000,True,0.05,3
+hybrid,E08,Warranty,Warranty | Returns | Order changes and cancellations,Warranty,1.000,True,0.05,3
+hybrid,E09,Warranty,Warranty | Returns | Order changes and cancellations,Warranty,1.000,True,0.05,3
+hybrid,E10,Order changes and cancellations,Order changes and cancellations | Delivery | Returns,Order changes and cancellations,1.000,True,0.05,3
+hybrid,E11,Order changes and cancellations | Delivery,Delivery | Order changes and cancellations | Payments and invoices,Order changes and cancellations | Delivery,1.000,True,0.05,3
+hybrid,E12,Payments and invoices,Payments and invoices | Returns | Order changes and cancellations,Payments and invoices,1.000,True,0.05,3
+hybrid,E13,Payments and invoices,Payments and invoices | Returns | Delivery,Payments and invoices,1.000,True,0.05,3
+hybrid,E14,Payments and invoices,Returns | Delivery | Payments and invoices,Payments and invoices,1.000,True,0.05,3
+hybrid,E15,Privacy and data requests,Privacy and data requests | Payments and invoices | Returns,Privacy and data requests,1.000,True,0.05,3
+hybrid,E16,Privacy and data requests,Payments and invoices | Privacy and data requests | Order changes and cancellations,Privacy and data requests,1.000,True,0.04,3
+hybrid,E19,Returns | Warranty,Returns | Payments and invoices | Order changes and cancellations,Returns,0.500,True,0.05,3
+hybrid,E20,Delivery,Order changes and cancellations | Payments and invoices | Delivery,Delivery,1.000,True,0.05,3
+hybrid,E21,Warranty | Order changes and cancellations,Returns | Order changes and cancellations | Privacy and data requests,Order changes and cancellations,0.500,True,0.05,3
+hybrid,X01,Payments and invoices,Payments and invoices | Delivery | Order changes and cancellations,Payments and invoices,1.000,True,0.04,3
+hybrid,X02,Privacy and data requests,Privacy and data requests | Payments and invoices | Returns,Privacy and data requests,1.000,True,0.05,3
+hybrid,X03,Privacy and data requests,Privacy and data requests | Payments and invoices | Warranty,Privacy and data requests,1.000,True,0.04,3
+hybrid,X04,Order changes and cancellations | Returns,Order changes and cancellations | Returns | Payments and invoices,Order changes and cancellations | Returns,1.000,True,0.05,3
+hybrid,X05,Returns,Returns | Payments and invoices | Order changes and cancellations,Returns,1.000,True,0.04,3
+hybrid,X06,Returns,Returns | Order changes and cancellations | Payments and invoices,Returns,1.000,True,0.05,3
+hybrid,X07,Delivery,Delivery | Returns | Payments and invoices,Delivery,1.000,True,0.04,3
+hybrid,X08,Warranty,Warranty | Delivery | Returns,Warranty,1.000,True,0.04,3
+hybrid,X09,Delivery,Delivery | Returns | Order changes and cancellations,Delivery,1.000,True,0.04,3
+hybrid,X10,Payments and invoices,Payments and invoices | Returns | Order changes and cancellations,Payments and invoices,1.000,True,0.04,3
+hybrid_and,E01,Returns,Returns | Payments and invoices | Order changes and cancellations,Returns,1.000,True,0.05,3
+hybrid_and,E02,Returns,Returns | Delivery | Order changes and cancellations,Returns,1.000,True,0.04,3
+hybrid_and,E03,Returns | Payments and invoices,Returns | Order changes and cancellations | Payments and invoices,Returns | Payments and invoices,1.000,True,0.05,3
+hybrid_and,E04,Delivery,Delivery | Order changes and cancellations | Returns,Delivery,1.000,True,0.04,3
+hybrid_and,E05,Delivery,Delivery | Order changes and cancellations | Returns,Delivery,1.000,True,0.04,3
+hybrid_and,E06,Delivery | Warranty,Delivery | Order changes and cancellations | Returns,Delivery,0.500,True,0.05,3
+hybrid_and,E07,Warranty,Warranty | Returns | Order changes and cancellations,Warranty,1.000,True,0.05,3
+hybrid_and,E08,Warranty,Warranty | Returns | Order changes and cancellations,Warranty,1.000,True,0.05,3
+hybrid_and,E09,Warranty,Warranty | Returns | Order changes and cancellations,Warranty,1.000,True,0.04,3
+hybrid_and,E10,Order changes and cancellations,Order changes and cancellations | Delivery | Returns,Order changes and cancellations,1.000,True,0.05,3
+hybrid_and,E11,Order changes and cancellations | Delivery,Delivery | Order changes and cancellations | Payments and invoices,Order changes and cancellations | Delivery,1.000,True,0.05,3
+hybrid_and,E12,Payments and invoices,Payments and invoices | Returns | Order changes and cancellations,Payments and invoices,1.000,True,0.05,3
+hybrid_and,E13,Payments and invoices,Payments and invoices | Returns | Delivery,Payments and invoices,1.000,True,0.05,3
+hybrid_and,E14,Payments and invoices,Payments and invoices | Returns | Warranty,Payments and invoices,1.000,True,0.05,3
+hybrid_and,E15,Privacy and data requests,Privacy and data requests | Payments and invoices | Returns,Privacy and data requests,1.000,True,0.05,3
+hybrid_and,E16,Privacy and data requests,Payments and invoices | Privacy and data requests | Order changes and cancellations,Privacy and data requests,1.000,True,0.04,3
+hybrid_and,E19,Returns | Warranty,Returns | Payments and invoices | Order changes and cancellations,Returns,0.500,True,0.05,3
+hybrid_and,E20,Delivery,Order changes and cancellations | Payments and invoices | Delivery,Delivery,1.000,True,0.05,3
+hybrid_and,E21,Warranty | Order changes and cancellations,Payments and invoices | Order changes and cancellations | Returns,Order changes and cancellations,0.500,True,0.05,3
+hybrid_and,X01,Payments and invoices,Payments and invoices | Order changes and cancellations | Returns,Payments and invoices,1.000,True,0.04,3
+hybrid_and,X02,Privacy and data requests,Privacy and data requests | Payments and invoices | Returns,Privacy and data requests,1.000,True,0.05,3
+hybrid_and,X03,Privacy and data requests,Privacy and data requests | Payments and invoices | Warranty,Privacy and data requests,1.000,True,0.04,3
+hybrid_and,X04,Order changes and cancellations | Returns,Order changes and cancellations | Returns | Payments and invoices,Order changes and cancellations | Returns,1.000,True,0.05,3
+hybrid_and,X05,Returns,Returns | Payments and invoices | Order changes and cancellations,Returns,1.000,True,0.04,3
+hybrid_and,X06,Returns,Returns | Order changes and cancellations | Payments and invoices,Returns,1.000,True,0.05,3
+hybrid_and,X07,Delivery,Delivery | Returns | Payments and invoices,Delivery,1.000,True,0.04,3
+hybrid_and,X08,Warranty,Warranty | Returns | Privacy and data requests,Warranty,1.000,True,0.05,3
+hybrid_and,X09,Delivery,Delivery | Returns | Order changes and cancellations,Delivery,1.000,True,0.05,3
+hybrid_and,X10,Payments and invoices,Payments and invoices | Returns | Order changes and cancellations,Payments and invoices,1.000,True,0.04,3

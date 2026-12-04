@@ -1,0 +1,12 @@
+id,query,expected_titles
+E21,"La mesa de comedor llegó dañada, tiene un arañazo profundo en toda la parte de arriba. Quiero que me la cambien. Además, ¿pueden añadir dos sillas más al mismo pedido?",Warranty|Order changes and cancellations
+X01,¿Todavía puedo pedir factura con IVA de un pedido que hice hace 5 días?,Payments and invoices
+X02,"Envío una solicitud RGPD: por favor, borren mi cuenta.",Privacy and data requests
+X03,¿Cómo contacto con su delegado de protección de datos?,Privacy and data requests
+X04,"El estado de mi pedido pone ""Shipped"". ¿Todavía puedo cancelarlo?",Order changes and cancellations|Returns
+X05,"No encuentro el botón ""Return item"" en My Account.",Returns
+X06,¿Me dan una etiqueta de devolución gratuita si el artículo es defectuoso?,Returns
+X07,¿Por qué me cobraron 29 EUR por el envío?,Delivery
+X08,Registré mi taladro en la web del fabricante. ¿Tengo 3 años?,Warranty
+X09,¿Cuánto cuesta el envío a Estonia?,Delivery
+X10,¿Puedo pagar directamente desde mi banca online?,Payments and invoices

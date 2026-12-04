@@ -1,0 +1,12 @@
+id,query,expected_titles
+E21,"The dining table arrived damaged, there's a deep scratch across the top. I want a replacement. Also, can you add two more chairs to the same order?",Warranty|Order changes and cancellations
+X01,Can I still get a VAT invoice for an order I placed 5 days ago?,Payments and invoices
+X02,"I'm sending a GDPR request: please erase my account.",Privacy and data requests
+X03,How do I contact your DPO?,Privacy and data requests
+X04,"My order status says Shipped. Can I still cancel it?",Order changes and cancellations|Returns
+X05,I can't find the Return item button in My Account.,Returns
+X06,Do I get a free return label if the item is faulty?,Returns
+X07,Why was I charged EUR 29 for delivery?,Delivery
+X08,I registered my drill on the manufacturer website. Do I get 3 years?,Warranty
+X09,How much is shipping to Estonia?,Delivery
+X10,Can I pay with a bank link?,Payments and invoices
