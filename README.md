@@ -202,6 +202,7 @@ Prompt versions are `ca982358` (v1), `e93b170e` (v2) and `98522427` (v3). The v3
 
 - The knowledge base is six short invented articles.
 - PII detection is regexes plus the name from the form's Name field. It will miss addresses, unusual formats and any other person named in the message. Short first names in another grammatical case also get past the guard ("Rūta" → "Rūtos" doesn't contain the stem "rūta"). A proper fix needs a lemmatiser, not more regex.
+- **Must fix before any real customer data (Part M go-live):** names typed without diacritics ("Ruta Kazlauskaite", "Zilinskas", "Jose Nunez") get past redaction, and short ones get past the guard too. See "Known issues and follow-ups".
 - The prompt-injection defence is one instruction in the prompt, tested on three tickets (one smoke test, two in the evaluation). That's a sanity check, not a red-team.
 - Redaction and the guard only know the customer's own name, so other people's names in a message (a neighbour, a courier) can still reach the cloud model. That's v1 behaviour, carried over to v2 (a strict `xfail` in `service/tests/test_guard.py` pins it). Part I's injection and privacy questions should include one such case.
 - It runs a small local model on a laptop at about 10 s per step. Throughput hasn't been tested.
@@ -350,8 +351,13 @@ Cloud mode has no Ollama chat model (decision 1, Part L), so every model call ex
 
 ## Known issues and follow-ups
 
-Found while testing Part E (4 Dec 2026), each assigned to the Part that fixes it.
+Found while testing Parts E and F (4 Dec 2026), each assigned to the Part that fixes it.
 
+- **Must fix before Part M go-live: names without diacritics get past redaction and the guard.** Lithuanian customers often type without them.
+  - Redaction compares the name's letters exactly, so "Ruta Kazlauskaite", "Zilinskas" and "Jose Nunez" stay in the text for "Rūta Kazlauskaitė", "Tadas Žilinskas" and "José Núñez".
+  - The guard's stem check catches some of them ("kazlauska" ends before the "ė"), but not a short first name ("Ruta"), not "Zilinskas" (its stem "žilinsk" keeps the "ž") and not "Nunez".
+  - Pinned by strict xfails: `test_redact.py::test_a_name_typed_without_diacritics_is_redacted` and `test_guard.py::test_a_name_typed_without_diacritics_is_blocked`.
+  - Fix: fold accents on both sides (`unicodedata.normalize("NFD")`, then drop combining marks), in the redactor's name matching and in the guard's stem check. Then re-run `python -m scripts.pipeline_parity` to confirm the routes still match results_v3, and turn the xfails into ordinary tests.
 - **Part H: no article for an item damaged on arrival, and multi-request tickets search with a single query.**
   - A fictional ticket ("the table arrived scratched, I want a replacement; also add two chairs to the order") went to the cloud route.
   - Retrieval searches with the model's one-line summary, as in v1, and returned Delivery, Order changes and cancellations, and Payments and invoices. It missed Warranty ("repair, replace or refund") and Returns ("faulty items get a free return label"), which partly cover the case.

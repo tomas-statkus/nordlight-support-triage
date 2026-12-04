@@ -25,6 +25,22 @@ def test_spanish():
     assert detect_language("Hola, compré una lámpara la semana pasada y llegó rota. ¿Puedo cambiarla?") == "es"
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Where is my parcel?", "en"),
+        ("Thanks!", "en"),
+        ("Kur mano siuntinys?", "lt"),
+        ("Ačiū", "lt"),
+        ("¿Dónde está mi pedido?", "es"),
+        ("Gracias", "es"),
+    ],
+)
+def test_short_messages(text, expected):
+    assert len(text.split()) < 5  # Part F: under five words; keep these short
+    assert detect_language(text) == expected
+
+
 @pytest.mark.parametrize("text", ["", "12345"])
 def test_no_language_gives_none(text):
     assert detect_language(text) is None
