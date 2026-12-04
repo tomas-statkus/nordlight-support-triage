@@ -117,7 +117,7 @@ class OllamaBackend(ModelBackend):
         return self._chat(self.prompts.classify, user, {"temperature": 0}, format=labels_format_schema())
 
     def _draft_raw(self, ticket: TicketText, context: str) -> tuple[str, Usage]:
-        user = draft_user_message(context, ticket.order_number, ticket.message)
+        user = draft_user_message(context, ticket.order_number, ticket.message, ticket.language)
         return self._chat(self.prompts.draft, user, {"temperature": DRAFT_TEMPERATURE})
 
     def embed(self, texts: list[str]) -> Embeddings:

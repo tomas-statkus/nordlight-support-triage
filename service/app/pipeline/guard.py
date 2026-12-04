@@ -31,6 +31,9 @@ CHECKS: dict[str, re.Pattern[str]] = {
 }
 
 
+BLOCKED_PREFIX = "PII guard blocked the cloud call: "  # v1's escalation reason, verbatim
+
+
 class PiiBlocked(Exception):
     """The outgoing text still contains personal data; nothing may be sent."""
 
@@ -41,7 +44,7 @@ class PiiBlocked(Exception):
     @property
     def reason(self) -> str:
         """The escalation reason a reviewer sees (v1 finding 7)."""
-        return "PII guard blocked the cloud call: " + ", ".join(self.leaks)
+        return BLOCKED_PREFIX + ", ".join(self.leaks)
 
 
 def name_stem(part: str) -> str:

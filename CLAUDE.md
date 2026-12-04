@@ -12,7 +12,8 @@ Each task is one Part. Its "Done when" line is the acceptance test: don't call a
 - Lint: `ruff check service eval`
 - Coverage: `pytest --cov=app` (80%+ for `pipeline/`)
 - Old evaluation tests: `pytest eval/tests -q` (includes the v3 prompt-hash check)
-- Classifier evaluation (needs Ollama running): `python eval/run_eval.py --target service`
+- Classifier evaluation (needs Ollama running): `python eval/run_eval.py` (calls Ollama directly; it has no `--target` option)
+- Pipeline parity with results_v3 (Part E; needs Ollama + DB, MODEL_BACKEND=ollama; writes 20 eval tickets): `cd service && python -m scripts.pipeline_parity [--with-cloud]`
 - Database (Part C): `docker compose up -d db` (host port 5433). Migrate: `cd service && python -m app.db.migrate` (the app also migrates at start-up)
 - Load the KB (re-runnable): `cd service && python -m scripts.load_kb [--collection nordlight]`
 - Retrieval parity with Part A (needs Ollama + bge-m3): `cd service && python -m scripts.retrieval_parity`

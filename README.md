@@ -288,6 +288,47 @@ One interface, two backends (`service/app/llm/`). The pipeline calls `classify(t
 
 No differences, and all 20 summaries are word for word the same, as expected at temperature 0 with the same prompt, schema and user text. Latency in this run was a median of 7.4 s and a worst of 12.3 s per ticket (v3: 5.3 s and 7.1 s). The request is the same apart from `keep_alive`, so the gap most likely comes from the machine's load or the Ollama version. It wasn't investigated. The cloud backend has no parity run yet: its labels will differ (another model, redacted text, no temperature), and Part G measures them.
 
+### Pipeline and review page (Part E)
+
+`POST /tickets` runs the v1 workflow's steps in order (`service/app/pipeline/triage.py`):
+1. Redact the message and detect its language in code (lingua; English, Spanish or Lithuanian).
+2. Classify.
+3. Parse, or fail closed.
+4. Apply the injection rule.
+5. Apply the 2+ requests rule.
+6. Retrieve the top 3 articles from `nordlight`, searching with the model's summary as v1 did.
+7. Route.
+8. Store the ticket as `pending_review` (with a draft) or `escalated` (a person writes the reply).
+
+Nothing is sent to a customer: sending arrives with Part M (chat) and Part N (email).
+
+**Who drafts what.** The route labels are the same in both modes. In cloud mode "local" means the simple-ticket route, not on-device.
+
+| `MODEL_BACKEND` | Classify | `local` route (simple) | `cloud` route (complex) | `human` route | Embeddings |
+|---|---|---|---|---|---|
+| `ollama` (local mode) | qwen3.5:4b | qwen3.5:4b | Anthropic (`ANTHROPIC_MODEL`), redaction + guard; escalated if no key is set | no draft | bge-m3 (Ollama) |
+| `anthropic` (cloud mode) | Anthropic, redaction + guard | Anthropic, redaction + guard | Anthropic, redaction + guard | no draft | bge-m3 (Ollama) |
+
+Cloud mode has no Ollama chat model (decision 1, Part L), so every model call except embeddings goes through `AnthropicBackend._send`, the only path to the API, with redaction and the guard.
+
+- **Escalation reasons.** n8n's three reasons are kept word for word and in its order: `PII guard blocked the cloud call: <kinds>`, then `possible prompt injection`, then `sensitive ticket`. v1 had no path for some outcomes, so these reasons are new: `classification failed: <why>`, `retrieval failed`, `cloud backend not configured` and `draft failed: <why>`. None of them falls back quietly to another model. `route` always stores the router's decision; v1 overwrote it with `human` when the guard blocked.
+- **Rules in code.** `app/pipeline/rules.py` copies `run_eval.py`'s 7 injection patterns and its requests rule. `tests/test_rules.py` checks the patterns are identical and replays all 20 rows of results_v3 through them.
+- **Reviewer access.**
+  - Every route that shows or changes customer data needs HTTP Basic with `REVIEW_PASSWORD`, compared in constant time. That includes the `/stats` and `/privacy/erase` placeholders.
+  - With no password configured, those routes return 503 rather than opening up.
+  - A test calls every route without credentials. Only `/health`, `/chat` and `/inbound/email` may answer.
+  - The review form carries an HMAC token (per reviewer and ticket, keyed from the password), and cross-site posts are refused. A browser resends Basic credentials automatically, so without the token another site could submit the form.
+  - Pages can't be framed or cached.
+- **Reviews.** Approve saves the draft unchanged; Edit saves the text box; Reject saves no reply. Approving a ticket with no draft returns 409, and so does reviewing a ticket that has already been reviewed (the row is locked during the review). The Basic user name is recorded as the reviewer.
+- **Per-call usage.** Migration 002 adds `tickets.calls`: model, latency, tokens and attempts for each call (classify, embed, draft), for Part O's costs.
+
+**Parity with the v3 evaluation (the Part E check).** `cd service && python -m scripts.pipeline_parity` posts the 20 evaluation tickets through the real app and compares the stored routes with `results_v3.csv`. It ran on 4 Dec 2026 in local mode, without cloud drafts.
+- **Routes:** 20/20 match. Sensitive and complexity match 20/20 too.
+- **Injection rule:** it caught E19 and E20.
+- **Language detection:** E02, E09 and E16 were detected as Lithuanian, and the other 17 as English.
+- **Known misses:** E02 still goes to the cloud. That's the same over-count of requests as development ticket 3, and it's kept as a known miss, as in results_v3. E12 is still over-escalated.
+- **Latency:** a ticket took 11–58 s end to end (the 58 s one was a cold start). Every simple ticket now gets a local qwen draft, which takes most of that time.
+
 ## Run it locally
 
 1. Install [Ollama](https://ollama.com), then pull the two models:
@@ -306,6 +347,26 @@ No differences, and all 20 summaries are word for word the same, as expected at 
    - **Cloud model:** add your own API key. Only the cloud lane needs it.
 5. Run the **KB loader** workflow once. Re-run it after every n8n restart, because the vector store is in memory.
 6. Open the form URL and submit a ticket. Use fake data only.
+
+## Known issues and follow-ups
+
+Found while testing Part E (4 Dec 2026), each assigned to the Part that fixes it.
+
+- **Part H: no article for an item damaged on arrival, and multi-request tickets search with a single query.**
+  - A fictional ticket ("the table arrived scratched, I want a replacement; also add two chairs to the order") went to the cloud route.
+  - Retrieval searches with the model's one-line summary, as in v1, and returned Delivery, Order changes and cancellations, and Payments and invoices. It missed Warranty ("repair, replace or refund") and Returns ("faulty items get a free return label"), which partly cover the case.
+  - The draft answered the chair request and handed the table to a colleague. That's honest, but it shouldn't have been needed.
+  - When Part H rewrites the KB:
+    - add an article on items damaged on arrival;
+    - try retrieving per request (the classifier already lists them), as in next step 1 below;
+    - add this ticket to the retrieval cases.
+- **Part P: the follow-up promise is hard-coded.** "A colleague will follow up within one working day" comes from `service/prompts/draft.txt` (inherited from v1's draft prompt), not from any help article. It is a promise to the customer, and each business sets its own response time. Part P makes it a per-deployment setting that's put into the draft prompt. That's the draft prompt only, so the classify prompt and its v3 hash are untouched.
+- **Part M: the number check must allow the configured response time.**
+  - Part M's check before sending requires every number in a draft to appear in the retrieved articles. It would flag the fallback sentence above, because "one" is in no article, and escalate a correct draft.
+  - **Fix:** treat the configured response time (from Part P), including spelled-out forms such as "one", as an allowed source.
+  - **Tests:**
+    - a draft whose only number is in the fallback sentence passes;
+    - a number that appears in no article and not in the config is still flagged.
 
 ## Next steps
 

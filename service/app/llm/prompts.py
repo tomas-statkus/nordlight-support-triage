@@ -50,6 +50,14 @@ def classify_user_message(order_number: str | None, message: str) -> str:
     return f"Order: {order_number or ''}\n\n{message}"
 
 
-def draft_user_message(context: str, order_number: str | None, message: str) -> str:
-    """The user message for a draft, laid out as in v1: help articles, then the customer's message."""
-    return f"HELP ARTICLES:\n{context}\n\nCUSTOMER MESSAGE (order {order_number or 'none'}):\n{message}"
+LANGUAGE_NAMES = {"en": "English", "es": "Spanish", "lt": "Lithuanian"}
+
+
+def draft_user_message(context: str, order_number: str | None, message: str, language: str | None = None) -> str:
+    """The user message for a draft, laid out as in v1: help articles, then the customer's message.
+    With a detected language (Part E), a REPLY LANGUAGE line tells the model which one to write in;
+    draft.txt's "reply in the customer's language" covers the case where detection gave none."""
+    text = f"HELP ARTICLES:\n{context}\n\nCUSTOMER MESSAGE (order {order_number or 'none'}):\n{message}"
+    if language in LANGUAGE_NAMES:
+        text += f"\n\nREPLY LANGUAGE: {LANGUAGE_NAMES[language]}"
+    return text

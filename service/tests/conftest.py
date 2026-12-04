@@ -86,3 +86,23 @@ def no_real_model_calls(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
 
 def live_enabled() -> bool:
     return os.environ.get("NORDLIGHT_LIVE") == "1"
+
+
+# -- the app's settings in tests -----------------------------------------------------------------
+
+REVIEWER = ("Test Reviewer", "test-review-password")  # fictional; Basic auth (user, password)
+
+
+@pytest.fixture
+def app_settings(monkeypatch) -> Iterator[dict]:
+    """The app reads Settings only from this dict, never from .env or the shell: add keys to it
+    in a test. The review password is set to the fictional REVIEWER one."""
+    from app.config import Settings, get_settings
+    from app.main import app
+
+    for name in ("DATABASE_URL", "REVIEW_PASSWORD", "MODEL_BACKEND"):
+        monkeypatch.delenv(name, raising=False)
+    values: dict = {"review_password": REVIEWER[1]}
+    app.dependency_overrides[get_settings] = lambda: Settings(_env_file=None, **values)
+    yield values
+    app.dependency_overrides.clear()

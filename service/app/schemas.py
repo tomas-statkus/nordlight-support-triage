@@ -1,6 +1,8 @@
 """Request and response models shared across the service."""
 
+from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -12,6 +14,9 @@ Complexity = Literal["simple", "complex"]
 TicketStatus = Literal["pending_review", "escalated", "approved", "edited", "rejected"]
 
 ComponentStatus = Literal["ok", "error", "not_configured"]
+
+# The router's decision (app/pipeline/rules.py). Stored as decided, even when the draft then fails.
+Route = Literal["human", "cloud", "local"]
 
 
 class Ticket(BaseModel):
@@ -61,3 +66,54 @@ class Health(BaseModel):
     app: Literal["ok"]
     database: ComponentStatus
     model_backend: ComponentStatus
+
+
+class ModelCall(BaseModel):
+    step: str
+    model: str
+    latency_s: float
+    input_tokens: int | None
+    output_tokens: int | None
+    attempts: int
+
+
+class ReviewRecord(BaseModel):
+    decision: Literal["approve", "edit", "reject"]
+    reviewer: str
+    reviewed_at: datetime
+
+
+class TicketOut(BaseModel):
+    """A stored ticket as the API returns it (reviewers only: it holds personal data)."""
+
+    id: UUID
+    created_at: datetime
+    channel: Literal["form", "chat", "email"]
+    language: str | None
+    customer_name: str | None
+    customer_email: str | None
+    order_number: str | None
+    message: str
+    redacted_message: str | None
+    labels: Labels | None
+    route: Route | None
+    retrieved_titles: list[str] | None
+    draft: str | None
+    final_reply: str | None
+    status: TicketStatus
+    escalation_reason: str | None
+    injection_flag: bool
+    prompt_version: str | None
+    model: str | None
+    latency_ms: int | None
+    input_tokens: int | None
+    output_tokens: int | None
+    calls: list[ModelCall]
+    reviews: list[ReviewRecord] = []
+
+
+class TicketCreated(BaseModel):
+    id: UUID
+    status: TicketStatus
+    route: Route
+    escalation_reason: str | None

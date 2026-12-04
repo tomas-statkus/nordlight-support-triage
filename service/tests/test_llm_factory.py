@@ -1,7 +1,7 @@
 import pytest
 
 from app.config import Settings
-from app.llm import BackendNotConfigured, make_backend
+from app.llm import BackendNotConfigured, make_backend, make_backends
 from app.llm.anthropic_backend import AnthropicBackend
 from app.llm.ollama_backend import OllamaBackend
 from app.llm.prompts import load_prompts
@@ -47,3 +47,39 @@ def test_anthropic_mode_gives_the_anthropic_backend_with_the_model_from_settings
 def test_missing_settings_are_named(settings, values, missing):
     with pytest.raises(BackendNotConfigured, match=missing):
         make_backend(settings(**values), load_prompts())
+
+
+# -- make_backends: who does what in each mode (README "Who drafts what") ------------------------
+
+ANTHROPIC = {"anthropic_api_key": "test-key", "anthropic_model": "claude-haiku-5-5"}
+
+
+def test_cloud_mode_uses_one_anthropic_backend_for_everything_and_needs_no_ollama_chat_model(settings):
+    backends = make_backends(settings(model_backend="anthropic", **ANTHROPIC, **OLLAMA), load_prompts())
+
+    assert isinstance(backends.classifier, AnthropicBackend)
+    assert backends.classifier is backends.local is backends.cloud  # every draft goes through the guard
+    assert backends.embedder.model == "bge-m3"
+
+
+def test_local_mode_drafts_simple_tickets_on_ollama_and_complex_ones_on_anthropic(settings):
+    config = settings(model_backend="ollama", ollama_chat_model="qwen3.5:4b", **ANTHROPIC, **OLLAMA)
+    backends = make_backends(config, load_prompts())
+
+    assert isinstance(backends.classifier, OllamaBackend)
+    assert backends.local is backends.classifier
+    assert isinstance(backends.cloud, AnthropicBackend)
+    assert backends.cloud.model == "claude-haiku-5-5"
+
+
+def test_local_mode_without_an_anthropic_key_has_no_cloud_drafter(settings):
+    backends = make_backends(settings(model_backend="ollama", ollama_chat_model="qwen3.5:4b", **OLLAMA), load_prompts())
+
+    assert backends.cloud is None
+
+
+def test_make_backends_names_missing_settings(settings):
+    with pytest.raises(BackendNotConfigured, match="MODEL_BACKEND"):
+        make_backends(settings(), load_prompts())
+    with pytest.raises(BackendNotConfigured, match="ANTHROPIC_API_KEY"):
+        make_backends(settings(model_backend="anthropic", **OLLAMA), load_prompts())
