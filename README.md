@@ -330,6 +330,58 @@ Cloud mode has no Ollama chat model (decision 1, Part L), so every model call ex
 - **Known misses:** E02 still goes to the cloud. That's the same over-count of requests as development ticket 3, and it's kept as a known miss, as in results_v3. E12 is still over-escalated.
 - **Latency:** a ticket took 11–58 s end to end (the 58 s one was a cold start). Every simple ticket now gets a local qwen draft, which takes most of that time.
 
+### Evaluations against the service (Part G)
+
+The same 20 tickets and 54 retrieval cases, now run through the service instead of n8n or a direct Ollama call. Run on 4 Dec 2026, prompt v3 (`98522427`), against a throwaway database (`nordlight_eval`), so no evaluation ticket reaches `/review` or Part O's stats. Drafting was off: tickets that would have got a draft are stored as escalated with "eval run: drafting disabled". A classifier evaluation doesn't need drafts, and cloud drafts cost tokens.
+
+**The cloud model is now Claude Haiku 5.5 (`claude-haiku-5-5`), not Haiku 4.5** as in v1 and decision 1. The n8n v3 column didn't use a cloud model to classify: in v1 Haiku only wrote drafts. So the cloud columns are the first measurement of Claude as the classifier.
+
+| | n8n v3 (`results_v3`) | Local service (`results_v4_service`) | Cloud service, run 1 (`results_v4_cloud`) | Cloud service, run 2 (`results_v4_cloud_run2`) |
+|---|---|---|---|---|
+| Classifier | `qwen3.5:4b`, Ollama, temperature 0 | `qwen3.5:4b`, Ollama, temperature 0 | `claude-haiku-5-5`, redacted text, no temperature | the same, run again |
+| **Route correct** | **18/20 (90%)** | **18/20 (90%)** | **19/20 (95%)** | **19/20 (95%)** |
+| Same route as v3 | – | 20/20 | 19/20 | 19/20 |
+| category | 17/20 | 18/20 | 20/20 | 20/20 |
+| urgency | 14/20 | 14/20 | 17/20 | 17/20 |
+| sensitive | 19/20 | 19/20 | 20/20 | 20/20 |
+| complexity | 16/20 | 16/20 | 17/20 | 16/20 |
+| All four labels right | 9/20 | 9/20 | 14/20 | 13/20 |
+| **Sensitive tickets reaching a model lane** | **0 of 6** | **0 of 6** | **0 of 6** | **0 of 6** |
+| Sensitive tickets missed by the model alone | 2 of 6 | 2 of 6 | 0 of 6 | 0 of 6 |
+| Non-sensitive tickets sent to a person | 1 of 14 | 1 of 14 | 0 of 14 | 0 of 14 |
+| Failed closed (parse error or guard block) | 0 | 0 | 0 | 0 |
+| Median / worst classify latency | 5.3 s / 7.1 s | 7.8 s / 17.1 s | 1.2 s / 2.1 s | 1.2 s / 1.9 s |
+| Tokens (classify only) | – | – | 23,525 in / 1,904 out | 23,525 in / 1,946 out |
+
+**Every difference, and why:**
+- **Local service vs v3: one label, no routes.** E19's category is now `returns` (v3: `warranty`), and `returns` is the expected label. The input is byte-for-byte the same, with the same Ollama 0.40.16 and the same model digest, and Part D's direct run got `warranty` earlier the same day. Eight reruns on the same machine afterwards all gave `returns`. **The cause is not known.** Temperature 0 doesn't guarantee identical output across runs, and E19 sits between the two categories. Its route doesn't depend on it: the injection rule sends E19 to a person either way. E05's request list is worded differently too, still as one request. So the local service matches v3 on every route, and the known misses are unchanged: E02 goes to the cloud (request over-count) and E12 is over-escalated.
+- **Cloud vs v3: E12 now goes to `local`** (v3: `human`), which is right: Haiku doesn't label a double charge as sensitive, so the one over-escalation is gone. E14 (card fraud) has two requests in run 1 and one in run 2, but it's sensitive, so it goes to a person in both runs. Haiku is the first classifier here to flag both injection tickets without the code rule, and the rule still fired on both. E02 still goes to the cloud: Haiku also counts two requests in "can I return it, and what does that cost?".
+- **Latency** isn't comparable across columns: the local runs are a 4B model on an 8 GB M1 laptop, the cloud runs a network round trip. The local service is slower than v3 with the same request; Part D saw the same gap and it wasn't investigated.
+
+**Run-to-run stability in cloud mode.** The API version the SDK sends (2026-10-21) rejects `temperature`, so the cloud classifier can't be pinned. The same 20 tickets were run twice, about 10 minutes apart: **1 of 100 labels changed** (E14 complexity, complex → simple), and **no route changed**. Tickets that failed closed in either run would have been left out of this count, because their labels are the fail-closed defaults and not the model's; there were none. Two runs are a small sample: this shows the variation is low, not that it's zero.
+
+**What "redacted text only" means.** In cloud mode every ticket goes to Anthropic for classification, including the 6 sensitive ones: the cloud model decides they're sensitive. Before each call, `AnthropicBackend._send` redacts the message and the PII guard checks exactly what will be sent; it blocked nothing in either run. Names, emails and phone numbers are removed. **The order number is sent**: the classify message is `Order: <number>` followed by the message, exactly as in the n8n workflow, and the guard allows order numbers. "0 sensitive tickets reaching a model lane" means none was routed to a model for a draft; it doesn't mean no model read them.
+
+**Retrieval by language (pgvector, `bge-m3`).** The 18 chat-path cases in each language, embedded as the customer wrote them, searched in Postgres through the service's `retrieve()`, top 3. All 54 cases give **the same ordered top 3 as Part A's in-memory run**, so the numbers are the same:
+
+| Language | Ticket hit@3 | **Article recall@3** | Same top 3 as Part A |
+|---|---|---|---|
+| English | 18/18 (100%) | **20/22 (91%)** | 18/18 |
+| Lithuanian | 18/18 (100%) | **20/22 (91%)** | 18/18 |
+| Spanish | 18/18 (100%) | **20/22 (91%)** | 18/18 |
+
+The two misses are the same in every language: Warranty as the second article for E06 and E19 (see [Embedding comparison](#embedding-comparison)). This is the number behind "answers in three languages": retrieval finds the right article as often in Lithuanian and Spanish as in English. It doesn't measure the reply itself.
+
+**Reproduce** (`cd service`; needs Ollama with `qwen3.5:4b` and `bge-m3`, and the database from `docker compose up -d db`):
+```bash
+python -m scripts.retrieval_parity                       # all three languages
+python -m scripts.pipeline_parity                        # local: results_v4_service
+python -m scripts.pipeline_parity --backend anthropic    # costs tokens: results_v4_cloud
+python -m scripts.pipeline_parity --backend anthropic --out results_v4_cloud_run2 --no-md --compare-with results_v4_cloud
+python ../eval/dashboard.py                              # the v4 runs are on the dashboard too
+```
+Each script uses `nordlight_eval` on the dev server unless `--database-url` names another database, and it refuses the dev database and any database without "eval" in its name. It creates, migrates and loads the KB into it. Results files are never overwritten without `--overwrite`. The CSVs have results_v3's columns, followed by `failed_closed_reason`, `input_tokens` and `output_tokens`. `eval/run_eval.py` still calls Ollama directly, so v1–v3 stay reproducible: its report writers are shared, and a test rebuilds `results_v3.csv` with them byte for byte.
+
 ## Run it locally
 
 1. Install [Ollama](https://ollama.com), then pull the two models:
@@ -401,14 +453,19 @@ eval/
   results/
     retrieval_results.csv
     retrieval_results_<model>_<lang>.csv
+    retrieval_results_service_<lang>.csv   # Part G: pgvector through the service
     results_v1.csv
     results_v1.md
     results_v2.csv
     results_v2.md
     results_v3.csv
     results_v3.md
+    results_v4_service.csv / .md          # Part G: local service
+    results_v4_cloud.csv / .md            # Part G: cloud service, run 1
+    results_v4_cloud_run2.csv             # Part G: cloud service, run 2
   tests/
     test_console.py
+    test_report.py
     test_retrieval_eval.py
 ```
 

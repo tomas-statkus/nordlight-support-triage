@@ -15,7 +15,8 @@ Escalation reasons. n8n's three are kept verbatim and in n8n's order of preceden
 "PII guard blocked the cloud call: <kinds>" > "possible prompt injection" > "sensitive ticket".
 Part E adds reasons for outcomes v1 had no path for (each one escalates rather than quietly using
 another model): "classification failed: <why>", "retrieval failed", "cloud backend not configured",
-"draft failed: <why>".
+"draft failed: <why>". Evaluation runs (Part G) switch drafting off with Backends.no_drafts_reason
+("eval run: drafting disabled"); the app never does.
 
 `route` is always the router's decision. When a draft can't be written, the ticket keeps its route
 and is escalated with the reason (v1 rewrote the route to "human", which hid the router's decision).
@@ -147,6 +148,8 @@ def process(ticket: Ticket, backends: Backends, retrieve: Retrieve) -> Triaged:
         drafter = backends.cloud if decided == "cloud" else backends.local
         if articles is None:
             reason = "retrieval failed"
+        elif backends.no_drafts_reason is not None:
+            reason = backends.no_drafts_reason
         elif drafter is None:
             reason = "cloud backend not configured"
         else:

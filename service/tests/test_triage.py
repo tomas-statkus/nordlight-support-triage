@@ -1,5 +1,6 @@
 """The pipeline (app/pipeline/triage.py), with fakes: every route, every escalation reason, both modes."""
 
+import dataclasses
 import json
 
 import httpx
@@ -114,6 +115,17 @@ def test_no_cloud_backend_escalates_a_complex_ticket():
 
     assert (result.route, result.status, result.escalation_reason) == ("cloud", "escalated", "cloud backend not configured")
     assert b.classifier.drafted == []  # not quietly drafted locally
+
+
+def test_an_eval_run_with_drafting_off_escalates_with_its_own_reason():
+    for labels in [labels_json(), labels_json(complexity="complex")]:  # the local and cloud routes
+        b = dataclasses.replace(backends(FakeBackend("qwen-fake", labels)), no_drafts_reason="eval run: drafting disabled")
+        result = run(b)
+
+        assert (result.status, result.escalation_reason) == ("escalated", "eval run: drafting disabled")
+        assert (b.local.drafted, b.cloud.drafted) == ([], [])
+        assert [c.step for c in result.calls] == ["classify", "embed"]
+        assert result.route in ("local", "cloud")  # the router's decision is still stored
 
 
 def test_a_failed_draft_escalates_with_the_reason_and_keeps_the_route():

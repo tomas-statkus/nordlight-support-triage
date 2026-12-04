@@ -13,10 +13,10 @@ Each task is one Part. Its "Done when" line is the acceptance test: don't call a
 - Coverage: `pytest --cov=app` (80%+ for `pipeline/`)
 - Old evaluation tests: `pytest eval/tests -q` (includes the v3 prompt-hash check)
 - Classifier evaluation (needs Ollama running): `python eval/run_eval.py` (calls Ollama directly; it has no `--target` option)
-- Pipeline parity with results_v3 (Part E; needs Ollama + DB, MODEL_BACKEND=ollama; writes 20 eval tickets): `cd service && python -m scripts.pipeline_parity [--with-cloud]`
+- Pipeline parity / service evaluation (Parts E, G; needs Ollama + DB; writes 20 tickets to the `nordlight_eval` DB, never the dev one; drafting off unless `--with-drafts`): `cd service && python -m scripts.pipeline_parity [--backend anthropic]` → results_v4_service / results_v4_cloud. `--backend anthropic` costs tokens: ask first
 - Database (Part C): `docker compose up -d db` (host port 5433). Migrate: `cd service && python -m app.db.migrate` (the app also migrates at start-up)
 - Load the KB (re-runnable): `cd service && python -m scripts.load_kb [--collection nordlight]`
-- Retrieval parity with Part A (needs Ollama + bge-m3): `cd service && python -m scripts.retrieval_parity`
+- Retrieval parity with Part A, per language (needs Ollama + bge-m3; uses `nordlight_eval`): `cd service && python -m scripts.retrieval_parity [--lang en|lt|es|all]`
 - Classifier parity with results_v3 (Part D; needs Ollama + qwen3.5:4b): `cd service && python -m scripts.classify_parity`
 - Live model tests (real Ollama/Anthropic calls, cost tokens): `cd service && NORDLIGHT_LIVE=1 pytest -m live -q`. The flag is read from the shell only, never `.env`; without it they're skipped
 - Database tests only: `cd service && pytest -m db -q` (need `TEST_DATABASE_URL`; skipped without it, failed instead if `NORDLIGHT_REQUIRE_DB=1`)
