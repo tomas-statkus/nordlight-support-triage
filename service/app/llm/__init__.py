@@ -62,6 +62,9 @@ class Backends:
     local: ModelBackend  # drafts the "local" (simple) route
     cloud: ModelBackend | None  # drafts the "cloud" (complex) route
     embedder: OllamaEmbedder
+    # Set only by evaluation scripts (Part G): no draft is written, and every ticket that would have
+    # got one is escalated with this reason. make_backends never sets it: the app always drafts.
+    no_drafts_reason: str | None = None
 
 
 def make_backends(settings: Settings, prompts: Prompts) -> Backends:

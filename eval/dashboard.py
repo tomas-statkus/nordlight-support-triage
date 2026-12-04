@@ -11,6 +11,8 @@ from urllib.parse import parse_qs, urlparse
 
 HERE = Path(__file__).resolve().parent
 RESULTS_DIR = HERE / "results"
+# v1-v3: the n8n workflow; v4: the service (Part G), local qwen and cloud Haiku 5.5.
+RUNS = ("v1", "v2", "v3", "v4_service", "v4_cloud")
 
 
 def load_results(version):
@@ -72,7 +74,7 @@ def page(version, rows, retrieval_rows, home_href=None):
     base = "/eval" if home_href else "/"
     links = " ".join(
         f'<a href="{base}?run={name}">{name.upper()}</a>'
-        for name in ("v1", "v2", "v3")
+        for name in RUNS
     )
     if home_href:
         links = f'<a href="{html.escape(home_href)}">← Console</a> ' + links
@@ -278,7 +280,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         query = parse_qs(urlparse(self.path).query)
         version = query.get("run", ["v3"])[0]
-        if version not in ("v1", "v2", "v3"):
+        if version not in RUNS:
             version = "v3"
 
         rows = load_results(version)
