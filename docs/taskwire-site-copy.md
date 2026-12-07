@@ -1,0 +1,56 @@
+# Taskwire: website facts (source for the knowledge base)
+
+Public facts from taskwirehq.com (EN/ES/LT), snapshot 8 Nov 2026. This file is the only source for `kb/taskwire/`. Articles must not add facts that aren't here.
+
+## Who
+- Taskwire is run by Tomas Statkus, Kaunas, Lithuania. No sales team: you talk to the person who builds.
+- Background: over four years in enterprise and fintech software (Java, Kotlin; document workflow and banking tools).
+- Works with small and medium-sized businesses. Clients: US, UK, Europe; fully remote. US working hours are fine.
+- Languages: English and Lithuanian.
+- Replies within 1 business day.
+
+## What Taskwire does
+Automation for small and medium-sized businesses, so every inquiry, email, new client and customer question is handled in minutes. It connects tools the business already pays for: inbox, CRM, calendar, spreadsheets. No new software is needed.
+
+## The four services
+1. **Lead follow-up.** New leads go into the CRM and get a personal reply within minutes, with a booking link. The team gets a summary by Slack or email. Starts from a web form, an ad reply or an info@ email.
+2. **Admin work.** Emails are sorted and filed, details are copied between inbox, spreadsheets and CRM, documents are filled in from templates, and a weekly summary is sent. Starts from a new email, form, file or spreadsheet row, or on a weekly schedule.
+3. **Client onboarding.** "No more chasing for documents." New clients get a clear list of what's needed. Each document they send is identified and filed in their folder. Reminders go only for what's still missing, and if a client goes quiet, a person takes over.
+4. **Customer support.** AI answers routine questions from the business's own FAQs and policies. Unusual cases go to a person with the whole conversation. By email or website chat; WhatsApp on request.
+
+## How a project works
+1. **Call:** 15 minutes, free. If automation isn't worth it for the business, Tomas says so.
+2. **Build:** a written scope and a fixed price, then it's built and tested with the client's real data.
+3. **Hand over:** written notes and 30 days of free fixes; a recorded walkthrough on request. Monthly support is optional.
+
+## Pricing
+- No hourly billing.
+- The discovery call is free.
+- A build gets a fixed quote in writing after the call. The cost depends on the number of steps and apps involved.
+- Ongoing support is monthly and optional.
+- Platform subscriptions (Zapier or Make) are in the client's own name.
+- No prices are published. Articles must never state a number for a price.
+
+## Safeguards
+- The client owns everything that's built.
+- On request, everything is built in the client's own accounts.
+- A GDPR data processing agreement is signed.
+- AI runs on business plans that don't train on the client's data.
+- A person approves complaints, refunds and anything unusual.
+- Failure alerts on every automation.
+- Minimum access: only the permissions the automation needs.
+- AI messages customers only where the client chooses.
+
+## Countries
+US and UK first, then Lithuania and the rest of Europe. Fully remote.
+
+## Booking and contact
+- Book the free 15-minute call: cal.com/taskwire/discovery-call
+- Or use the contact form on taskwirehq.com.
+
+## Privacy
+- Controller: Tomas Statkus, trading as Taskwire, Kaunas.
+- Processors: Cloudflare (hosting), the taskwirehq.com email provider, Formspree (contact form), Cal.com (booking).
+- Inquiries that don't become clients are deleted within 12 months.
+- The site has no analytics and no tracking cookies.
+- Complaints can go to VDAI, Lithuania's data protection authority (vdai.lrv.lt).

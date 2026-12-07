@@ -8,7 +8,7 @@ import httpx2
 import pytest
 
 from app.llm.anthropic_backend import MAX_TOKENS, AnthropicBackend, labels_output_format
-from app.llm.base import FAIL_CLOSED, TicketText
+from app.llm.base import FAIL_CLOSED, ModelCallFailed, TicketText
 from app.llm.ollama_backend import labels_format_schema
 from app.llm.prompts import load_prompts
 
@@ -214,3 +214,43 @@ def test_embed_goes_to_the_embedder_never_to_anthropic():
     assert fake.requests == []
     with pytest.raises(RuntimeError, match="no embedder"):
         fake.backend().embed(["a"])
+
+
+# -- judge (Part I's answer evaluation) ---------------------------------------------------------------
+
+JUDGE_SCHEMA = {"type": "object", "properties": {"grounded": {"type": "boolean"}}, "required": ["grounded"]}
+
+
+def test_the_judge_goes_through_redaction_with_a_closed_schema():
+    fake = FakeApi(message('{"grounded": true}'))
+    text, usage = fake.backend().judge("judge prompt", TICKET, lambda q: f"QUESTION:\n{q}", JUDGE_SCHEMA)
+
+    (body,) = fake.bodies()
+    assert text == '{"grounded": true}' and usage.input_tokens == 700
+    assert body["system"] == "judge prompt"
+    assert body["messages"][0]["content"] == "QUESTION:\nHi, [NAME] [NAME] here ([EMAIL]). I was charged twice."
+    assert body["output_config"] == {
+        "format": {"type": "json_schema", "schema": {**JUDGE_SCHEMA, "additionalProperties": False}}
+    }
+
+
+def test_a_guard_hit_on_the_judge_sends_nothing():
+    fake = FakeApi()
+    ticket = TicketText("Ona Petrauskienė", None, "Tai Petrauskienės klausimas.")
+    with pytest.raises(ModelCallFailed, match="PII guard blocked"):
+        fake.backend().judge("judge prompt", ticket, lambda q: q, JUDGE_SCHEMA)
+    assert fake.requests == []
+
+
+def test_thinking_and_effort_can_be_set_for_models_that_cannot_disable_thinking():
+    fake = FakeApi(message('{"grounded": true}'))
+    http = anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(fake.handler))
+    client = anthropic.Anthropic(api_key="test-key", max_retries=1, http_client=http)
+    backend = AnthropicBackend("test-key", "claude-opus-5-5", load_prompts(), None, client=client,
+                               thinking={"type": "adaptive"}, effort="low")
+    backend.judge("judge prompt", TICKET, lambda q: q, JUDGE_SCHEMA)
+
+    (body,) = fake.bodies()
+    assert body["thinking"] == {"type": "adaptive"}
+    assert body["output_config"]["effort"] == "low"
+    assert body["output_config"]["format"]["type"] == "json_schema"

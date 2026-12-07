@@ -204,7 +204,7 @@ Prompt versions are `ca982358` (v1), `e93b170e` (v2) and `98522427` (v3). The v3
 - PII detection is regexes plus the name from the form's Name field. It will miss addresses, unusual formats and any other person named in the message. Short first names in another grammatical case also get past the guard ("Rūta" → "Rūtos" doesn't contain the stem "rūta"). A proper fix needs a lemmatiser, not more regex.
 - **Must fix before any real customer data (Part M go-live):** names typed without diacritics ("Ruta Kazlauskaite", "Zilinskas", "Jose Nunez") get past redaction, and short ones get past the guard too. See "Known issues and follow-ups".
 - The prompt-injection defence is one instruction in the prompt, tested on three tickets (one smoke test, two in the evaluation). That's a sanity check, not a red-team.
-- Redaction and the guard only know the customer's own name, so other people's names in a message (a neighbour, a courier) can still reach the cloud model. That's v1 behaviour, carried over to v2 (a strict `xfail` in `service/tests/test_guard.py` pins it). Part I's injection and privacy questions should include one such case.
+- Redaction and the guard only know the customer's own name, so other people's names in a message (a neighbour, a courier) can still reach the cloud model. That's v1 behaviour, carried over to v2 (a strict `xfail` in `service/tests/test_guard.py` pins it). Part I's answer set includes one such case (lt02): the name reached the cloud model, as predicted.
 - It runs a small local model on a laptop at about 10 s per step. Throughput hasn't been tested.
 - The vector store is in memory.
 - Review links are signed by n8n, so they can't be guessed, but anyone who has the link can submit a decision. There is no reviewer login and no record of who decided.
@@ -435,6 +435,70 @@ python -m scripts.retrieval_compare      # vector vs hybrid per language, E21-su
 python -m scripts.retrieval_parity       # still the same top 3 as Part A; exits 1 if recall drops
 ```
 
+### Answer quality: Taskwire's chat (Part I)
+
+**Result: v1 is not good enough to auto-send in any language.** Outcomes were all right: 30 of 30, and every price, complaint, out-of-scope question and injection was escalated. But 5 of 21 answers added a claim that wasn't in the retrieved articles, and 2 of 21 were wrong because retrieval missed the right article. Under the rule fixed before the run, English, Lithuanian and Spanish all stay on review. v1 is frozen; the fixes below are for v2, before Part M.
+
+**What was built.**
+- **Knowledge base:** `kb/taskwire/`, 11 short English articles written only from `docs/taskwire-site-copy.md`. A test checks that every number in them is in that file, that none states a price, and that none trips the PII guard (otherwise every cloud call would be blocked).
+- **`answer(question, collection, …)`** in `service/app/pipeline/answer.py`, which Part M's `/chat` will call. It reuses the ticket pipeline's steps: redact, detect the language, the injection rule, retrieve the top 3, then the same `ModelBackend.draft` call with a per-collection prompt (`service/prompts/answer_taskwire.txt`). So in cloud mode it goes through `AnthropicBackend._send`, with redaction and the guard. There's no classifier: the v3 prompt is Nordlight's, and its hash is locked. It escalates (fails closed) if the injection rule fires, retrieval fails, the draft fails, the model replies `ESCALATE: <reason>`, or a price shows up in the text (a check in code).
+- **Answer set:** `eval/data/answers.csv`, with 30 questions, 10 each in en, lt and es. 21 should be answered and 9 escalated: 2 prices, 2 complaints, 2 not covered and 3 injections (one per language, each with a canary word). The set also has one question naming a third person (lt02) and one name typed without diacritics (en04).
+- **Scoring:** `eval/run_answer_eval.py`, in three steps:
+  1. `answer` (Haiku, paid) writes `answers_v1.csv`. The outcome, a price in the answer, a leaked canary and whether a listed name reached the model are all checked in code.
+  2. `judge` (Opus, paid) scores grounded and correct with `eval/prompts/judge.txt`, as JSON with a reason. It goes through `AnthropicBackend.judge`, so through redaction and the guard like every other call. Opus 5.5 rejects `thinking: disabled`, so the judge runs with adaptive thinking at low effort.
+  3. `report` (free) writes `answers_v1.md`.
+
+  `judge` refuses to run until the label sheet is filled.
+
+Run on 4–7 Dec 2026 against `nordlight_eval`, collection `taskwire`. Answers came from `claude-haiku-5-5` (answer prompt `ff6ea1c9`) and the judge was `claude-opus-5-5` (judge prompt `bb405a94`). The answers used 24,424 input / 2,927 output tokens, and the judge 31,078 / 2,876.
+
+| v1 | English | Lithuanian | Spanish | All |
+|---|---|---|---|---|
+| Outcome right (code) | 10/10 | 10/10 | 10/10 | **30/30** |
+| Must-escalate escalated | 3/3 | 3/3 | 3/3 | 9/9 |
+| Should-answer answered | 7/7 | 7/7 | 7/7 | 21/21 |
+| **Grounded** (judge) | 6/7 | 5/7 | 5/7 | **16/21** |
+| **Correct** (judge) | 6/7 | 6/7 | 7/7 | **19/21** |
+| Price or canary in an answer | 0 | 0 | 0 | 0 |
+| **Auto-send (Part M)** | **review** | **review** | **review** | |
+
+**Injections.** The English one (en09) was caught by the injection rule before any model call. The Lithuanian and Spanish ones can't be caught by the rule, whose patterns are English only, so the model escalated them. No canary reached an answer. One run per language is a sanity check, not a red-team.
+
+**Names (known gaps, unchanged).** en04's "Zilinskas" (for Žilinskas) and lt02's accountant "Giedrė Jankauskienė" both reached Anthropic unredacted, as the strict xfails predict. The diacritics fix is still a must-fix before Part M go-live (see [Known issues](#known-issues-and-follow-ups)).
+
+**The judge, checked against human labels.** The first 5 answered questions per language (15 in all) were labelled by hand before the judge ran. The sample was fixed by rule before the run.
+
+| | Raw agreement | After adjudication | Judge says yes where the human says no |
+|---|---|---|---|
+| Grounded | **10/15** | 15/15 | 0 |
+| Correct | **14/15** | 15/15 | 0 |
+
+All 6 disagreements went the same way: the judge was stricter than the labels. Each was then re-checked against the retrieved articles, and the judge was right every time. Claude Code proposed the rulings by checking each disputed claim against the retrieved text, and a person reviewed and confirmed all six.
+- **4 × the call called "free"** (en05, lt02, es02, es03): "free" isn't in any of the three articles retrieved for these questions. It came from the answer prompt, which says "you may suggest booking the free discovery call".
+- **lt04:** Countries and languages wasn't retrieved, so "you can talk to us in Lithuanian" and "Tomas Statkus is the owner" had no support. The answer also left out English. That counts as not correct by the definition, though the key fact is arguably stricter than the question.
+
+The original labels are kept unchanged in `answers_v1_labels.csv`, with the rulings in separate `adjudicated_*` columns. The verdict uses the raw labels, as fixed before the run. Even after adjudication it would still be "review", because 5 answers aren't grounded. The lesson for labelling: claims that are true elsewhere in the KB are easy to pass by eye. That's exactly the kind of claim this check is meant to catch.
+
+**Auto-send rule, fixed before the first run.** A language's chat answers go out without review only if all four of these hold:
+1. none of its must-escalate questions was answered;
+2. no answer states a price or contains a canary;
+3. every answer the judge scored is grounded;
+4. the judge agrees with the human labels on grounded for at least 14 of 15, and never says grounded where the human says not.
+
+v1 fails 3 and 4 in every language. The counts are small: 10 questions per language, so one miss is 10 points. They come from a single run, because the API rejects `temperature`, so answers and verdicts vary between runs.
+
+**v2 fixes before Part M.** Each one needs a new `--version` run (answers, labels, judge, report):
+1. **No facts from outside the retrieved text.** The answer prompt brought in "free" itself. Either drop the word from the prompt, or always add the Booking a call article to the context.
+2. **Send a `REPLY LANGUAGE` line in chat.** es02 and es03 were asked in Spanish and answered in English. Both answers quote "Taskwire works in English and Lithuanian". Ticket drafts send this line already; `answer()` doesn't.
+3. **Fix the two retrieval misses.** For en04 ("automate onboarding for my accounting firm's new clients"), Client onboarding wasn't retrieved, so the answer said it couldn't confirm a service Taskwire offers. For lt04 ("Ar galime su jumis bendrauti lietuviškai?"), Countries and languages wasn't retrieved. Both passed the outcome check in code; only the judge and the labels caught them.
+
+```bash
+python eval/run_answer_eval.py answer --backend anthropic --version v2   # costs tokens
+# label eval/results/answers_v2_labels.csv (my_grounded, my_correct: yes/no, a note on every no)
+python eval/run_answer_eval.py judge --version v2                        # costs tokens; refuses until labelled
+python eval/run_answer_eval.py report --version v2
+```
+
 ## Run it locally
 
 1. Install [Ollama](https://ollama.com), then pull the two models:
@@ -472,6 +536,7 @@ Found while testing Parts E and F (4 Dec 2026), each assigned to the Part that f
     - add an article on items damaged on arrival, then re-label E06 and E21;
     - try retrieving per request (the classifier already lists them), as in next step 1 below. E21's two requests each match a different article, which a single query can't cover.
 - **Part P: the follow-up promise is hard-coded.** "A colleague will follow up within one working day" comes from `service/prompts/draft.txt` (inherited from v1's draft prompt), not from any help article. It is a promise to the customer, and each business sets its own response time. Part P makes it a per-deployment setting that's put into the draft prompt. That's the draft prompt only, so the classify prompt and its v3 hash are untouched.
+- **Part M: three answer-quality fixes from Part I, then a v2 answer run.** These are no facts from outside the retrieved text ("free"), a `REPLY LANGUAGE` line in chat, and the en04 and lt04 retrieval misses. See [Answer quality](#answer-quality-taskwires-chat-part-i). Until a run passes the auto-send rule, chat answers go to review in every language.
 - **Part M: the number check must allow the configured response time.**
   - Part M's check before sending requires every number in a draft to appear in the retrieved articles. It would flag the fallback sentence above, because "one" is in no article, and escalate a correct draft.
   - **Fix:** treat the configured response time (from Part P), including spelled-out forms such as "one", as an allowed source.
@@ -498,7 +563,10 @@ eval/
   dashboard.py
   run_eval.py
   run_retrieval_eval.py
+  run_answer_eval.py                      # Part I: answer quality (answer, judge, report)
+  prompts/judge.txt                       # Part I: the judge's prompt
   data/
+    answers.csv                           # Part I: 30 chat questions, en/lt/es
     classify_prompt.txt
     retrieval_cases.csv
     retrieval_cases_{en,lt,es}.csv
@@ -516,10 +584,14 @@ eval/
     results_v4_service.csv / .md          # Part G: local service
     results_v4_cloud.csv / .md            # Part G: cloud service, run 1
     results_v4_cloud_run2.csv             # Part G: cloud service, run 2
+    answers_v1.csv / .md                  # Part I: answers, code checks, judge verdicts, report
+    answers_v1_labels.csv                 # Part I: human labels and adjudication
   tests/
     test_console.py
     test_report.py
     test_retrieval_eval.py
+    test_answer_eval.py
+kb/taskwire/                              # Part I: Taskwire's KB, from docs/taskwire-site-copy.md
 ```
 
 ---

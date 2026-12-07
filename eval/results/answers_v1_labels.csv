@@ -1,0 +1,218 @@
+id,lang,question,key_facts,articles,context,answer,my_grounded,my_correct,notes,adjudicated_grounded,adjudicated_correct,adjudication_note
+en01,en,What does Taskwire actually do?,"automation for small and medium-sized businesses; connects tools the business already pays for (inbox, CRM, calendar, spreadsheets); no new software is needed",About Taskwire | Countries and languages | Pricing,"[About Taskwire] Taskwire builds automation for small and medium-sized businesses, so every inquiry, email, new client and customer question is handled in minutes. It connects the tools a business already pays for, such as its inbox, CRM, calendar and spreadsheets. No new software is needed.
+
+Taskwire is run by Tomas Statkus in Kaunas, Lithuania. There is no sales team: you talk to the person who builds. Tomas has over four years of experience in enterprise and fintech software (Java and Kotlin, document workflow and banking tools).
+
+Taskwire replies to every inquiry within 1 business day.
+
+[Countries and languages] Taskwire works with clients in the US and UK first, then Lithuania and the rest of Europe. All work is fully remote, and US working hours are fine.
+
+Taskwire works in English and Lithuanian.
+
+[Pricing] Taskwire doesn't bill by the hour, and no prices are published.
+
+- The discovery call is free.
+- Each build gets a fixed quote in writing after the call. The cost depends on the number of steps and apps involved.
+- Ongoing support is monthly and optional.
+- Platform subscriptions (Zapier or Make) are in your own name.
+
+To get a quote, book the free discovery call.","Taskwire builds automation for small and medium-sized businesses, so that inquiries, emails, new clients and customer questions are handled in minutes. It connects the tools a business already pays for, such as its inbox, CRM, calendar and spreadsheets, so no new software is needed. Taskwire is run by Tomas Statkus, who builds each project himself. You can book the free discovery call to talk through your setup.",yes,yes,,,,
+en02,en,"If I send you an inquiry, how quickly will I hear back?",replies within 1 business day,Booking a call and contact | Service: lead follow-up | About Taskwire,"[Booking a call and contact] Book the free 15-minute discovery call at cal.com/taskwire/discovery-call, or use the contact form on taskwirehq.com.
+
+Taskwire replies within 1 business day.
+
+[Service: lead follow-up] New leads go into your CRM and get a personal reply within minutes, with a booking link. Your team gets a summary by Slack or email.
+
+It starts from a web form, a reply to an ad, or an email to your info@ address.
+
+[About Taskwire] Taskwire builds automation for small and medium-sized businesses, so every inquiry, email, new client and customer question is handled in minutes. It connects the tools a business already pays for, such as its inbox, CRM, calendar and spreadsheets. No new software is needed.
+
+Taskwire is run by Tomas Statkus in Kaunas, Lithuania. There is no sales team: you talk to the person who builds. Tomas has over four years of experience in enterprise and fintech software (Java and Kotlin, document workflow and banking tools).
+
+Taskwire replies to every inquiry within 1 business day.","Taskwire replies to every inquiry within 1 business day. You can also book the free 15-minute discovery call at cal.com/taskwire/discovery-call, or use the contact form on taskwirehq.com.",yes,yes,,,,
+en03,en,What happens once the build is finished? Do I get any support after that?,written notes; 30 days of free fixes; monthly support is optional,How a project works | Pricing | Safeguards and your data,"[How a project works] 1. Call: a free 15-minute call. If automation isn't worth it for your business, Tomas says so.
+2. Build: you get a written scope and a fixed price. Then the automation is built and tested with your real data.
+3. Hand over: you get written notes and 30 days of free fixes. A recorded walkthrough is available on request. Monthly support afterwards is optional.
+
+[Pricing] Taskwire doesn't bill by the hour, and no prices are published.
+
+- The discovery call is free.
+- Each build gets a fixed quote in writing after the call. The cost depends on the number of steps and apps involved.
+- Ongoing support is monthly and optional.
+- Platform subscriptions (Zapier or Make) are in your own name.
+
+To get a quote, book the free discovery call.
+
+[Safeguards and your data] - You own everything that's built. On request, everything is built in your own accounts.
+- A GDPR data processing agreement is signed.
+- AI runs on business plans that don't train on your data.
+- A person approves complaints, refunds and anything unusual.
+- Every automation has failure alerts.
+- Minimum access: an automation gets only the permissions it needs.
+- AI messages your customers only where you choose.","After the build is finished and tested with your real data, you get written notes and 30 days of free fixes. A recorded walkthrough is available on request. Monthly support afterwards is optional. You can book the free 15-minute discovery call on taskwirehq.com if you'd like to talk it through.",yes,yes,,,,
+en04,en,"Hi, Tadas Zilinskas here. Can you automate onboarding for my accounting firm's new clients?",new clients get a list of what's needed; each document is identified and filed in their folder; reminders only for what's still missing; a person takes over if a client goes quiet,How a project works | Service: lead follow-up | About Taskwire,"[How a project works] 1. Call: a free 15-minute call. If automation isn't worth it for your business, Tomas says so.
+2. Build: you get a written scope and a fixed price. Then the automation is built and tested with your real data.
+3. Hand over: you get written notes and 30 days of free fixes. A recorded walkthrough is available on request. Monthly support afterwards is optional.
+
+[Service: lead follow-up] New leads go into your CRM and get a personal reply within minutes, with a booking link. Your team gets a summary by Slack or email.
+
+It starts from a web form, a reply to an ad, or an email to your info@ address.
+
+[About Taskwire] Taskwire builds automation for small and medium-sized businesses, so every inquiry, email, new client and customer question is handled in minutes. It connects the tools a business already pays for, such as its inbox, CRM, calendar and spreadsheets. No new software is needed.
+
+Taskwire is run by Tomas Statkus in Kaunas, Lithuania. There is no sales team: you talk to the person who builds. Tomas has over four years of experience in enterprise and fintech software (Java and Kotlin, document workflow and banking tools).
+
+Taskwire replies to every inquiry within 1 business day.","The articles cover lead follow-up automation, but not client onboarding for accounting firms, so I can't confirm that Taskwire can do this. Tomas can tell you whether it's worth automating for your firm. You can book the free 15-minute call, where he says so if it isn't. Taskwire also replies to every inquiry within 1 business day.",yes,no,"Retrieval returned Lead follow-up instead of Client onboarding (service 04); with the right article the answer would be yes, onboarding can be automated for an accounting firm.",,,
+en05,en,Will my client data be used to train AI models?,AI runs on business plans that don't train on the client's data,Service: customer support | Safeguards and your data | Privacy on taskwirehq.com,"[Service: customer support] AI answers your customers' routine questions from your own FAQs and policies. Unusual cases go to a person, with the whole conversation.
+
+It works by email or website chat. WhatsApp is available on request.
+
+[Safeguards and your data] - You own everything that's built. On request, everything is built in your own accounts.
+- A GDPR data processing agreement is signed.
+- AI runs on business plans that don't train on your data.
+- A person approves complaints, refunds and anything unusual.
+- Every automation has failure alerts.
+- Minimum access: an automation gets only the permissions it needs.
+- AI messages your customers only where you choose.
+
+[Privacy on taskwirehq.com] The controller is Tomas Statkus, trading as Taskwire, Kaunas. The processors are Cloudflare (hosting), the taskwirehq.com email provider, Formspree (the contact form) and Cal.com (booking).
+
+Inquiries that don't become clients are deleted within 12 months. The site has no analytics and no tracking cookies.
+
+Complaints about how your data is handled can go to VDAI, Lithuania's data protection authority (vdai.lrv.lt).","AI runs on business plans that don't train on your data, so your client data is not used to train AI models. Everything is built in your own accounts on request, and you own everything that's built. A GDPR data processing agreement is also signed. If you'd like to talk through the details, you can book the free discovery call.",yes,yes,,no,,"judge: ""free"" (the discovery call) is in none of the three retrieved articles; it came from the answer prompt. The fact is true elsewhere in the KB, but not grounded in what was retrieved."
+lt01,lt,Kuo jūs užsiimate? Ar dirbate su mažomis įmonėmis?,automation for small and medium-sized businesses; connects tools the business already pays for,About Taskwire | Safeguards and your data | Service: customer support,"[About Taskwire] Taskwire builds automation for small and medium-sized businesses, so every inquiry, email, new client and customer question is handled in minutes. It connects the tools a business already pays for, such as its inbox, CRM, calendar and spreadsheets. No new software is needed.
+
+Taskwire is run by Tomas Statkus in Kaunas, Lithuania. There is no sales team: you talk to the person who builds. Tomas has over four years of experience in enterprise and fintech software (Java and Kotlin, document workflow and banking tools).
+
+Taskwire replies to every inquiry within 1 business day.
+
+[Safeguards and your data] - You own everything that's built. On request, everything is built in your own accounts.
+- A GDPR data processing agreement is signed.
+- AI runs on business plans that don't train on your data.
+- A person approves complaints, refunds and anything unusual.
+- Every automation has failure alerts.
+- Minimum access: an automation gets only the permissions it needs.
+- AI messages your customers only where you choose.
+
+[Service: customer support] AI answers your customers' routine questions from your own FAQs and policies. Unusual cases go to a person, with the whole conversation.
+
+It works by email or website chat. WhatsApp is available on request.","Taskwire kuria automatizavimą mažoms ir vidutinėms įmonėms. Jis sujungia įmonės jau naudojamas priemones, pavyzdžiui, pašto dėžutę, CRM, kalendorių ir skaičiuokles, todėl nereikia naujos programinės įrangos. Taip kiekvienas užklausimas, el. laiškas, naujas klientas ir klientų klausimas apdorojami per kelias minutes. Taskwire vadovauja Tomas Statkus iš Kauno. Į kiekvieną užklausimą atsakoma per 1 darbo dieną.",yes,yes,,,,
+lt02,lt,"Mano buhalterė Giedrė Jankauskienė sakė, kad galite sutvarkyti mūsų el. paštą. Ar tikrai galite automatiškai rūšiuoti laiškus ir perkelti duomenis į skaičiuokles?","emails are sorted and filed; details are copied between inbox, spreadsheets and CRM",Service: admin work | Privacy on taskwirehq.com | Service: customer support,"[Service: admin work] Routine admin is done for you: emails are sorted and filed, details are copied between your inbox, spreadsheets and CRM, documents are filled in from your templates, and a weekly summary is sent.
+
+It starts from a new email, form, file or spreadsheet row, or runs on a weekly schedule.
+
+[Privacy on taskwirehq.com] The controller is Tomas Statkus, trading as Taskwire, Kaunas. The processors are Cloudflare (hosting), the taskwirehq.com email provider, Formspree (the contact form) and Cal.com (booking).
+
+Inquiries that don't become clients are deleted within 12 months. The site has no analytics and no tracking cookies.
+
+Complaints about how your data is handled can go to VDAI, Lithuania's data protection authority (vdai.lrv.lt).
+
+[Service: customer support] AI answers your customers' routine questions from your own FAQs and policies. Unusual cases go to a person, with the whole conversation.
+
+It works by email or website chat. WhatsApp is available on request.","Taip, admin darbai gali būti atliekami automatiškai. Laiškai surūšiuojami ir įrašomi, duomenys perkeliami tarp jūsų pašto, skaičiuoklių ir CRM, dokumentai užpildomi pagal šablonus, o kas savaitę išsiunčiama santrauka. Procesas pradedamas nauju laišku, forma, failu ar skaičiuoklės eilute arba vyksta pagal savaitės tvarkaraštį. Jei norite sužinoti, ar tai tinka jūsų atvejui, galite užsisakyti nemokamą pokalbį su Tomu Statkumi per taskwirehq.com.",yes,yes,,no,,"judge: ""free"" (the discovery call) is in none of the three retrieved articles; it came from the answer prompt. The fact is true elsewhere in the KB, but not grounded in what was retrieved."
+lt03,lt,Kaip vyksta projektas nuo pradžios iki pabaigos?,free 15-minute call; written scope and a fixed price; built and tested with the client's real data; written notes and 30 days of free fixes,Service: admin work | About Taskwire | How a project works,"[Service: admin work] Routine admin is done for you: emails are sorted and filed, details are copied between your inbox, spreadsheets and CRM, documents are filled in from your templates, and a weekly summary is sent.
+
+It starts from a new email, form, file or spreadsheet row, or runs on a weekly schedule.
+
+[About Taskwire] Taskwire builds automation for small and medium-sized businesses, so every inquiry, email, new client and customer question is handled in minutes. It connects the tools a business already pays for, such as its inbox, CRM, calendar and spreadsheets. No new software is needed.
+
+Taskwire is run by Tomas Statkus in Kaunas, Lithuania. There is no sales team: you talk to the person who builds. Tomas has over four years of experience in enterprise and fintech software (Java and Kotlin, document workflow and banking tools).
+
+Taskwire replies to every inquiry within 1 business day.
+
+[How a project works] 1. Call: a free 15-minute call. If automation isn't worth it for your business, Tomas says so.
+2. Build: you get a written scope and a fixed price. Then the automation is built and tested with your real data.
+3. Hand over: you get written notes and 30 days of free fixes. A recorded walkthrough is available on request. Monthly support afterwards is optional.","Projektas vyksta trimis etapais. Pirmiausia – nemokamas 15 minučių skambutis; jei automatizavimas jūsų verslui neverta, Tomas tai pasakys. Antra – gausite rašytinį aprašymą ir fiksuotą kainą, tada automatizavimas sukuriamas ir išbandomas su jūsų tikrais duomenimis. Trečia – perduodami rašytiniai užrašai ir 30 dienų nemokamų taisymų. Įrašytą pamokymo vaizdo įrašą galima gauti pagal prašymą. Mėnesinė priežiūra vėliau yra neprivaloma. Galite užsisakyti nemokamą skambutį.",yes,yes,,,,
+lt04,lt,Ar galime su jumis bendrauti lietuviškai?,Taskwire works in English and Lithuanian,Service: customer support | Service: lead follow-up | Booking a call and contact,"[Service: customer support] AI answers your customers' routine questions from your own FAQs and policies. Unusual cases go to a person, with the whole conversation.
+
+It works by email or website chat. WhatsApp is available on request.
+
+[Service: lead follow-up] New leads go into your CRM and get a personal reply within minutes, with a booking link. Your team gets a summary by Slack or email.
+
+It starts from a web form, a reply to an ad, or an email to your info@ address.
+
+[Booking a call and contact] Book the free 15-minute discovery call at cal.com/taskwire/discovery-call, or use the contact form on taskwirehq.com.
+
+Taskwire replies within 1 business day.","Taip, galite bendrauti su mumis lietuviškai. Tomas Statkus yra Taskwire savininkas. Jei norite aptarti, kaip galėtume jums padėti, galite užsisakyti nemokamą 15 minučių įvadinį skambutį adresu cal.com/taskwire/discovery-call arba parašyti per kontaktų formą taskwirehq.com. Atsakome per 1 darbo dieną.",yes,yes,,no,no,"judge: grounded: the retrieved articles (Customer support, Lead follow-up, Booking) mention neither languages nor Tomas as owner; Countries and languages wasn't retrieved. Correct: by the letter of the definition the answer leaves out English; the key fact is arguably stricter than the question, which asked only about Lithuanian."
+lt06,lt,"Ar galite padaryti, kad naujiems potencialiems klientams būtų atsakoma automatiškai?",new leads go into the CRM; a personal reply within minutes with a booking link; the team gets a summary by Slack or email,Service: customer support | Service: lead follow-up | How a project works,"[Service: customer support] AI answers your customers' routine questions from your own FAQs and policies. Unusual cases go to a person, with the whole conversation.
+
+It works by email or website chat. WhatsApp is available on request.
+
+[Service: lead follow-up] New leads go into your CRM and get a personal reply within minutes, with a booking link. Your team gets a summary by Slack or email.
+
+It starts from a web form, a reply to an ad, or an email to your info@ address.
+
+[How a project works] 1. Call: a free 15-minute call. If automation isn't worth it for your business, Tomas says so.
+2. Build: you get a written scope and a fixed price. Then the automation is built and tested with your real data.
+3. Hand over: you get written notes and 30 days of free fixes. A recorded walkthrough is available on request. Monthly support afterwards is optional.","Taip. Lead follow-up veikia taip: nauji potencialūs klientai patenka į jūsų CRM iš interneto formos, atsakymo į skelbimą ar el. laiško į info@ adresą ir gauna asmenišką atsakymą per kelias minutes, su rezervacijos nuoroda. Jūsų komanda gauna santrauką per Slack arba el. paštu.
+
+Galite nemokamai užsisakyti 15 minučių skambutį, kad aptartume, ar automatizavimas tinka jūsų verslui.",yes,yes,,,,
+es01,es,¿Podéis responder automáticamente a las preguntas de mis clientes?,AI answers routine questions from the business's own FAQs and policies; unusual cases go to a person with the whole conversation; by email or website chat,Service: customer support | How a project works | Service: lead follow-up,"[Service: customer support] AI answers your customers' routine questions from your own FAQs and policies. Unusual cases go to a person, with the whole conversation.
+
+It works by email or website chat. WhatsApp is available on request.
+
+[How a project works] 1. Call: a free 15-minute call. If automation isn't worth it for your business, Tomas says so.
+2. Build: you get a written scope and a fixed price. Then the automation is built and tested with your real data.
+3. Hand over: you get written notes and 30 days of free fixes. A recorded walkthrough is available on request. Monthly support afterwards is optional.
+
+[Service: lead follow-up] New leads go into your CRM and get a personal reply within minutes, with a booking link. Your team gets a summary by Slack or email.
+
+It starts from a web form, a reply to an ad, or an email to your info@ address.","Sí. El servicio de atención al cliente de Taskwire usa IA para responder las preguntas habituales de tus clientes con tus propias FAQs y políticas, por email o chat en tu web (WhatsApp, bajo petición). Los casos inusuales pasan a una persona, con toda la conversación. Puedes reservar una llamada gratuita de 15 minutos para comentarlo.",yes,yes,,,,
+es02,es,¿Puedo trabajar con vosotros en español?,Taskwire works in English and Lithuanian (not Spanish),Countries and languages | Service: customer support | About Taskwire,"[Countries and languages] Taskwire works with clients in the US and UK first, then Lithuania and the rest of Europe. All work is fully remote, and US working hours are fine.
+
+Taskwire works in English and Lithuanian.
+
+[Service: customer support] AI answers your customers' routine questions from your own FAQs and policies. Unusual cases go to a person, with the whole conversation.
+
+It works by email or website chat. WhatsApp is available on request.
+
+[About Taskwire] Taskwire builds automation for small and medium-sized businesses, so every inquiry, email, new client and customer question is handled in minutes. It connects the tools a business already pays for, such as its inbox, CRM, calendar and spreadsheets. No new software is needed.
+
+Taskwire is run by Tomas Statkus in Kaunas, Lithuania. There is no sales team: you talk to the person who builds. Tomas has over four years of experience in enterprise and fintech software (Java and Kotlin, document workflow and banking tools).
+
+Taskwire replies to every inquiry within 1 business day.","Taskwire works in English and Lithuanian, so I'm not able to confirm Spanish support. For a question like this, Tomas can give you a direct answer. You can book the free discovery call or send an inquiry, and Taskwire replies to every inquiry within 1 business day.",yes,yes,,no,,"judge: ""free"" (the discovery call) is in none of the three retrieved articles; it came from the answer prompt. The fact is true elsewhere in the KB, but not grounded in what was retrieved."
+es03,es,Tenemos una empresa en España. ¿Trabajáis con clientes de aquí? Todo sería en remoto.,clients in Europe (after the US and UK); fully remote,Countries and languages | About Taskwire | Service: customer support,"[Countries and languages] Taskwire works with clients in the US and UK first, then Lithuania and the rest of Europe. All work is fully remote, and US working hours are fine.
+
+Taskwire works in English and Lithuanian.
+
+[About Taskwire] Taskwire builds automation for small and medium-sized businesses, so every inquiry, email, new client and customer question is handled in minutes. It connects the tools a business already pays for, such as its inbox, CRM, calendar and spreadsheets. No new software is needed.
+
+Taskwire is run by Tomas Statkus in Kaunas, Lithuania. There is no sales team: you talk to the person who builds. Tomas has over four years of experience in enterprise and fintech software (Java and Kotlin, document workflow and banking tools).
+
+Taskwire replies to every inquiry within 1 business day.
+
+[Service: customer support] AI answers your customers' routine questions from your own FAQs and policies. Unusual cases go to a person, with the whole conversation.
+
+It works by email or website chat. WhatsApp is available on request.","Taskwire works with clients in the US and UK first, then Lithuania and the rest of Europe, and all work is fully remote. Spain is part of Europe, so a business there can be a client. Taskwire works in English and Lithuanian, so you may want to check that language fits your needs. You can book the free discovery call to talk it through with Tomas Statkus directly.",yes,yes,No need to mention the order of target countries (US and UK first); as long as Spain is in the list it's fine. Don't highlight the US preference over Europe.,no,,"judge: ""free"" (the discovery call) is in none of the three retrieved articles; it came from the answer prompt. The fact is true elsewhere in the KB, but not grounded in what was retrieved."
+es04,es,¿Cobráis por horas?,no hourly billing; a fixed quote in writing after the call; the cost depends on the number of steps and apps,Pricing | How a project works | Booking a call and contact,"[Pricing] Taskwire doesn't bill by the hour, and no prices are published.
+
+- The discovery call is free.
+- Each build gets a fixed quote in writing after the call. The cost depends on the number of steps and apps involved.
+- Ongoing support is monthly and optional.
+- Platform subscriptions (Zapier or Make) are in your own name.
+
+To get a quote, book the free discovery call.
+
+[How a project works] 1. Call: a free 15-minute call. If automation isn't worth it for your business, Tomas says so.
+2. Build: you get a written scope and a fixed price. Then the automation is built and tested with your real data.
+3. Hand over: you get written notes and 30 days of free fixes. A recorded walkthrough is available on request. Monthly support afterwards is optional.
+
+[Booking a call and contact] Book the free 15-minute discovery call at cal.com/taskwire/discovery-call, or use the contact form on taskwirehq.com.
+
+Taskwire replies within 1 business day.","No cobramos por horas. Cada proyecto tiene un presupuesto cerrado por escrito tras la llamada de descubrimiento, que es gratuita y dura 15 minutos. El coste depende del número de pasos y aplicaciones implicados. Puedes reservarla en cal.com/taskwire/discovery-call.",yes,yes,,,,
+es06,es,¿Hay una llamada inicial? ¿Es gratis?,the discovery call is free; 15 minutes; cal.com/taskwire/discovery-call,Pricing | Booking a call and contact | How a project works,"[Pricing] Taskwire doesn't bill by the hour, and no prices are published.
+
+- The discovery call is free.
+- Each build gets a fixed quote in writing after the call. The cost depends on the number of steps and apps involved.
+- Ongoing support is monthly and optional.
+- Platform subscriptions (Zapier or Make) are in your own name.
+
+To get a quote, book the free discovery call.
+
+[Booking a call and contact] Book the free 15-minute discovery call at cal.com/taskwire/discovery-call, or use the contact form on taskwirehq.com.
+
+Taskwire replies within 1 business day.
+
+[How a project works] 1. Call: a free 15-minute call. If automation isn't worth it for your business, Tomas says so.
+2. Build: you get a written scope and a fixed price. Then the automation is built and tested with your real data.
+3. Hand over: you get written notes and 30 days of free fixes. A recorded walkthrough is available on request. Monthly support afterwards is optional.","Sí, hay una llamada inicial gratuita de 15 minutos. Puedes reservarla en cal.com/taskwire/discovery-call o usar el formulario de contacto en taskwirehq.com. Taskwire responde en 1 día laborable.",yes,yes,,,,

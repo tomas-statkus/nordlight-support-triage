@@ -11,7 +11,7 @@ claude-haiku-5-5 and the other current models); the text is then validated with 
 base.py like any other backend's output.
 
 No `temperature`: the SDK sends API version 2026-10-21, which rejects sampling parameters, so
-cloud labels can vary between runs (README, Part D; Part G measures it). Thinking is disabled:
+cloud labels can vary between runs (README, Part D; Part G measures it). Thinking is disabled by default:
 classification and short drafts don't need it, and it would use up max_tokens and add latency.
 
 Timeout 60 s per attempt; `max_retries=1` makes the SDK retry once, with backoff, on 408/409/429,
@@ -19,6 +19,7 @@ Timeout 60 s per attempt; `max_retries=1` makes the SDK retry once, with backoff
 """
 
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import anthropic
@@ -58,8 +59,14 @@ class AnthropicBackend(ModelBackend):
         embedder: OllamaEmbedder | None,
         *,
         client: anthropic.Anthropic | None = None,
+        thinking: dict[str, str] = NO_THINKING,
+        effort: str | None = None,
     ) -> None:
+        """`thinking` and `effort` are for models that can't turn thinking off: Opus 5.5 rejects
+        {"type": "disabled"} and takes {"type": "adaptive"} with an effort (Part I's judge)."""
         super().__init__(model, prompts)
+        self._thinking = thinking
+        self._effort = effort
         self._client = client or anthropic.Anthropic(api_key=api_key, timeout=TIMEOUT_S, max_retries=MAX_RETRIES)
         self._embedder = embedder
 
@@ -70,11 +77,21 @@ class AnthropicBackend(ModelBackend):
             self.prompts.classify, user, message, ticket, output_config={"format": labels_output_format()}
         )
 
-    def _draft_raw(self, ticket: TicketText, context: str) -> tuple[str, Usage]:
+    def _draft_raw(self, ticket: TicketText, context: str, system: str) -> tuple[str, Usage]:
         message = redact(ticket.message, ticket.customer_name).text
         user = draft_user_message(context, ticket.order_number, message, ticket.language)
-        text, usage = self._send(self.prompts.draft, user, message, ticket)
+        text, usage = self._send(system, user, message, ticket)
         return refill_first_name(text, ticket.customer_name), usage
+
+    def judge(
+        self, system: str, ticket: TicketText, render: Callable[[str], str], schema: dict[str, Any]
+    ) -> tuple[str, Usage]:
+        """For evaluation scripts (Part I's answer judge): a structured-output call about a customer's
+        message, through the same redaction and guard as every other call. `render` gets the redacted
+        message and returns the whole user content. Raises ModelCallFailed, as `_send` does."""
+        message = redact(ticket.message, ticket.customer_name).text
+        output = {"format": {"type": "json_schema", "schema": {**schema, "additionalProperties": False}}}
+        return self._send(system, render(message), message, ticket, output_config=output)
 
     def embed(self, texts: list[str]) -> Embeddings:
         """The Messages API has no embeddings. bge-m3 is used in both modes (Part A, decision 3),
@@ -95,11 +112,13 @@ class AnthropicBackend(ModelBackend):
         except guard.PiiBlocked as blocked:
             raise ModelCallFailed(blocked.reason, Usage(self.model, attempts=0)) from blocked
 
+        if self._effort is not None:
+            extra["output_config"] = {**extra.get("output_config", {}), "effort": self._effort}
         try:
             raw = self._client.messages.with_raw_response.create(
                 model=self.model,
                 max_tokens=MAX_TOKENS,
-                thinking=NO_THINKING,
+                thinking=self._thinking,
                 system=system,
                 messages=[{"role": "user", "content": outgoing}],
                 **extra,
