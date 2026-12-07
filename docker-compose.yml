@@ -1,6 +1,34 @@
-# Local stack. Part C: the database only; the app service comes in Part J.
-# POSTGRES_PASSWORD comes from the repo-root .env, which Compose reads on its own.
+# Local stack (Part J): `docker compose up --build` starts the API and the database.
+# Settings come from the repo-root .env (copy .env.example). Compose reads it for the ${...} below,
+# and the api service gets every value in it as environment variables.
+#
+# Ollama: on a Mac run it natively (Docker on a Mac has no GPU access, so Ollama in a container is
+# CPU-only and slow); the api reaches it at host.docker.internal. On Linux or in CI, use the bundled one:
+#   DOCKER_OLLAMA_URL=http://ollama:11434 docker compose --profile local up --build
+#   docker compose exec ollama ollama pull bge-m3   (and qwen3.5:4b)
 services:
+  api:
+    build:
+      context: .                       # repo root: the image needs kb/ as well as service/
+      dockerfile: service/Dockerfile
+    env_file: .env
+    environment:
+      # These override .env, whose values are for the host (localhost:5433, the host's Ollama).
+      # Inside the Compose network the database is db:5432.
+      DATABASE_URL: postgresql://nordlight:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/nordlight
+      OLLAMA_URL: ${DOCKER_OLLAMA_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # built in on Docker Desktop; this makes it work on Linux too
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy     # migrations run at start-up and need the database
+      ollama:
+        condition: service_started
+        required: false                # only when the local profile is on
+    restart: unless-stopped
+
   db:
     image: pgvector/pgvector:pg16
     environment:
@@ -19,5 +47,13 @@ services:
       timeout: 3s
       retries: 10
 
+  ollama:
+    image: ollama/ollama:0.40.21
+    profiles: [local]                  # not started by a plain `docker compose up`
+    volumes:
+      - ollama:/root/.ollama           # pulled models survive restarts
+    # No host port: the native Ollama on a Mac already uses 11434. Containers reach this one as ollama:11434.
+
 volumes:
   pgdata:
+  ollama:

@@ -22,7 +22,8 @@ Each task is one Part. Its "Done when" line is the acceptance test: don't call a
 - Answer-quality evaluation (Part I; needs Ollama + DB; uses `nordlight_eval`, collection `taskwire`): `python eval/run_answer_eval.py answer [--backend anthropic|ollama] [--version v1]`, then label `eval/results/answers_<v>_labels.csv`, then `judge`, then `report`. `answer --backend anthropic` (the default) and `judge` (Opus) cost tokens: ask first. `judge` refuses until the labels are filled
 - Live model tests (real Ollama/Anthropic calls, cost tokens): `cd service && NORDLIGHT_LIVE=1 pytest -m live -q`. The flag is read from the shell only, never `.env`; without it they're skipped
 - Database tests only: `cd service && pytest -m db -q` (need `TEST_DATABASE_URL`; skipped without it, failed instead if `NORDLIGHT_REQUIRE_DB=1`)
-- Run everything: `docker compose up`. On this Mac, Ollama runs natively, not in Docker: `http://host.docker.internal:11434`
+- Run everything (Part J): `docker compose up --build` (API on 127.0.0.1:8000). On this Mac, Ollama runs natively, not in Docker: `http://host.docker.internal:11434`. Linux/CI: `DOCKER_OLLAMA_URL=http://ollama:11434 docker compose --profile local up`
+- Load the KB inside the container: `docker compose exec api python -m scripts.load_kb [--collection taskwire]`
 
 # Rules the code doesn't show
 - v1 is history: `workflows/` and `eval/results/results_v1-3.*` are never edited. v2 lives in `service/`.

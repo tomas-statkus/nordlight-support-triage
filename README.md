@@ -499,6 +499,46 @@ python eval/run_answer_eval.py judge --version v2                        # costs
 python eval/run_answer_eval.py report --version v2
 ```
 
+### Docker and Compose (Part J)
+
+One command starts the API and the database:
+
+```bash
+cp .env.example .env        # then fill it in (see Settings below)
+docker compose up --build   # API on http://127.0.0.1:8000 (/health, /review, /docs)
+docker compose exec api python -m scripts.load_kb                          # Nordlight's KB
+docker compose exec api python -m scripts.load_kb --collection taskwire    # Taskwire's KB
+```
+
+- **Image** (`service/Dockerfile`): `python:3.12-slim` with the `runtime` dependency group only. It runs as a non-root user, and the health check calls `/health`. The app applies pending migrations at start-up, under an advisory lock, so a new database needs no extra step.
+- **Built from the repo root, not `service/`.** `load_kb` reads `kb/` next to `service/`, and it has to run inside the container. The root `.dockerignore` is an allowlist: only `service/` (without its tests) and `kb/` reach the build. `.env`, `eval/` and `workflows/` stay out. The image keeps the repo's layout (`/srv/service`, `/srv/kb`), so the code's paths work unchanged.
+- **Settings come from `.env`, with two overrides.** `DATABASE_URL` and `OLLAMA_URL` in `.env` are for the host (`localhost:5433` and the host's Ollama), so Compose sets `DATABASE_URL` to `db:5432` and `OLLAMA_URL` to `DOCKER_OLLAMA_URL`.
+- **Ollama runs natively on a Mac.** Docker on a Mac can't use the GPU, so Ollama in a container is CPU-only and slow. The API reaches the host's Ollama at `http://host.docker.internal:11434`. On Linux or in CI, start the bundled one with the `local` profile:
+  ```bash
+  DOCKER_OLLAMA_URL=http://ollama:11434 docker compose --profile local up --build
+  docker compose exec ollama ollama pull bge-m3
+  docker compose exec ollama ollama pull qwen3.5:4b
+  ```
+- **`/health` says `model_backend: ok` once the backends are configured. It doesn't call Ollama**, because a liveness check must stay cheap and mustn't restart the app when a dependency is down. The proof that the container reaches Ollama is `load_kb`, which embeds through it. A readiness probe that does call the models belongs to Part O.
+
+#### Settings
+
+| Setting | Used by | What it is |
+|---|---|---|
+| `MODEL_BACKEND` | API | `ollama` (local) or `anthropic` (cloud). Unset: the ticket routes answer 503. |
+| `ANTHROPIC_API_KEY` | API | API key. Cloud mode uses it for everything; local mode only to draft cloud-route tickets (unset: they're escalated). Redaction and the PII guard run before every call. |
+| `ANTHROPIC_MODEL` | API | Model id for the Anthropic calls. |
+| `OLLAMA_URL` | host: API, scripts | Ollama as seen from the host, e.g. `http://127.0.0.1:11434`. Compose replaces it for the container. |
+| `OLLAMA_CHAT_MODEL` | API (local mode) | `qwen3.5:4b`, the model the v3 classify prompt was evaluated on. |
+| `OLLAMA_EMBED_MODEL` | API, `load_kb` | `bge-m3`. Needed in both modes: retrieval always embeds through Ollama. |
+| `DOCKER_OLLAMA_URL` | Compose | Ollama as seen from the `api` container. Default `http://host.docker.internal:11434`; `http://ollama:11434` with `--profile local`. |
+| `POSTGRES_PASSWORD` | Compose | The database password. Letters and digits only: it's put into a URL unescaped. |
+| `DATABASE_URL` | host: API, scripts | `postgresql://nordlight:<password>@localhost:5433/nordlight`. Compose sets its own for the container. |
+| `TEST_DATABASE_URL` | tests | The same server's `postgres` database. Each `db` test creates and drops its own. Unset: those tests are skipped. |
+| `REVIEW_PASSWORD` | API | HTTP Basic password for `/review` and the ticket routes, with any user name. Unset: those routes answer 503. |
+
+`NORDLIGHT_LIVE` and `NORDLIGHT_REQUIRE_DB` are read from the shell only, never from `.env`. `tests/test_env_example.py` fails if a setting is missing from `.env.example`.
+
 ## Run it locally
 
 1. Install [Ollama](https://ollama.com), then pull the two models:
@@ -592,6 +632,9 @@ eval/
     test_retrieval_eval.py
     test_answer_eval.py
 kb/taskwire/                              # Part I: Taskwire's KB, from docs/taskwire-site-copy.md
+service/Dockerfile                        # Part J: the API image (built from the repo root)
+docker-compose.yml                        # Part J: api + db, ollama under the local profile
+.dockerignore                             # Part J: allowlist, service/ and kb/ only
 ```
 
 ---

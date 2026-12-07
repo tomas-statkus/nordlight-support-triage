@@ -1,0 +1,14 @@
+# Build context for service/Dockerfile is the repo root. An allowlist, not a denylist: only what
+# the image needs gets in, so .env, .venv, eval/ (and its results), caches, and any secret file
+# added later can't reach the build by accident.
+*
+!service/
+!kb/
+
+# ...minus these inside them
+service/tests/
+service/.coverage
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+**/.DS_Store
