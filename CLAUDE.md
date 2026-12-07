@@ -19,6 +19,7 @@ Each task is one Part. Its "Done when" line is the acceptance test: don't call a
 - Retrieval parity with Part A, per language (needs Ollama + bge-m3; uses `nordlight_eval`): `cd service && python -m scripts.retrieval_parity [--lang en|lt|es|all]`
 - Classifier parity with results_v3 (Part D; needs Ollama + qwen3.5:4b): `cd service && python -m scripts.classify_parity`
 - Vector vs hybrid retrieval (Part H; needs Ollama + bge-m3; uses `nordlight_eval`): `cd service && python -m scripts.retrieval_compare [--lang en|lt|es|all]`. The service's mode is `RETRIEVAL_MODE` in `app/kb`
+- Answer-quality evaluation (Part I; needs Ollama + DB; uses `nordlight_eval`, collection `taskwire`): `python eval/run_answer_eval.py answer [--backend anthropic|ollama] [--version v1]`, then label `eval/results/answers_<v>_labels.csv`, then `judge`, then `report`. `answer --backend anthropic` (the default) and `judge` (Opus) cost tokens: ask first. `judge` refuses until the labels are filled
 - Live model tests (real Ollama/Anthropic calls, cost tokens): `cd service && NORDLIGHT_LIVE=1 pytest -m live -q`. The flag is read from the shell only, never `.env`; without it they're skipped
 - Database tests only: `cd service && pytest -m db -q` (need `TEST_DATABASE_URL`; skipped without it, failed instead if `NORDLIGHT_REQUIRE_DB=1`)
 - Run everything: `docker compose up`. On this Mac, Ollama runs natively, not in Docker: `http://host.docker.internal:11434`

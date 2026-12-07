@@ -36,6 +36,7 @@ class FakeBackend(ModelBackend):
         self.drafts = list(drafts)
         self.classified: list[TicketText] = []
         self.drafted: list[tuple[TicketText, str]] = []
+        self.systems: list[str] = []
 
     def _classify_raw(self, ticket):
         self.classified.append(ticket)
@@ -43,8 +44,9 @@ class FakeBackend(ModelBackend):
             raise self.classify_raw
         return self.classify_raw, Usage(self.model, 100, 20)
 
-    def _draft_raw(self, ticket, context):
+    def _draft_raw(self, ticket, context, system):
         self.drafted.append((ticket, context))
+        self.systems.append(system)
         draft = self.drafts.pop(0)
         if isinstance(draft, Exception):
             raise draft

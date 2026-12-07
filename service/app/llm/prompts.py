@@ -44,6 +44,12 @@ def load_prompts(directory: Path = PROMPTS_DIR) -> Prompts:
     return Prompts(classify=classify, draft=draft)
 
 
+def load_answer_prompt(collection: str, directory: Path = PROMPTS_DIR) -> str:
+    """A collection's chat answer prompt (Part I), prompts/answer_<collection>.txt. Raises
+    FileNotFoundError for a collection without one: it must not fall back to Nordlight's draft prompt."""
+    return (directory / f"answer_{collection}.txt").read_text(encoding="utf-8").strip()
+
+
 def classify_user_message(order_number: str | None, message: str) -> str:
     """The user message the classifier gets: byte-for-byte what the n8n Classify node and
     eval/run_eval.py send, so labels are comparable."""

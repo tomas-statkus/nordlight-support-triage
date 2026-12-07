@@ -131,11 +131,12 @@ class ModelBackend(ABC):
             return Classification(FAIL_CLOSED, call_stats(usage, started), True, "parse error")
         return Classification(labels, call_stats(usage, started))
 
-    def draft(self, ticket: TicketText, context: str) -> DraftResult:
-        """A reply for review, from the help articles in `context`. On any failure: no draft, and why."""
+    def draft(self, ticket: TicketText, context: str, *, prompt: str | None = None) -> DraftResult:
+        """A reply from the help articles in `context`. On any failure: no draft, and why.
+        `prompt` replaces the draft prompt (Part I: a collection's answer prompt); None keeps draft.txt."""
         started = time.perf_counter()
         try:
-            text, usage = self._draft_raw(ticket, context)
+            text, usage = self._draft_raw(ticket, context, prompt or self.prompts.draft)
         except ModelCallFailed as failure:
             logger.warning("draft failed: %s", failure.reason)
             return DraftResult(None, call_stats(failure.usage, started), failure.reason)
@@ -156,6 +157,6 @@ class ModelBackend(ABC):
         Raises ModelCallFailed on a known failure."""
 
     @abstractmethod
-    def _draft_raw(self, ticket: TicketText, context: str) -> tuple[str, Usage]:
-        """Sends the draft prompt, the articles and the ticket; returns the reply text.
+    def _draft_raw(self, ticket: TicketText, context: str, system: str) -> tuple[str, Usage]:
+        """Sends `system` (the draft prompt), the articles and the ticket; returns the reply text.
         Raises ModelCallFailed on a known failure."""

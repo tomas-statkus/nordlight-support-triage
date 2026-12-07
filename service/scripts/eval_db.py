@@ -56,20 +56,25 @@ def _create_if_missing(url: str) -> bool:
         return True
 
 
-def prepare(url: str) -> None:
-    """Creates, migrates and loads the KB into the evaluation database, then makes it the app's
-    DATABASE_URL for this process (an environment variable wins over .env)."""
+COLLECTIONS = (KB_COLLECTION, "taskwire")  # Part I: Taskwire's answer evaluation searches its own KB
+
+
+def prepare(url: str, collections: tuple[str, ...] = COLLECTIONS) -> None:
+    """Creates, migrates and loads the KB collections into the evaluation database, then makes it
+    the app's DATABASE_URL for this process (an environment variable wins over .env)."""
     settings = get_settings()
     if settings.ollama_url is None or settings.ollama_embed_model is None:
         raise SystemExit("Not set: OLLAMA_URL or OLLAMA_EMBED_MODEL")
     created = _create_if_missing(url)
     migrate_url(url)
     embed = ollama_embedder(settings.ollama_url, settings.ollama_embed_model)
+    print(f"Evaluation database {database_name(url)!r}{' (created)' if created else ''}")
     with connect(url) as conn:
-        report = upsert_collection(conn, KB_COLLECTION, read_collection(KB_COLLECTION), embed,
-                                   settings.ollama_embed_model)
-    print(f"Evaluation database {database_name(url)!r}{' (created)' if created else ''}: KB {report.added} added, "
-          f"{report.reembedded} re-embedded, {report.unchanged} unchanged, {report.deleted} deleted")
+        for collection in collections:
+            report = upsert_collection(conn, collection, read_collection(collection), embed,
+                                       settings.ollama_embed_model)
+            print(f"  KB {collection}: {report.added} added, {report.reembedded} re-embedded, "
+                  f"{report.unchanged} unchanged, {report.deleted} deleted")
     os.environ["DATABASE_URL"] = url
     get_settings.cache_clear()  # lru_cache: the next get_settings() reads the environment again
 
