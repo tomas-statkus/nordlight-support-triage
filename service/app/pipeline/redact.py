@@ -25,7 +25,7 @@ JS_SPACE_OR_DASH = f"[{JS_SPACE_CHARS}-]"  # JS [\s-]
 
 # Order matters: an email is replaced before the IBAN/card/phone patterns can see its digits.
 PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("email", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", re.ASCII)),
+    ("email", re.compile(r"[A-Za-z0-9._%+-]+#[A-Za-z0-9.-]+\.[A-Za-z]{2,}", re.ASCII)),
     (
         "iban",
         re.compile(
