@@ -76,7 +76,7 @@ def test_a_ticket_goes_through_and_is_stored_for_review(models):
     assert stored["labels"]["category"] == "returns"
     assert stored["retrieved_titles"] == ["Returns", "Refunds", "Delivery"]
     assert stored["draft"] == "A draft. Nordlight Home support"
-    assert (stored["language"], stored["channel"], stored["prompt_version"]) == ("en", "form", "98522427")
+    assert (stored["language"], stored["channel"], stored["prompt_version"]) == ("en", "form", "b580271c")
     assert [c["step"] for c in stored["calls"]] == ["classify", "embed", "draft"]
     assert (stored["input_tokens"], stored["output_tokens"], stored["model"]) == (405, 80, "qwen-fake")
     assert stored["final_reply"] is None and stored["reviews"] == []

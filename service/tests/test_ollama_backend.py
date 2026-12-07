@@ -57,6 +57,7 @@ class FakeOllama:
         )
 
 
+@pytest.mark.skip(reason="DEMO (Part K): the service prompt is deliberately worse; eval/data stays v3")
 def test_the_classify_request_is_the_one_n8n_and_the_eval_send():
     fake = FakeOllama(chat_reply(json.dumps(LABELS)))
     fake.backend().classify(TICKET)

@@ -46,7 +46,7 @@ def test_a_simple_ticket_gets_a_local_draft_for_review():
     )
     assert ticket.language == "en"
     assert [c.step for c in result.calls] == ["classify", "embed", "draft"]
-    assert result.prompt_version == "98522427"
+    assert result.prompt_version == "b580271c"
 
 
 def test_steps_1_to_6_redact_detect_and_search_with_the_summary():

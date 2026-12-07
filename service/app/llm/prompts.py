@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"  # service/prompts
-CLASSIFY_PROMPT_ID = "98522427"  # v3: first 8 hex characters of the SHA-256, as in eval/run_eval.py
+CLASSIFY_PROMPT_ID = "b580271c"  # DEMO (Part K): a deliberately worse prompt; never merge. v3 is: first 8 hex characters of the SHA-256, as in eval/run_eval.py
 
 
 def prompt_id(prompt: str) -> str:
