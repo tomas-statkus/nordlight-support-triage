@@ -1,0 +1,66 @@
+# AI code review (Part K): Claude reviews a pull request and posts findings as inline comments.
+#
+# Authenticates with the repo owner's Claude subscription (CLAUDE_CODE_OAUTH_TOKEN from
+# `claude setup-token`), so each review counts against that plan's usage limits. Hence it runs once
+# per pull request (opened, or a draft marked ready) and again only on request: comment
+# "@claude review" on the pull request. Not on every push.
+#
+# Not a required check: it skips fork pull requests (no secrets) and passes when it can't run. The
+# comments add to the author's own reading of the high-risk files; they don't replace it.
+name: Claude review
+
+on:
+  pull_request:
+    types: [opened, ready_for_review]
+  issue_comment:
+    types: [created]
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  review:
+    if: >-
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+       contains(github.event.comment.body, '@claude review') &&
+       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      id-token: write  # the action exchanges it for its GitHub App token, which posts the comments
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          plugin_marketplaces: https://github.com/anthropics/claude-plugins-official.git
+          plugins: code-review@claude-plugins-official
+          claude_args: '--allowedTools "mcp__github_inline_comment__create_inline_comment"'
+          prompt: |
+            /code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number || github.event.issue.number }}
+
+            This repo is a support-ticket triage service that handles customer personal data. Read
+            CLAUDE.md first: its rules are part of the review. Look hardest at changes to:
+            - service/app/pipeline/redact.py and service/app/pipeline/guard.py: anything that lets a
+              name, email, phone, address or order number reach a model unredacted.
+            - service/app/llm/anthropic_backend.py: redaction and the guard run inside `_send` before
+              every Anthropic call. Flag any other path to the API, or any call that skips them. No
+              temperature/top_p/top_k on Anthropic calls.
+            - service/app/auth.py, the review form in service/app/main.py and
+              service/app/templates/review.html: authentication and CSRF on every state-changing route.
+            - service/migrations/: an edit to an existing numbered file (applied files are
+              checksummed); schema changes belong in a new numbered file.
+            - service/app/pipeline/answer.py and service/app/tickets.py, and anything else that sends
+              text to a customer: nothing reaches a customer without review, except grounded FAQ chat
+              answers. Model output that doesn't parse must fail closed (sensitive, high urgency,
+              complex).
+            - Secrets in code, logs or workflow output, and real-looking personal data in fixtures.
+            - service/prompts/ and eval/baselines.json: a prompt change needs a new evaluation run;
+              a loosened tolerance needs a stated reason.

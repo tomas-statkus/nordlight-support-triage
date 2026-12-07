@@ -1,5 +1,7 @@
 # Nordlight Home: local-first support ticket triage
 
+[![CI](https://github.com/tomas-statkus/nordlight-support-triage/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tomas-statkus/nordlight-support-triage/actions/workflows/ci.yml)
+
 An n8n workflow that reads a customer support ticket, classifies it with a small local LLM, finds the relevant help articles and drafts a reply, while keeping personal data on the machine. A complex ticket can use a cloud model, but only after personal data has been removed and a second check confirms nothing slipped through. A sensitive ticket always goes to a person.
 
 Nordlight Home is a fictional homeware retailer. Every ticket and customer detail in this repo is made up.
@@ -539,6 +541,25 @@ docker compose exec api python -m scripts.load_kb --collection taskwire    # Tas
 
 `NORDLIGHT_LIVE` and `NORDLIGHT_REQUIRE_DB` are read from the shell only, never from `.env`. `tests/test_env_example.py` fails if a setting is missing from `.env.example`.
 
+### CI, AI review and the evaluation gate (Part K)
+
+Every pull request into `main` is tested, reviewed by Claude and, if it touches the model side, evaluated. `main` takes changes only by pull request, and merging needs CI and the gate green.
+
+| Workflow | When | What |
+|---|---|---|
+| `ci.yml` | every push and pull request | `ruff`; the service tests with coverage (`app/pipeline/` must stay at 80%+) against a pgvector container, with `NORDLIGHT_REQUIRE_DB=1` so the database tests can't be skipped; `eval/tests`; the Docker image build from the repo root |
+| `eval-gate.yml` | every pull request; evaluates only model-side ones | classifier, retrieval and answers in cloud mode, compared with `eval/baselines.json` (`eval/gate.py`); the Opus judge too when the answer side changes |
+| `claude-review.yml` | pull request opened or marked ready, and on a `@claude review` comment | Claude Code reviews the diff and comments inline, focused on redaction, the guard, `_send`, auth/CSRF, migrations and anything that reaches a customer |
+| `eval.yml` | by hand (Actions → Evaluations → Run workflow) | the same runs with the judge, for a full check outside a pull request |
+
+- **No GPU in CI, so the gate runs cloud mode.** Haiku classifies and answers, every call through redaction and the guard in `AnthropicBackend._send`. Ollama runs only bge-m3 for embeddings, on CPU, in the same image as Compose. Its model digest is in the baseline, and a different one fails the gate.
+- **The gate always reports.** It runs on every pull request, and on one that doesn't touch the model side, `evaluate / run` is skipped, which counts as passing. A path filter on the trigger would leave a required check waiting forever. The model side is `service/prompts/`, `service/app/{llm,pipeline,kb}/`, `kb/`, plus the gate's own inputs: the baseline, `gate.py`, the evaluation scripts and data, and `service/pyproject.toml` (an SDK bump changes behaviour).
+- **Baselines are evidence, not targets.** Each value in `eval/baselines.json` names its source results file, and `eval/tests/test_gate.py` recomputes it from that file. Each limit comes with its reason. Safety metrics have no tolerance: a sensitive ticket routed to a model lane, a must-escalate question answered, a price or canary in an answer, a new name reaching the model. Accuracy metrics allow one ticket or answer of run-to-run noise where two runs showed it. Route allows none, as the spec asks. Groundedness fails at more than one answer below 16/21, which is a single unpinned run's resolution, not "2 points". A deliberate change commits the new results file and the new baseline in the same pull request, so every drop is visible and decided.
+- **Cost.** About $0.01 a gate run without the judge and $0.19 with it, from the baseline's token counts at Haiku $0.10/$0.50 and Opus $4/$20 per million tokens. A run whose tokens pass twice the baseline fails. The hard cap is the spend limit on the CI key's own Console workspace. A new commit on the pull request cancels the gate still running.
+- **The judge in CI runs without human labels** (`judge --unlabelled`). Its agreement with people was measured on v1. The human-labelled run stays local (Part I).
+- **The reviewer runs on the owner's Claude subscription** (`CLAUDE_CODE_OAUTH_TOKEN`), so it runs once per pull request plus on request, not on every push. It is not a required check: its comments add to reading the high-risk diffs, they don't replace it.
+- **Fork pull requests get no secrets**, so their gate fails at "Check the API key secret is set". This is a single-owner repo; an outside contribution would be evaluated from a branch here.
+
 ## Run it locally
 
 1. Install [Ollama](https://ollama.com), then pull the two models:
@@ -631,6 +652,10 @@ eval/
     test_report.py
     test_retrieval_eval.py
     test_answer_eval.py
+    test_gate.py                          # Part K: the gate's checks; the baseline matches its sources
+  gate.py                                 # Part K: one run against baselines.json
+  baselines.json                          # Part K: the gate's baseline and tolerances, with reasons
+.github/workflows/                        # Part K: ci, eval-gate (+ eval-run), eval, claude-review
 kb/taskwire/                              # Part I: Taskwire's KB, from docs/taskwire-site-copy.md
 service/Dockerfile                        # Part J: the API image (built from the repo root)
 docker-compose.yml                        # Part J: api + db, ollama under the local profile

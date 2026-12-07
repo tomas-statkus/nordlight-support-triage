@@ -19,6 +19,10 @@ Run from the repo root, venv active. Three steps, so the judge can't be seen bef
    (AUTO_SEND_RULE below, README "Answer quality").
 
 Re-run all three before every answer prompt or model change, with a new --version.
+
+CI (Part K) runs `judge --unlabelled`: a fresh run in CI has no human labels, and nobody sees its
+verdicts before labelling, so the reason for the refusal doesn't apply. Its agreement with people is
+v1's (answers_v1.md); the gate (eval/gate.py) reads only the grounded/correct counts.
 """
 
 import argparse
@@ -298,7 +302,7 @@ def run_judge(args: argparse.Namespace) -> None:
 
     out_csv, labels_csv, _ = paths(args.version)
     rows = read_csv(out_csv)
-    if not labels_filled(read_csv(labels_csv)):
+    if not args.unlabelled and not labels_filled(read_csv(labels_csv)):
         sys.exit(f"Label {labels_csv.name} first (my_grounded, my_correct: yes or no): the judge comes after")
     if any(r.get("judge_model") for r in rows) and not args.overwrite:
         sys.exit(f"{out_csv.name} is already judged; pass --overwrite to judge again")
@@ -447,6 +451,8 @@ def main(argv: list[str] | None = None) -> None:
                         help=f"answer step only: who drafts (default anthropic, {ANSWER_MODEL}; costs tokens)")
     parser.add_argument("--overwrite", action="store_true", help="replace existing answers or verdicts")
     parser.add_argument("--database-url", help="answer step only: evaluation database (default nordlight_eval)")
+    parser.add_argument("--unlabelled", action="store_true",
+                        help="judge step only: judge without human labels (CI's gate; no agreement is measured)")
     args = parser.parse_args(argv)
     {"answer": run_answers, "judge": run_judge, "report": run_report}[args.step](args)
 

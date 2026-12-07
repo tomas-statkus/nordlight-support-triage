@@ -1,0 +1,28 @@
+# The full evaluations, started by hand (Part K): Actions → Evaluations → Run workflow.
+# Cloud mode: classifier and answers on Haiku, the Opus judge, bge-m3 retrieval; the table with the
+# baseline and the cost goes to the job summary. About $0.19 a run with the judge.
+# For the human-labelled judge agreement, run eval/run_answer_eval.py locally (CLAUDE.md, Part I).
+name: Evaluations
+
+on:
+  workflow_dispatch:
+    inputs:
+      judge:
+        description: Run the Opus judge (about $0.18 of the $0.19)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evaluations-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    uses: ./.github/workflows/eval-run.yml
+    with:
+      judge: ${{ inputs.judge }}
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
