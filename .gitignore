@@ -4,3 +4,6 @@ CLAUDE.local.md
 .env
 .venv/
 .coverage
+# Part K: the evaluation gate's run outputs (CI uploads them as an artifact)
+eval/results/gate_*.csv
+eval/results/answers_gate*.csv

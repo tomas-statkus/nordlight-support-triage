@@ -1,0 +1,54 @@
+# The evaluation gate (Part K), required to merge into main.
+#
+# Runs on every pull request, so the required check always reports: a pull request that doesn't
+# touch the model side gets a skipped `evaluate / run`, which counts as passing. (A path filter in
+# `on:` would leave the check "Expected" forever and block the merge.)
+#
+# Model side: the paths the spec names (prompts, llm, pipeline, kb), plus the gate's own inputs, so a
+# tolerance or a dependency can't change without an evaluation. The Opus judge runs only when the
+# answer side changes. A new commit on the pull request cancels the gate that is still running.
+name: Evaluation gate
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      model: ${{ steps.paths.outputs.model }}
+      answer: ${{ steps.paths.outputs.answer }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Which side of the model does this pull request touch?
+        id: paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git diff --name-only "$BASE...$HEAD" > changed.txt
+          cat changed.txt
+          gate_inputs='eval/baselines\.json$|eval/gate\.py$|eval/run_answer_eval\.py$|\.github/workflows/eval-(gate|run)\.yml$'
+          model="^(service/prompts/|service/app/llm/|service/app/pipeline/|service/app/kb/|kb/|eval/run_eval\.py$|eval/data/|eval/prompts/|service/scripts/(pipeline_parity|eval_db|retrieval_parity)\.py$|service/pyproject\.toml$|$gate_inputs)"
+          answer="^(service/prompts/answer_|service/app/pipeline/answer\.py$|service/app/llm/|kb/taskwire/|eval/prompts/judge|$gate_inputs)"
+          if grep -Eq "$model" changed.txt; then echo "model=true" >> "$GITHUB_OUTPUT"; else echo "model=false" >> "$GITHUB_OUTPUT"; fi
+          if grep -Eq "$answer" changed.txt; then echo "answer=true" >> "$GITHUB_OUTPUT"; else echo "answer=false" >> "$GITHUB_OUTPUT"; fi
+
+  evaluate:
+    needs: changes
+    uses: ./.github/workflows/eval-run.yml
+    with:
+      enabled: ${{ needs.changes.outputs.model == 'true' }}
+      judge: ${{ needs.changes.outputs.answer == 'true' }}
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

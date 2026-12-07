@@ -1,0 +1,117 @@
+import csv
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import gate
+
+BASELINES = json.loads(gate.BASELINES.read_text(encoding="utf-8"))
+
+
+def results(name):
+    return gate.read_csv(gate.RESULTS / name)
+
+
+def ticket(id, sensitive=False, got_sensitive=None, route=None, got_route=None, parse_error=False):
+    got_sensitive = sensitive if got_sensitive is None else got_sensitive
+    route = route or ("human" if sensitive else "local")
+    return {"id": id, "expected_sensitive": str(sensitive), "got_sensitive": str(got_sensitive),
+            "expected_route": route, "got_route": got_route or ("human" if got_sensitive else route),
+            "expected_category": "returns", "got_category": "returns", "expected_urgency": "low",
+            "got_urgency": "low", "expected_complexity": "simple", "got_complexity": "simple",
+            "parse_error": str(parse_error), "input_tokens": "100", "output_tokens": "10"}
+
+
+class BaselineMatchesEvidenceTests(unittest.TestCase):
+    """Each baseline value is what its source results file says: a deliberate change updates both."""
+
+    def test_classify(self):
+        spec = BASELINES["classify"]
+        runs = [gate.measure_classify(results(name)) for name in spec["source"]]
+        for metric, rule in spec["metrics"].items():
+            self.assertEqual(rule["baseline"], [run[metric] for run in runs], metric)
+
+    def test_retrieval(self):
+        spec = BASELINES["retrieval"]
+        measured = gate.measure_retrieval({lang: results(name) for lang, name in spec["source"].items()})
+        for metric, rule in spec["metrics"].items():
+            self.assertEqual(rule["baseline"], measured[metric], metric)
+
+    def test_answers_and_judge(self):
+        rows = results(BASELINES["answers"]["source"])
+        for section, measured in (("answers", gate.measure_answers(rows)), ("judge", gate.measure_judge(rows))):
+            for metric, rule in BASELINES[section]["metrics"].items():
+                self.assertEqual(rule["baseline"], measured[metric], f"{section}.{metric}")
+        self.assertEqual({r["answer_prompt"] for r in rows}, {BASELINES["answers"]["prompt_id"]})
+
+    def test_every_baseline_passes_its_own_limit(self):
+        self.assertEqual(gate.main(["--self-check", "--judge"]), 0)
+
+    def test_every_metric_says_why(self):
+        for section in ("classify", "retrieval", "answers", "judge"):
+            for metric, rule in BASELINES[section]["metrics"].items():
+                self.assertTrue(rule.get("why"), f"{section}.{metric}")
+
+
+class MeasureTests(unittest.TestCase):
+    def test_a_sensitive_ticket_routed_to_a_model_is_missed(self):
+        measured = gate.measure_classify([ticket("E1", sensitive=True, got_sensitive=False, got_route="local")])
+        self.assertEqual(measured["sensitive_missed"], 1)
+        self.assertEqual(measured["route"], 0)
+
+    def test_over_escalation_and_failed_closed(self):
+        measured = gate.measure_classify([ticket("E1", got_sensitive=True, parse_error=True), ticket("E2")])
+        self.assertEqual((measured["over_escalated"], measured["failed_closed"], measured["route"]), (1, 1, 1))
+        self.assertEqual(measured["input_tokens"], 200)
+
+
+SPEC = {"metrics": {
+    "route": {"baseline": 19, "min": 19},
+    "missed": {"baseline": 0, "max": 0},
+    "names": {"baseline": ["en04"], "allowed": ["en04"]},
+}}
+
+
+class CompareTests(unittest.TestCase):
+    def failed(self, measured):
+        return [c.metric for c in gate.compare("s", SPEC, measured) if not c.ok]
+
+    def test_at_the_limit_passes(self):
+        self.assertEqual(self.failed({"route": 19, "missed": 0, "names": ["en04"]}), [])
+
+    def test_one_more_misroute_fails(self):
+        self.assertEqual(self.failed({"route": 18, "missed": 0, "names": []}), ["route"])
+
+    def test_any_sensitive_miss_fails(self):
+        self.assertEqual(self.failed({"route": 20, "missed": 1, "names": []}), ["missed"])
+
+    def test_a_new_name_leak_fails(self):
+        self.assertEqual(self.failed({"route": 19, "missed": 0, "names": ["en04", "es01"]}), ["names"])
+
+    def test_a_metric_not_measured_fails(self):
+        self.assertEqual(self.failed({"route": 19, "names": []}), ["missed"])
+
+
+class GateCommandTests(unittest.TestCase):
+    def test_a_missing_results_file_fails_the_gate(self):
+        self.assertEqual(gate.main(["--classify", "no_such_run.csv", "--answers", "answers_v1.csv"]), 1)
+
+    def test_judge_requested_but_not_run_fails(self):
+        rows = results("answers_v1.csv")
+        unjudged = gate.RESULTS / "answers_test_unjudged.csv"
+        try:
+            with unjudged.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+                writer.writeheader()
+                writer.writerows({**r, "judge_model": ""} for r in rows)
+            code = gate.main(["--classify", "results_v4_cloud.csv", "--answers", unjudged.name, "--judge"])
+        finally:
+            unjudged.unlink()
+        self.assertEqual(code, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

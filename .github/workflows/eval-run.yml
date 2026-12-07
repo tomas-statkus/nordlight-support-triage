@@ -1,0 +1,137 @@
+# One evaluation run in cloud mode (Part K), called by eval-gate.yml (pull requests) and eval.yml (by hand).
+#
+# CI has no GPU, so the classifier and the answers run on Haiku (MODEL_BACKEND=anthropic, the README's
+# cloud mode; every call goes through redaction and the guard in AnthropicBackend._send). Ollama runs
+# only bge-m3 for embeddings, on CPU. Everything lands in a throwaway Postgres in the runner; the
+# scripts use its `nordlight_eval` database (scripts/eval_db.py). eval/gate.py compares the run with
+# eval/baselines.json and writes the table to the job summary.
+#
+# Cost per run (eval/baselines.json token counts): about $0.01 without the judge, $0.19 with it.
+# The hard cap is the spend limit on the CI key's Console workspace.
+name: Evaluation run
+
+on:
+  workflow_call:
+    inputs:
+      enabled:
+        description: false skips the job (it still reports, so a required check never waits)
+        type: boolean
+        default: true
+      judge:
+        description: also run the Opus judge (grounded / correct)
+        type: boolean
+        default: false
+    secrets:
+      ANTHROPIC_API_KEY:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    if: ${{ inputs.enabled }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: nordlight
+          POSTGRES_PASSWORD: ci-only  # a throwaway database in the runner, not a secret
+          POSTGRES_DB: nordlight
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nordlight -d nordlight"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      MODEL_BACKEND: anthropic
+      ANTHROPIC_MODEL: claude-haiku-5-5
+      OLLAMA_URL: http://localhost:11434
+      OLLAMA_EMBED_MODEL: bge-m3
+      # The dev database's URL; the scripts swap the name for nordlight_eval and never write here.
+      DATABASE_URL: postgresql://nordlight:ci-only@localhost:5432/nordlight
+      OLLAMA_MODELS_DIR: ${{ github.workspace }}/../ollama-models
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: service/pyproject.toml
+      - name: Install
+        run: |
+          python -m pip install --upgrade "pip>=25.1"
+          pip install --group service/pyproject.toml:dev
+
+      - name: Check the API key secret is set (without printing it)
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}  # only the steps that call the API get it
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::Repository secret ANTHROPIC_API_KEY is not set (fork pull requests get no secrets)"
+            exit 1
+          fi
+      - name: A review password for this run only
+        # pipeline_parity posts tickets through the real API, which needs HTTP Basic.
+        run: |
+          password="$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          echo "REVIEW_PASSWORD=$password" >> "$GITHUB_ENV"
+
+      - name: Restore the bge-m3 model
+        id: models
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.OLLAMA_MODELS_DIR }}
+          key: ollama-0.40.21-bge-m3-7907646426070047
+      - name: Start Ollama (the Compose file's image) and pull bge-m3
+        run: |
+          mkdir -p "$OLLAMA_MODELS_DIR"
+          docker run -d --name ollama -p 11434:11434 -v "$OLLAMA_MODELS_DIR:/root/.ollama" ollama/ollama:0.40.21
+          for _ in $(seq 60); do curl -sf "$OLLAMA_URL/api/tags" > /dev/null && break; sleep 1; done
+          docker exec ollama ollama pull bge-m3
+          sudo chown -R "$(id -u):$(id -g)" "$OLLAMA_MODELS_DIR"
+      - name: Save the bge-m3 model
+        if: steps.models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.OLLAMA_MODELS_DIR }}
+          key: ollama-0.40.21-bge-m3-7907646426070047
+
+      - name: Forget the committed retrieval results
+        # retrieval_parity rewrites them; if it crashed, the gate must not read the committed copies.
+        run: rm eval/results/retrieval_results_service_*.csv
+
+      - name: Classifier (20 tickets through POST /tickets, Haiku, drafting off)
+        working-directory: service
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}  # only the steps that call the API get it
+        run: python -m scripts.pipeline_parity --backend anthropic --out gate_classify --no-md --overwrite
+      - name: Retrieval (bge-m3, en / lt / es)
+        working-directory: service
+        run: python -m scripts.retrieval_parity
+      - name: Answers (30 questions through answer(), Haiku)
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}  # only the steps that call the API get it
+        run: python eval/run_answer_eval.py answer --backend anthropic --version gate --overwrite
+      - name: Judge (Opus; no human labels in CI)
+        if: ${{ inputs.judge }}
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}  # only the steps that call the API get it
+        run: python eval/run_answer_eval.py judge --version gate --unlabelled
+
+      - name: Compare with eval/baselines.json
+        if: ${{ !cancelled() }}
+        run: python eval/gate.py --ollama-url "$OLLAMA_URL" ${{ inputs.judge && '--judge' || '' }}
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: evaluation-results
+          path: |
+            eval/results/gate_classify.csv
+            eval/results/answers_gate.csv
+            eval/results/retrieval_results_service_*.csv
+          if-no-files-found: warn
