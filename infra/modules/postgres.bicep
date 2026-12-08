@@ -10,6 +10,9 @@ param adminPassword string
 param subnetId string
 param dnsZoneId string
 param databaseName string = 'nordlight'
+// '' lets Azure pick. A zone is fixed at creation; set one when the region has no B1MS capacity
+// left in the zone Azure picks (RegionalAllocationFailed, Part L).
+param availabilityZone string = ''
 
 resource server 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
   name: name
@@ -23,6 +26,7 @@ resource server 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
     storage: { storageSizeGB: 32, autoGrow: 'Disabled' }
     backup: { backupRetentionDays: 7, geoRedundantBackup: 'Disabled' }
     highAvailability: { mode: 'Disabled' }
+    availabilityZone: empty(availabilityZone) ? null : availabilityZone
     network: {
       // Private access: chosen at creation and can't be changed later.
       delegatedSubnetResourceId: subnetId

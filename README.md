@@ -565,7 +565,15 @@ Every pull request into `main` is tested, reviewed by Claude and, if it touches 
 
 The service runs in Azure Container Apps with nothing on the laptop. The infrastructure is Bicep in `infra/`, deployed by hand with `infra/deploy.sh` (what-if first). Merges to `main` deploy the api image through `deploy.yml`.
 
-**What runs where.** Everything is in one resource group, `rg-nordlight-prod`, in Sweden Central.
+**What runs where.** Everything is in one resource group, `rg-nordlight-prod`, in **North Europe** (Ireland, EU).
+- **Why not Sweden Central, the first choice:** on 8 Dec 2026 Postgres B1MS failed there with `RegionalAllocationFailed` ("We do not have sufficient capacity for the requested compute size in this region"). It failed with Azure picking the zone, and again in zones 1, 2 and 3. `list-skus` still listed B1MS as offered, because it doesn't show free capacity.
+- **The whole deployment moved, not just the database:** splitting regions would put the database away from the apps, adding latency and cross-region traffic.
+- **One region enforced in code:** `main.bicepparam` sets `location`, and `deploy.sh` refuses a resource group anywhere else.
+- **The zone retries stay possible:** `deploy.sh` takes an optional Postgres zone as its third argument, for the next capacity shortage.
+- **Postgres is in zone 1 of North Europe.** Azure picked it on the first attempt, and every later `deploy.sh` run passes `1` explicitly, since a server's zone can't be changed after creation.
+- **Lesson: don't recreate a just-deleted resource group under the same name.** After `az group delete` returned, the deletion of its child resources was still finishing in the background. The new group's private DNS VNet link had the same resource ID as the old one. About 10 minutes after the delete returned, Azure DNS's own service deleted the new link, and the activity log shows it doing so. Without the link, nothing on the VNet can resolve the Postgres hostname. Re-running `deploy.sh` recreated it.
+  - **Recovery:** wait about 15 minutes, or use a new group name.
+  - **After any recreate:** check that the zone still has 1 link (`az network private-dns zone show … --query numberOfVirtualNetworkLinks`).
 
 | Resource | Settings | Cost per month |
 |---|---|---|
@@ -584,7 +592,9 @@ The budget alert (€10, plus an added €5 threshold) covers Azure only. The `n
 
 **Decisions**
 - **Postgres is private.** It has no public endpoint; only the Container Apps subnet reaches it. The alternative, public access with "allow Azure services", admits every Azure tenant's IP addresses, and Consumption apps have no stable outbound IP that a narrower rule could name, short of a ~€30/month NAT gateway. Private access costs €0.46/month, and there's no `psql` from the laptop, so `load_kb` runs as a Container Apps job. The choice is fixed when the server is created.
-- **The database password exists only in Azure.** Bicep generates it (`newGuid`), never outputs it, and writes it to the server, the api's `database-url` secret and the job's in one deployment, so they can't drift apart. Every `deploy.sh` run rotates it. A changed `DEPLOY_ROTATION_ID` makes the api start a revision that reads the new secret. The connection uses `sslmode=verify-full`, so the server's certificate is checked, not just encrypted to.
+- **The database password exists only in Azure.** Bicep generates it (`newGuid`), never outputs it, and writes it to the server, the api's `database-url` secret and the job's in one deployment, so they can't drift apart. Every `deploy.sh` run rotates it. A changed `DEPLOY_ROTATION_ID` makes the api start a revision that reads the new secret. The connection uses `sslmode=verify-full`, so the server's certificate and hostname are checked, not just encrypted to. The CA bundle is named explicitly: `sslrootcert=/etc/ssl/certs/ca-certificates.crt`, Debian's bundle in the image.
+  - **Why not `sslrootcert=system`:** psycopg's binary wheel bundles its own OpenSSL, whose default store is `/usr/lib/psycopg-openssl`. That directory doesn't exist in the image, so libpq trusted nothing, and the first cloud start failed with "certificate verify failed".
+  - **The CI check:** CI reads the path from `infra/main.bicep` and loads that file inside the built image, then requires DigiCert Global Root G2, the root Azure Postgres's certificates chain to.
 - **The deploy identity is least-privilege for deploying, not a secret boundary.**
   - **How it logs in:** GitHub's OIDC token for the `production` environment becomes the `id-nordlight-deploy` managed identity, so no password is stored.
   - **What its role allows:** the custom role "Nordlight api deployer" can read and update the api app, read its revisions and join the environment.
@@ -612,6 +622,12 @@ The budget alert (€10, plus an added €5 threshold) covers Azure only. The `n
 4. The KB: `az containerapp job start -n load-kb -g rg-nordlight-prod`. For Taskwire, add `--args "--collection" "taskwire"`.
 
 **Rolling back.** Each deploy's job summary names the image it replaced. Run Actions → Deploy → Run workflow with `image_tag` set to that SHA.
+
+**Rule: always pass `infra/deploy.sh` the live api tag.** It always sets the api image to the tag it's given. After `deploy.yml` has deployed a newer image, re-running `deploy.sh` with an older SHA would quietly roll production back. Read the live tag first:
+```
+az containerapp show -n api -g rg-nordlight-prod --query "properties.template.containers[0].image" -o tsv
+```
+`deploy.sh` enforces this. Before any prompt it compares the tag you pass with the live image and refuses a different one, unless you add `--rollback` to change it on purpose. With no api app yet (first deploy), there's nothing to compare. The comparison is `api_tag_guard` in `infra/deploy_lib.sh`, tested by `infra/tests/test_deploy_lib.sh` in CI.
 
 **Known gaps**
 - **Must fix before any real customer data:** the app connects to Postgres as the admin. Create a least-privilege app role with DML on the app's tables and no DDL (migrations keep running as the admin, as a separate step), and point `DATABASE_URL` at it.

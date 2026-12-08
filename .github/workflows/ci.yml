@@ -67,9 +67,30 @@ jobs:
           context: .
           file: service/Dockerfile
           push: false
+          load: true  # into the runner's Docker, for the check below
           tags: nordlight-api:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: The image trusts Azure Postgres's root at the path DATABASE_URL names (Part L)
+        # The path comes from infra/main.bicep, so the check and the deployed URL can't drift apart.
+        # Python's ssl loads that exact file and must find DigiCert Global Root G2; a missing file, an
+        # empty bundle or a dropped root fails here instead of at the cloud start-up.
+        run: |
+          path="$(grep 'databaseUrl:' infra/main.bicep | grep -o 'sslrootcert=[^&'"'"']*' | cut -d= -f2)"
+          [ "$(printf '%s\n' "$path" | grep -c .)" = 1 ] || { echo "::error::Expected one sslrootcert in main.bicep's databaseUrl, got: $path"; exit 1; }
+          echo "sslrootcert in DATABASE_URL: $path"
+          docker run --rm -i --entrypoint python nordlight-api:ci - "$path" <<'PY'
+          import ssl, sys
+          path = sys.argv[1]
+          ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+          ctx.load_verify_locations(cafile=path)
+          names = {dict(field[0] for field in cert["subject"]).get("commonName") for cert in ctx.get_ca_certs()}
+          print(f"{path}: {len(names)} root certificates")
+          for want in ("DigiCert Global Root G2", "Microsoft RSA Root Certificate Authority 2017"):
+              print(f"  {want}: {'present' if want in names else 'MISSING'}")
+          if "DigiCert Global Root G2" not in names:
+              sys.exit("DigiCert Global Root G2 (Azure Postgres's root) is not in the bundle")
+          PY
 
   infra:
     # Part L: the Bicep compiles and its linter passes. No Azure login, nothing deployed.
@@ -83,4 +104,6 @@ jobs:
           az bicep build --file infra/main.bicep --stdout > /dev/null
           az bicep build-params --file infra/main.bicepparam --stdout > /dev/null
       - name: Shell scripts parse
-        run: bash -n infra/deploy.sh infra/smoke_ticket.sh
+        run: bash -n infra/deploy.sh infra/deploy_lib.sh infra/smoke_ticket.sh infra/tests/test_deploy_lib.sh
+      - name: deploy.sh's live-tag guard
+        run: bash infra/tests/test_deploy_lib.sh

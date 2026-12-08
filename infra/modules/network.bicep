@@ -23,6 +23,10 @@ resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
         properties: {
           addressPrefix: '10.20.1.0/28'
           delegations: [{ name: 'postgres', properties: { serviceName: 'Microsoft.DBforPostgreSQL/flexibleServers' } }]
+          // Azure adds this when the server is created (backups go to Storage). Declared so a redeploy
+          // matches reality instead of trying to remove it; Azure fills the locations (the region
+          // and its pair).
+          serviceEndpoints: [{ service: 'Microsoft.Storage' }]
         }
       }
     ]

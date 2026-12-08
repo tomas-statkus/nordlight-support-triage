@@ -3,7 +3,8 @@
 
 targetScope = 'resourceGroup'
 
-param location string = resourceGroup().location
+// Set in main.bicepparam; deploy.sh checks it equals the resource group's region.
+param location string
 param prefix string = 'nordlight'
 param githubRepo string
 param apiImage string
@@ -23,6 +24,10 @@ param reviewPassword string
 param pgAdminPassword string = '${toUpper(uniqueString(newGuid()))}${uniqueString(newGuid())}7${uniqueString(newGuid())}'
 param rotationId string = newGuid()
 
+// Postgres availability zone ('' = Azure picks). deploy.sh's optional third argument.
+@allowed(['', '1', '2', '3'])
+param postgresZone string = ''
+
 var adminLogin = 'nordlightadmin'
 
 module network 'modules/network.bicep' = {
@@ -38,6 +43,7 @@ module postgres 'modules/postgres.bicep' = {
     adminLogin: adminLogin
     adminPassword: pgAdminPassword
     subnetId: network.outputs.postgresSubnetId
+    availabilityZone: postgresZone
     // A module's outputs exist only once all of it is deployed, so the zone's VNet link is in place.
     dnsZoneId: network.outputs.dnsZoneId
   }
@@ -51,8 +57,12 @@ module apps 'modules/apps.bicep' = {
     appsSubnetId: network.outputs.appsSubnetId
     apiImage: apiImage
     embedImage: embedImage
-    // verify-full + the image's CA store: encrypted *and* the server's certificate checked.
-    databaseUrl: 'postgresql://${adminLogin}:${pgAdminPassword}@${postgres.outputs.host}:5432/${postgres.outputs.databaseName}?sslmode=verify-full&sslrootcert=system'
+    // verify-full: encrypted *and* the server's certificate and hostname checked, against Debian's CA
+    // bundle in the image. Not sslrootcert=system: psycopg's wheel bundles its own OpenSSL, whose
+    // default store (/usr/lib/psycopg-openssl) doesn't exist in the image, so it trusted nothing and
+    // the first cloud start failed with "certificate verify failed". ci.yml checks this path holds
+    // DigiCert Global Root G2 (Azure Postgres's root).
+    databaseUrl: 'postgresql://${adminLogin}:${pgAdminPassword}@${postgres.outputs.host}:5432/${postgres.outputs.databaseName}?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt'
     anthropicApiKey: anthropicApiKey
     reviewPassword: reviewPassword
     anthropicModel: anthropicModel
