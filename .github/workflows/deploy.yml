@@ -7,8 +7,10 @@
 #
 # Azure login is OIDC: GitHub's token for the `production` environment is exchanged for the
 # id-nordlight-deploy managed identity (infra/modules/identity.bicep). No password is stored; the
-# three AZURE_* secrets are IDs. The identity's custom role can change the api app's image and nothing
-# else, and can't read its secrets (a step below proves it).
+# three AZURE_* secrets are IDs. The identity's custom role can deploy the api app and nothing else:
+# no delete, no other resource, no listSecrets (a step below checks the refusal). Setting the image
+# still means run-time access to the app's secrets, so the boundary is who can push to main and the
+# production environment's main-only rule.
 #
 # The deploy job waits for the repository variable AZURE_DEPLOY_ENABLED=true, set once the
 # infrastructure exists (README "Part L"). Images are pushed either way.
@@ -100,14 +102,22 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: The identity can't read the app's secrets
-        # Output goes to /dev/null: if this ever succeeded it must not print what it read.
+      - name: The role has no listSecrets (API plaintext read refused)
+        # Passes only on an authorization refusal (403 / AuthorizationFailed); any other error fails, so
+        # an outage or a wrong URL can't pass for a refusal. stdout (where secret values would be) goes
+        # to /dev/null; only stderr, the error message, is kept.
+        # This does not mean the identity can't reach the secrets: a deployed image reads them at run time.
         run: |
           app_id="$(az containerapp show -n "$APP" -g "$RESOURCE_GROUP" --query id -o tsv)"
-          if az rest --method post --url "$app_id/listSecrets?api-version=$API_VERSION" > /dev/null 2>&1; then
+          if err="$(az rest --method post --url "$app_id/listSecrets?api-version=$API_VERSION" 2>&1 > /dev/null)"; then
             echo "::error::The deploy identity can list the api app's secrets: its role is too broad"; exit 1
           fi
-          echo "listSecrets refused, as it should be"
+          if grep -qE 'AuthorizationFailed|Forbidden|\b403\b' <<< "$err"; then
+            echo "listSecrets refused (authorization), as it should be"
+          else
+            echo "::error::listSecrets failed, but not with an authorization error:"
+            head -c 1000 <<< "$err"; exit 1
+          fi
           echo "APP_ID=$app_id" >> "$GITHUB_ENV"
 
       - name: Change the image

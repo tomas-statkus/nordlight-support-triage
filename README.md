@@ -585,7 +585,13 @@ The budget alert (€10, plus an added €5 threshold) covers Azure only. The `n
 **Decisions**
 - **Postgres is private.** It has no public endpoint; only the Container Apps subnet reaches it. The alternative, public access with "allow Azure services", admits every Azure tenant's IP addresses, and Consumption apps have no stable outbound IP that a narrower rule could name, short of a ~€30/month NAT gateway. Private access costs €0.46/month, and there's no `psql` from the laptop, so `load_kb` runs as a Container Apps job. The choice is fixed when the server is created.
 - **The database password exists only in Azure.** Bicep generates it (`newGuid`), never outputs it, and writes it to the server, the api's `database-url` secret and the job's in one deployment, so they can't drift apart. Every `deploy.sh` run rotates it. A changed `DEPLOY_ROTATION_ID` makes the api start a revision that reads the new secret. The connection uses `sslmode=verify-full`, so the server's certificate is checked, not just encrypted to.
-- **The deploy identity can change one thing.** GitHub's OIDC token for the `production` environment becomes the `id-nordlight-deploy` managed identity; no password is stored. Its custom role, "Nordlight api deployer", can read and write the api app and join the environment, and has no `listSecrets`. Each deploy proves that by calling `listSecrets` and expecting a refusal. It can't touch `embed`, the job or the database. The image change is a JSON merge PATCH of the template, which carries secret names, never values.
+- **The deploy identity is least-privilege for deploying, not a secret boundary.**
+  - **How it logs in:** GitHub's OIDC token for the `production` environment becomes the `id-nordlight-deploy` managed identity, so no password is stored.
+  - **What its role allows:** the custom role "Nordlight api deployer" can read and update the api app, read its revisions and join the environment.
+  - **What it can't do:** delete anything, or touch `embed`, the job, the database or any other resource. It has no `listSecrets`, so it can't read secret values through the API. Each deploy checks that `listSecrets` is refused with an authorization error, and any other error fails the deploy.
+  - **What it can still reach:** setting the api's image means deploying code that can read the secret-backed environment values (the Anthropic key, the database URL, the review password) at run time.
+  - **The real boundary:** who can push to `main` (pull requests only, CI and the gate required), plus the `production` environment's rule that only `main` may deploy. The federated credential trusts that environment, so the rule also stops a manual run from another branch getting a token.
+  - **How the image changes:** a JSON merge PATCH of the template, which carries secret names, never values.
 - **The embed image has no GPU libraries.** The stock `ollama/ollama` image is ~4.9 GB, ~4.4 GB of it CUDA, MLX and Vulkan. `embed/Dockerfile` keeps the binary, the top-level CPU libraries and the bge-m3 blob on the same Ubuntu 24.04 base, and fails the build if bge-m3's digest isn't the one `eval/baselines.json` pins. `embed-check.yml` runs it on an amd64 runner at the Container Apps limits and gates on `retrieval_parity`. It also checks every chunk's vector against stock Ollama, image size and peak memory.
 - **The public URL shows little.** `/health` returns three fields. `/docs`, `/redoc` and `/openapi.json` are off (`EXPOSE_DOCS=false`), and uvicorn sends no `server` header. Every ticket route needs the review password, and auth runs before any embedding or model call, so an anonymous request never wakes `embed` or spends tokens.
 
@@ -600,7 +606,7 @@ The budget alert (€10, plus an added €5 threshold) covers Azure only. The `n
 
 **Deploying**
 1. Infrastructure: `infra/deploy.sh <api-sha> <embed-sha>`. It prompts for the Anthropic key and `REVIEW_PASSWORD` without echoing them, then shows what-if.
-2. The api: merge to `main`. After CI passes, `deploy.yml` builds, pushes and deploys `:<sha>`, then waits for `/health` to be all ok.
+2. The api: merge to `main`. Once only: in GitHub, create the environment `production` with **deployment branches: `main` only** (see the deploy identity above), add its secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`, and set the repository variable `AZURE_DEPLOY_ENABLED=true`. After CI passes, `deploy.yml` builds, pushes and deploys `:<sha>`, then waits for `/health` to be all ok.
 3. The embed image: `embed-image.yml` pushes it when `embed/` changes on `main`. Roll it out with `deploy.sh`.
 4. The KB: `az containerapp job start -n load-kb -g rg-nordlight-prod`. For Taskwire, add `--args "--collection" "taskwire"`.
 
