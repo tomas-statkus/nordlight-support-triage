@@ -69,7 +69,7 @@ jobs:
         run: |
           bytes="$(docker image inspect nordlight-embed:check --format '{{.Size}}')"
           echo "Image size: $((bytes / 1000000)) MB (limit $((MAX_IMAGE_BYTES / 1000000)) MB)" | tee -a "$GITHUB_STEP_SUMMARY"
-          missing="$(docker run --rm --entrypoint sh nordlight-embed:check -c \
+          missing="$(docker run --name ldd-check --entrypoint sh nordlight-embed:check -c \
             'ldd /usr/bin/ollama /usr/lib/ollama/llama-server /usr/lib/ollama/*.so 2>&1 | grep "not found" || true')"
           if [ -n "$missing" ]; then echo "::error::Missing libraries: $missing"; exit 1; fi
           [ "$bytes" -le "$MAX_IMAGE_BYTES" ] || { echo "::error::Image is over 1.5 GB"; exit 1; }
@@ -80,6 +80,9 @@ jobs:
           path: ${{ env.OLLAMA_MODELS_DIR }}
           key: ollama-0.40.21-bge-m3-7907646426070047
       - name: Start both servers
+        id: start
+        # Named, never --rm: a container that exits (crash, OOM kill) stays inspectable until the
+        # final cleanup step.
         run: |
           mkdir -p "$OLLAMA_MODELS_DIR"
           docker run -d --name reference -p 11434:11434 -v "$OLLAMA_MODELS_DIR:/root/.ollama" ollama/ollama:0.40.21
@@ -110,8 +113,13 @@ jobs:
         run: python -m scripts.retrieval_parity --lang all
 
       - name: Memory and OOM
-        if: ${{ !cancelled() }}
+        # Only once the servers were started: after an earlier failure (e.g. the build) there is no
+        # candidate to measure, and an error here would bury the real one.
+        if: ${{ !cancelled() && steps.start.conclusion != 'skipped' }}
         run: |
+          if ! docker container inspect candidate > /dev/null 2>&1; then
+            echo "::error::The candidate container was never created: see the Start both servers step"; exit 1
+          fi
           peak="$(docker exec candidate cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo 0)"
           oom="$(docker inspect candidate --format '{{.State.OOMKilled}}')"
           running="$(docker inspect candidate --format '{{.State.Running}}')"
@@ -120,4 +128,23 @@ jobs:
             echo "Candidate peak memory: $((peak / 1048576)) MiB"
             echo "OOMKilled: $oom, still running: $running"
           } | tee -a "$GITHUB_STEP_SUMMARY"
-          [ "$oom" = "false" ] && [ "$running" = "true" ] || { docker logs candidate | tail -50; exit 1; }
+          [ "$oom" = "false" ] && [ "$running" = "true" ]
+
+      - name: Diagnostics on failure
+        if: ${{ failure() }}
+        run: |
+          for name in candidate reference ldd-check; do
+            echo "::group::$name"
+            if docker container inspect "$name" > /dev/null 2>&1; then
+              docker inspect "$name" --format \
+                'State: {{.State.Status}}, ExitCode {{.State.ExitCode}}, OOMKilled {{.State.OOMKilled}}, Error "{{.State.Error}}"'
+              docker logs --tail 100 "$name" 2>&1
+            else
+              echo "$name was never created (the step that runs it failed or was skipped)"
+            fi
+            echo "::endgroup::"
+          done
+
+      - name: Remove the containers
+        if: ${{ always() }}
+        run: docker rm -f candidate reference ldd-check > /dev/null 2>&1 || true

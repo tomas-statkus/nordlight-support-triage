@@ -19,11 +19,14 @@ FROM ollama/ollama:${OLLAMA_VERSION} AS fetch
 ARG BGE_M3_DIGEST
 RUN test -n "$BGE_M3_DIGEST" || { echo "BGE_M3_DIGEST build arg is required" >&2; exit 1; }
 ENV OLLAMA_MODELS=/models
+# curl only in this stage. The digest is the one Ollama's /api/tags reports (what eval/gate.py and
+# embed-check compare), not the sha256 of the manifest file: those differ for the same model.
+RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
 RUN set -eu; \
     ollama serve > /tmp/serve.log 2>&1 & \
-    for _ in $(seq 60); do ollama list > /dev/null 2>&1 && break; sleep 1; done; \
+    for _ in $(seq 60); do curl -sf http://127.0.0.1:11434/api/tags > /dev/null && break; sleep 1; done; \
     ollama pull bge-m3; \
-    got="$(sha256sum /models/manifests/registry.ollama.ai/library/bge-m3/latest | cut -d' ' -f1)"; \
+    got="$(curl -sf http://127.0.0.1:11434/api/tags | grep -o '"digest":"[0-9a-f]*"' | cut -d'"' -f4)"; \
     if [ "$got" != "$BGE_M3_DIGEST" ]; then \
         echo "bge-m3 digest is $got, expected $BGE_M3_DIGEST (eval/baselines.json)" >&2; exit 1; \
     fi; \
