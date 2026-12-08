@@ -601,6 +601,7 @@ The budget alert (€10, plus an added €5 threshold) covers Azure only. The `n
 |---|---|
 | embed image size (CI runner) | 1110 MB (the stock `ollama/ollama` is ~4.9 GB). embed-check run 48097989509 |
 | embed peak memory at 2 GiB / 1 vCPU (CI runner) | 1260 MiB of 2048, no OOM, after embedding every KB chunk and the 54 retrieval cases. Model load plus the first embedding took 1.6 s. Run 48097989509 |
+| embed, one ~40k-character input (CI runner, 2 GiB / 1 vCPU) | The service's request: **2048 tokens embedded** (Ollama truncates silently), 24.3 s, peak 1339 MiB. With `num_ctx` and `num_batch` at 8192: 8192 tokens, **232.9 s**, peak **1675 MiB**, no OOM. It fits in memory, but a full 8k embedding is about twice the 120 s embed timeout. Run 48100237638 |
 | fully cold ticket: both apps at zero, embed never started before | _pending_ |
 | warm ticket | _pending_ |
 
@@ -639,6 +640,7 @@ The budget alert (€10, plus an added €5 threshold) covers Azure only. The `n
 ## Known issues and follow-ups
 
 - **Must fix before any real customer data (Part L): the cloud app connects to Postgres as the admin.** See [Azure](#azure-part-l), "Known gaps".
+- **Part M: embedding truncation is Ollama's silent 2048-token default.** Part M makes it deliberate: a service-side cap (~512 tokens for chat), logged when it applies, and tested. Measured in Part L: the service's request embeds only the first 2048 tokens of a long input, and a full 8192 takes 233 s on the cloud's 1 vCPU (see [Azure](#azure-part-l), "Measured"). No current path embeds long text: triage embeds the classifier's one-line summary, and KB chunks are at most 800 characters.
 
 Found while testing Parts E and F (4 Dec 2026), each assigned to the Part that fixes it.
 
