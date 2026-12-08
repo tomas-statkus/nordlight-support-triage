@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None  # contains the database password
     review_password: SecretStr | None = None
 
+    # /docs, /redoc and /openapi.json. On for development; false in Azure (Part L), where the URL is
+    # public and the route list is nobody else's business.
+    expose_docs: bool = True
+
 
 @lru_cache
 def get_settings() -> Settings:
