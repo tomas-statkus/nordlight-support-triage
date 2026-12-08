@@ -23,6 +23,10 @@ param reviewPassword string
 param pgAdminPassword string = '${toUpper(uniqueString(newGuid()))}${uniqueString(newGuid())}7${uniqueString(newGuid())}'
 param rotationId string = newGuid()
 
+// Postgres availability zone ('' = Azure picks). deploy.sh's optional third argument.
+@allowed(['', '1', '2', '3'])
+param postgresZone string = ''
+
 var adminLogin = 'nordlightadmin'
 
 module network 'modules/network.bicep' = {
@@ -38,6 +42,7 @@ module postgres 'modules/postgres.bicep' = {
     adminLogin: adminLogin
     adminPassword: pgAdminPassword
     subnetId: network.outputs.postgresSubnetId
+    availabilityZone: postgresZone
     // A module's outputs exist only once all of it is deployed, so the zone's VNet link is in place.
     dnsZoneId: network.outputs.dnsZoneId
   }

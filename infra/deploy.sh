@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Deploy or update the Azure infrastructure (Part L). Run it yourself, in your own terminal:
 #
-#   infra/deploy.sh <api-image-tag> <embed-image-tag>
+#   infra/deploy.sh <api-image-tag> <embed-image-tag> [postgres-zone 1|2|3]
+#
+# The zone only matters when the server is created (README "Part L": RegionalAllocationFailed).
 #
 # Prompts for the Anthropic key (nordlight-prod) and REVIEW_PASSWORD without echoing them, passes
 # them to Bicep through environment variables (main.bicepparam reads them; never a command-line
@@ -16,17 +18,20 @@ RESOURCE_GROUP="${RESOURCE_GROUP:-rg-nordlight-prod}"
 REGISTRY="ghcr.io/tomas-statkus"
 cd "$(dirname "$0")"
 
-if [ $# -ne 2 ]; then
-  echo "usage: $0 <api-image-tag> <embed-image-tag>   (commit SHAs already pushed to GHCR)" >&2
+if [ $# -lt 2 ] || [ $# -gt 3 ]; then
+  echo "usage: $0 <api-image-tag> <embed-image-tag> [postgres-zone 1|2|3]   (commit SHAs already pushed to GHCR)" >&2
   exit 2
 fi
 api_image="$REGISTRY/nordlight-api:$1"
 embed_image="$REGISTRY/nordlight-embed:$2"
+zone="${3:-}"
+case "$zone" in ""|1|2|3) ;; *) echo "postgres-zone must be 1, 2 or 3" >&2; exit 2;; esac
 
 az account show --query "{subscription: name, user: user.name}" -o table
-echo "Resource group: $RESOURCE_GROUP"
+echo "Resource group: $RESOURCE_GROUP ($(az group show -n "$RESOURCE_GROUP" --query location -o tsv))"
 echo "api:   $api_image"
 echo "embed: $embed_image"
+echo "Postgres zone: ${zone:-Azure picks}"
 
 read -rsp "Anthropic API key (nordlight-prod workspace): " NORDLIGHT_ANTHROPIC_KEY; echo
 read -rsp "REVIEW_PASSWORD (24+ characters): " NORDLIGHT_REVIEW_PASSWORD; echo
@@ -36,6 +41,7 @@ export NORDLIGHT_ANTHROPIC_KEY NORDLIGHT_REVIEW_PASSWORD
 
 args=(--resource-group "$RESOURCE_GROUP" --parameters main.bicepparam
       --parameters "apiImage=$api_image" "embedImage=$embed_image")
+[ -z "$zone" ] || args+=(--parameters "postgresZone=$zone")
 
 az deployment group what-if "${args[@]}"
 read -rp "Deploy this? [y/N] " answer
