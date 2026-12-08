@@ -12,6 +12,7 @@ NAMES = [
     "OLLAMA_EMBED_MODEL",
     "DATABASE_URL",
     "REVIEW_PASSWORD",
+    "EXPOSE_DOCS",
 ]
 
 
@@ -44,7 +45,16 @@ def test_empty_values_count_as_unset(monkeypatch):
 
     settings = load()
 
-    assert all(value is None for value in settings.model_dump().values())
+    values = settings.model_dump()
+    assert values.pop("expose_docs") is True  # the one setting with a default
+    assert all(value is None for value in values.values())
+
+
+@pytest.mark.parametrize(("value", "expected"), [("false", False), ("true", True)])
+def test_expose_docs(monkeypatch, value, expected):
+    monkeypatch.setenv("EXPOSE_DOCS", value)
+
+    assert load().expose_docs is expected
 
 
 def test_unknown_model_backend_fails(monkeypatch):

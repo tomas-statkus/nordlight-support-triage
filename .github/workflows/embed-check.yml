@@ -1,0 +1,184 @@
+# Checks the slim embed image (Part L) on an amd64 runner before it is ever pushed: build only.
+#
+# 1. Size: under 1.5 GB, and ldd finds every library the binary and llama-server need.
+# 2. Memory: runs with the Container Apps limits (default 2 GiB / 1 vCPU, no swap), embeds every KB
+#    chunk, and reports peak memory and whether the kernel OOM-killed it.
+# 3. Vectors: every chunk against CI's stock ollama/ollama bge-m3 (scripts.embed_parity, cosine).
+# 4. Gate: scripts.retrieval_parity with the slim image as OLLAMA_URL, the same check eval-run.yml runs.
+# No API calls, no tokens. A Mac can't run this faithfully (arm64, Docker Desktop has ~4 GB), so it
+# runs here.
+name: Embed image check
+
+on:
+  pull_request:
+    paths: ["embed/**", ".github/workflows/embed-check.yml", "service/scripts/embed_parity.py"]
+  workflow_dispatch:
+    inputs:
+      memory:
+        description: docker --memory (Container Apps size); 3g for the 1.5 vCPU / 3 GiB fallback
+        default: 2g
+      cpus:
+        description: docker --cpus
+        default: "1"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: nordlight
+          POSTGRES_PASSWORD: ci-only  # a throwaway database in the runner, not a secret
+          POSTGRES_DB: nordlight
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nordlight -d nordlight"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      MEMORY: ${{ inputs.memory || '2g' }}
+      CPUS: ${{ inputs.cpus || '1' }}
+      REFERENCE_URL: http://localhost:11434
+      CANDIDATE_URL: http://localhost:11435
+      OLLAMA_EMBED_MODEL: bge-m3
+      DATABASE_URL: postgresql://nordlight:ci-only@localhost:5432/nordlight
+      OLLAMA_MODELS_DIR: ${{ github.workspace }}/../ollama-models
+      MAX_IMAGE_BYTES: "1500000000"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: service/pyproject.toml
+      - name: Install
+        run: |
+          python -m pip install --upgrade "pip>=25.1"
+          pip install --group service/pyproject.toml:dev
+
+      - name: The pinned bge-m3 digest (eval/baselines.json)
+        run: echo "BGE_M3_DIGEST=$(jq -r .retrieval.digest eval/baselines.json)" >> "$GITHUB_ENV"
+      - name: Build (no push)
+        run: docker build -f embed/Dockerfile --build-arg BGE_M3_DIGEST="$BGE_M3_DIGEST" -t nordlight-embed:check embed/
+      - name: Size and libraries
+        run: |
+          bytes="$(docker image inspect nordlight-embed:check --format '{{.Size}}')"
+          echo "Image size: $((bytes / 1000000)) MB (limit $((MAX_IMAGE_BYTES / 1000000)) MB)" | tee -a "$GITHUB_STEP_SUMMARY"
+          missing="$(docker run --name ldd-check --entrypoint sh nordlight-embed:check -c \
+            'ldd /usr/bin/ollama /usr/lib/ollama/llama-server /usr/lib/ollama/*.so 2>&1 | grep "not found" || true')"
+          if [ -n "$missing" ]; then echo "::error::Missing libraries: $missing"; exit 1; fi
+          [ "$bytes" -le "$MAX_IMAGE_BYTES" ] || { echo "::error::Image is over 1.5 GB"; exit 1; }
+
+      - name: Reference - stock Ollama (the eval-run.yml cache)
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.OLLAMA_MODELS_DIR }}
+          key: ollama-0.40.21-bge-m3-7907646426070047
+      - name: Start both servers
+        id: start
+        # Named, never --rm: a container that exits (crash, OOM kill) stays inspectable until the
+        # final cleanup step.
+        run: |
+          mkdir -p "$OLLAMA_MODELS_DIR"
+          docker run -d --name reference -p 11434:11434 -v "$OLLAMA_MODELS_DIR:/root/.ollama" ollama/ollama:0.40.21
+          docker run -d --name candidate -p 11435:11434 \
+            --memory="$MEMORY" --memory-swap="$MEMORY" --cpus="$CPUS" nordlight-embed:check
+          for url in "$REFERENCE_URL" "$CANDIDATE_URL"; do
+            for _ in $(seq 60); do curl -sf "$url/api/tags" > /dev/null && break; sleep 1; done
+          done
+          docker exec reference ollama pull bge-m3
+          echo "Candidate models:"; curl -s "$CANDIDATE_URL/api/tags" | jq -r '.models[] | "\(.name) \(.digest)"'
+          for url in "$REFERENCE_URL" "$CANDIDATE_URL"; do
+            got="$(curl -s "$url/api/tags" | jq -r '.models[] | select(.name=="bge-m3:latest") | .digest')"
+            [ "$got" = "$BGE_M3_DIGEST" ] || { echo "::error::$url serves bge-m3 $got, expected $BGE_M3_DIGEST"; exit 1; }
+          done
+      - name: First embedding on the candidate (model load, timed)
+        run: |
+          start="$(date +%s.%N)"
+          curl -sf "$CANDIDATE_URL/api/embed" -d '{"model":"bge-m3","input":["warm-up"]}' > /dev/null
+          echo "Candidate model load + first embed: $(echo "$(date +%s.%N) - $start" | bc | xargs printf '%.1f') s" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Vectors - every KB chunk against the reference
+        working-directory: service
+        run: python -m scripts.embed_parity --reference "$REFERENCE_URL" --candidate "$CANDIDATE_URL"
+      - name: Gate - retrieval_parity on the candidate
+        working-directory: service
+        env:
+          OLLAMA_URL: ${{ env.CANDIDATE_URL }}
+        run: python -m scripts.retrieval_parity --lang all
+
+      - name: Long input (~8k tokens), the worst case for memory
+        # One input of ~40k characters of KB text (just over bge-m3's 8192-token context). First the
+        # exact body the service sends (no options: Ollama's defaults decide how much is read), then
+        # num_ctx + num_batch 8192, the model's full context; that one must embed 7500+ tokens. prompt_eval_count says how many tokens were really
+        # embedded, so a silent truncation can't pass for an 8k test. memory.peak only grows, so it is
+        # read before and after each request. An OOM kill fails this step and shows in the next two.
+        if: ${{ !cancelled() && steps.start.conclusion == 'success' }}
+        run: |
+          peak() { echo $(( $(docker exec candidate cat /sys/fs/cgroup/memory.peak) / 1048576 )); }
+          python3 - <<'PY'
+          import json, pathlib
+          text = "\n\n".join(p.read_text(encoding="utf-8") for p in sorted(pathlib.Path("kb").glob("*/*.md")))
+          long = (text * (40000 // len(text) + 1))[:40000]
+          json.dump({"model": "bge-m3", "input": [long]}, open("/tmp/long_service.json", "w"))
+          # num_batch too: a BERT model reads the whole input in one batch, and without it Ollama
+          # silently stops at 2048 tokens even with num_ctx 8192 (measured on Ollama 0.40.16).
+          json.dump({"model": "bge-m3", "input": [long], "options": {"num_ctx": 8192, "num_batch": 8192}},
+                    open("/tmp/long_8k.json", "w"))
+          PY
+          echo "Peak memory after the KB workload: $(peak) MiB" | tee -a "$GITHUB_STEP_SUMMARY"
+          for case in service 8k; do
+            start="$(date +%s.%N)"
+            curl -sf --max-time 300 "$CANDIDATE_URL/api/embed" -d @"/tmp/long_$case.json" > "/tmp/out_$case.json"
+            seconds="$(echo "$(date +%s.%N) - $start" | bc | xargs printf '%.1f')"
+            tokens="$(jq -r '.prompt_eval_count // "n/a"' "/tmp/out_$case.json")"
+            dims="$(jq -r '.embeddings[0] | length' "/tmp/out_$case.json")"
+            echo "Long input, $case request: $tokens tokens embedded, $dims dims, $seconds s, peak memory now $(peak) MiB" \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          tokens_8k="$(jq -r '.prompt_eval_count // 0' /tmp/out_8k.json)"
+          if [ "$tokens_8k" -lt 7500 ]; then
+            echo "::error::The 8k case embedded only $tokens_8k tokens: it was truncated, so it isn't the worst case"; exit 1
+          fi
+
+      - name: Memory and OOM
+        # Only once the servers were started: after an earlier failure (e.g. the build) there is no
+        # candidate to measure, and an error here would bury the real one.
+        if: ${{ !cancelled() && steps.start.conclusion != 'skipped' }}
+        run: |
+          if ! docker container inspect candidate > /dev/null 2>&1; then
+            echo "::error::The candidate container was never created: see the Start both servers step"; exit 1
+          fi
+          peak="$(docker exec candidate cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo 0)"
+          oom="$(docker inspect candidate --format '{{.State.OOMKilled}}')"
+          running="$(docker inspect candidate --format '{{.State.Running}}')"
+          {
+            echo "Limits: memory $MEMORY, cpus $CPUS"
+            echo "Candidate peak memory, whole run (KB + long input): $((peak / 1048576)) MiB"
+            echo "OOMKilled: $oom, still running: $running"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$oom" = "false" ] && [ "$running" = "true" ]
+
+      - name: Diagnostics on failure
+        if: ${{ failure() }}
+        run: |
+          for name in candidate reference ldd-check; do
+            echo "::group::$name"
+            if docker container inspect "$name" > /dev/null 2>&1; then
+              docker inspect "$name" --format \
+                'State: {{.State.Status}}, ExitCode {{.State.ExitCode}}, OOMKilled {{.State.OOMKilled}}, Error "{{.State.Error}}"'
+              docker logs --tail 100 "$name" 2>&1
+            else
+              echo "$name was never created (the step that runs it failed or was skipped)"
+            fi
+            echo "::endgroup::"
+          done
+
+      - name: Remove the containers
+        if: ${{ always() }}
+        run: docker rm -f candidate reference ldd-check > /dev/null 2>&1 || true

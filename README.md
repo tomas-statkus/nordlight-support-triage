@@ -538,6 +538,7 @@ docker compose exec api python -m scripts.load_kb --collection taskwire    # Tas
 | `DATABASE_URL` | host: API, scripts | `postgresql://nordlight:<password>@localhost:5433/nordlight`. Compose sets its own for the container. |
 | `TEST_DATABASE_URL` | tests | The same server's `postgres` database. Each `db` test creates and drops its own. Unset: those tests are skipped. |
 | `REVIEW_PASSWORD` | API | HTTP Basic password for `/review` and the ticket routes, with any user name. Unset: those routes answer 503. |
+| `EXPOSE_DOCS` | API | `/docs`, `/redoc` and `/openapi.json`. Unset means on; Azure sets `false` (Part L). |
 
 `NORDLIGHT_LIVE` and `NORDLIGHT_REQUIRE_DB` are read from the shell only, never from `.env`. `tests/test_env_example.py` fails if a setting is missing from `.env.example`.
 
@@ -560,6 +561,63 @@ Every pull request into `main` is tested, reviewed by Claude and, if it touches 
 - **The reviewer runs on the owner's Claude subscription** (`CLAUDE_CODE_OAUTH_TOKEN`), so it runs once per pull request plus on request, not on every push. It is not a required check: its comments add to reading the high-risk diffs, they don't replace it.
 - **Fork pull requests get no secrets**, so their gate fails at "Check the API key secret is set". This is a single-owner repo; an outside contribution would be evaluated from a branch here.
 
+### Azure (Part L)
+
+The service runs in Azure Container Apps with nothing on the laptop. The infrastructure is Bicep in `infra/`, deployed by hand with `infra/deploy.sh` (what-if first). Merges to `main` deploy the api image through `deploy.yml`.
+
+**What runs where.** Everything is in one resource group, `rg-nordlight-prod`, in Sweden Central.
+
+| Resource | Settings | Cost per month |
+|---|---|---|
+| PostgreSQL Flexible Server | Burstable B1MS, PG 16, 32 GB storage with auto-grow off, no HA, backups for 7 days without geo-redundancy. `VECTOR` is allow-listed in `azure.extensions`, TLS 1.2+ is required, and access is private only | **€0 for 12 months.** The free tier covers 750 h of B1MS and 32 GB each of storage and backup, and it counts *provisioned* storage, hence exactly 32 GB. From month 13 it's about €15 |
+| Container Apps environment | workload profiles, Consumption only, on the VNet | €0 (no charge for the environment) |
+| `api` | `ghcr.io/tomas-statkus/nordlight-api:<sha>`, 0.25 vCPU / 0.5 GiB, 0–1 replicas, external HTTPS ingress | **€0** within the monthly free grant (180,000 vCPU-s, 360,000 GiB-s, 2M requests). At zero replicas nothing is billed |
+| `embed` | `ghcr.io/tomas-statkus/nordlight-embed:<sha>`: Ollama on CPU with only bge-m3 baked in. 1 vCPU / 2 GiB, 0–1 replicas, **internal** ingress | €0 within the same grant. A wake (~5 min including the 120 s cooldown) uses ~300 vCPU-s and ~600 GiB-s, so about 500 wakes a month are free once `api` has had its share |
+| Job `load-kb` | the api image, run by hand | seconds of the grant |
+| Log Analytics | 30-day retention, capped at 0.1 GB a day | €0: the first 5 GB a month are free, and the cap keeps it under ~3 GB |
+| VNet and its two delegated subnets | | €0 |
+| Private DNS zone for Postgres | | **~€0.46**, the only paid item |
+| Deploy identity, federated credential, custom role | | €0 |
+| GHCR, both images public | | €0 |
+
+The budget alert (€10, plus an added €5 threshold) covers Azure only. The `nordlight-prod` key's Anthropic workspace has its own monthly spend limit.
+
+**Decisions**
+- **Postgres is private.** It has no public endpoint; only the Container Apps subnet reaches it. The alternative, public access with "allow Azure services", admits every Azure tenant's IP addresses, and Consumption apps have no stable outbound IP that a narrower rule could name, short of a ~€30/month NAT gateway. Private access costs €0.46/month, and there's no `psql` from the laptop, so `load_kb` runs as a Container Apps job. The choice is fixed when the server is created.
+- **The database password exists only in Azure.** Bicep generates it (`newGuid`), never outputs it, and writes it to the server, the api's `database-url` secret and the job's in one deployment, so they can't drift apart. Every `deploy.sh` run rotates it. A changed `DEPLOY_ROTATION_ID` makes the api start a revision that reads the new secret. The connection uses `sslmode=verify-full`, so the server's certificate is checked, not just encrypted to.
+- **The deploy identity is least-privilege for deploying, not a secret boundary.**
+  - **How it logs in:** GitHub's OIDC token for the `production` environment becomes the `id-nordlight-deploy` managed identity, so no password is stored.
+  - **What its role allows:** the custom role "Nordlight api deployer" can read and update the api app, read its revisions and join the environment.
+  - **What it can't do:** delete anything, or touch `embed`, the job, the database or any other resource. It has no `listSecrets`, so it can't read secret values through the API. Each deploy checks that `listSecrets` is refused with an authorization error, and any other error fails the deploy.
+  - **What it can still reach:** setting the api's image means deploying code that can read the secret-backed environment values (the Anthropic key, the database URL, the review password) at run time.
+  - **The real boundary:** who can push to `main` (pull requests only, CI and the gate required), plus the `production` environment's rule that only `main` may deploy. The federated credential trusts that environment, so the rule also stops a manual run from another branch getting a token.
+  - **How the image changes:** a JSON merge PATCH of the template, which carries secret names, never values.
+- **The embed image has no GPU libraries.** The stock `ollama/ollama` image is ~4.9 GB, ~4.4 GB of it CUDA, MLX and Vulkan. `embed/Dockerfile` keeps the binary, the top-level CPU libraries and the bge-m3 blob on the same Ubuntu 24.04 base, and fails the build if bge-m3's digest isn't the one `eval/baselines.json` pins. `embed-check.yml` runs it on an amd64 runner at the Container Apps limits and gates on `retrieval_parity`. It also checks every chunk's vector against stock Ollama, image size and peak memory.
+- **The public URL shows little.** `/health` returns three fields. `/docs`, `/redoc` and `/openapi.json` are off (`EXPOSE_DOCS=false`), and uvicorn sends no `server` header. Every ticket route needs the review password, and auth runs before any embedding or model call, so an anonymous request never wakes `embed` or spends tokens.
+
+**Measured** (first deploy, filled in when measured; no estimates here)
+
+| | |
+|---|---|
+| embed image size (CI runner) | 1110 MB (the stock `ollama/ollama` is ~4.9 GB). embed-check run 48097989509 |
+| embed peak memory at 2 GiB / 1 vCPU (CI runner) | 1260 MiB of 2048, no OOM, after embedding every KB chunk and the 54 retrieval cases. Model load plus the first embedding took 1.6 s. Run 48097989509 |
+| embed, one ~40k-character input (CI runner, 2 GiB / 1 vCPU) | The service's request: **2048 tokens embedded** (Ollama truncates silently), 24.3 s, peak 1339 MiB. With `num_ctx` and `num_batch` at 8192: 8192 tokens, **232.9 s**, peak **1675 MiB**, no OOM. It fits in memory, but a full 8k embedding is about twice the 120 s embed timeout. Run 48100237638 |
+| fully cold ticket: both apps at zero, embed never started before | _pending_ |
+| warm ticket | _pending_ |
+
+**Deploying**
+1. Infrastructure: `infra/deploy.sh <api-sha> <embed-sha>`. It prompts for the Anthropic key and `REVIEW_PASSWORD` without echoing them, then shows what-if.
+2. The api: merge to `main`. Once only: in GitHub, create the environment `production` with **deployment branches: `main` only** (see the deploy identity above), add its secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`, and set the repository variable `AZURE_DEPLOY_ENABLED=true`. After CI passes, `deploy.yml` builds, pushes and deploys `:<sha>`, then waits for `/health` to be all ok.
+3. The embed image: `embed-image.yml` pushes it when `embed/` changes on `main`. Roll it out with `deploy.sh`.
+4. The KB: `az containerapp job start -n load-kb -g rg-nordlight-prod`. For Taskwire, add `--args "--collection" "taskwire"`.
+
+**Rolling back.** Each deploy's job summary names the image it replaced. Run Actions → Deploy → Run workflow with `image_tag` set to that SHA.
+
+**Known gaps**
+- **Must fix before any real customer data:** the app connects to Postgres as the admin. Create a least-privilege app role with DML on the app's tables and no DDL (migrations keep running as the admin, as a separate step), and point `DATABASE_URL` at it.
+- Basic auth has no rate limit. `REVIEW_PASSWORD` is 24+ random characters (`deploy.sh` refuses shorter), and Part O adds a limit.
+- The `load-kb` job keeps the image tag of the last infra deploy, not the last api deploy. That's harmless until the KB code changes. Re-run `deploy.sh` before `load_kb` after such a change.
+
 ## Run it locally
 
 1. Install [Ollama](https://ollama.com), then pull the two models:
@@ -580,6 +638,9 @@ Every pull request into `main` is tested, reviewed by Claude and, if it touches 
 6. Open the form URL and submit a ticket. Use fake data only.
 
 ## Known issues and follow-ups
+
+- **Must fix before any real customer data (Part L): the cloud app connects to Postgres as the admin.** See [Azure](#azure-part-l), "Known gaps".
+- **Part M: embedding truncation is Ollama's silent 2048-token default.** Part M makes it deliberate: a service-side cap (~512 tokens for chat), logged when it applies, and tested. Measured in Part L: the service's request embeds only the first 2048 tokens of a long input, and a full 8192 takes 233 s on the cloud's 1 vCPU (see [Azure](#azure-part-l), "Measured"). No current path embeds long text: triage embeds the classifier's one-line summary, and KB chunks are at most 800 characters.
 
 Found while testing Parts E and F (4 Dec 2026), each assigned to the Part that fixes it.
 

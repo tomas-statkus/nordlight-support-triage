@@ -1,0 +1,78 @@
+// Nordlight in Azure (Part L). Deploy with infra/deploy.sh (what-if first), never from CI: CI only
+// changes the api image (deploy.yml). Every resource and its monthly cost: README "Part L".
+
+targetScope = 'resourceGroup'
+
+param location string = resourceGroup().location
+param prefix string = 'nordlight'
+param githubRepo string
+param apiImage string
+param embedImage string
+param anthropicModel string = 'claude-haiku-5-5'
+
+@secure()
+param anthropicApiKey string
+@secure()
+param reviewPassword string
+
+// Generated here and never output: it exists only in the server and in Container Apps secrets.
+// Upper + lower + digits (Azure's complexity rule) and URL-safe (DATABASE_URL isn't escaped).
+// A new value on every infra deploy: the server, the api secret and the job secret are all written in
+// this deployment, and rotationId makes api start a revision that reads the new one.
+@secure()
+param pgAdminPassword string = '${toUpper(uniqueString(newGuid()))}${uniqueString(newGuid())}7${uniqueString(newGuid())}'
+param rotationId string = newGuid()
+
+var adminLogin = 'nordlightadmin'
+
+module network 'modules/network.bicep' = {
+  name: 'network'
+  params: { location: location, name: 'vnet-${prefix}' }
+}
+
+module postgres 'modules/postgres.bicep' = {
+  name: 'postgres'
+  params: {
+    location: location
+    name: 'psql-${prefix}-${uniqueString(resourceGroup().id)}'
+    adminLogin: adminLogin
+    adminPassword: pgAdminPassword
+    subnetId: network.outputs.postgresSubnetId
+    // A module's outputs exist only once all of it is deployed, so the zone's VNet link is in place.
+    dnsZoneId: network.outputs.dnsZoneId
+  }
+}
+
+module apps 'modules/apps.bicep' = {
+  name: 'apps'
+  params: {
+    location: location
+    prefix: prefix
+    appsSubnetId: network.outputs.appsSubnetId
+    apiImage: apiImage
+    embedImage: embedImage
+    // verify-full + the image's CA store: encrypted *and* the server's certificate checked.
+    databaseUrl: 'postgresql://${adminLogin}:${pgAdminPassword}@${postgres.outputs.host}:5432/${postgres.outputs.databaseName}?sslmode=verify-full&sslrootcert=system'
+    anthropicApiKey: anthropicApiKey
+    reviewPassword: reviewPassword
+    anthropicModel: anthropicModel
+    rotationId: rotationId
+  }
+}
+
+module identity 'modules/identity.bicep' = {
+  name: 'identity'
+  params: {
+    location: location
+    prefix: prefix
+    githubRepo: githubRepo
+    apiName: apps.outputs.apiName
+    envName: apps.outputs.envName
+  }
+}
+
+output apiUrl string = 'https://${apps.outputs.apiFqdn}'
+output embedInternalFqdn string = apps.outputs.embedFqdn
+output postgresHost string = postgres.outputs.host
+output deployClientId string = identity.outputs.clientId
+output deployRoleName string = identity.outputs.roleName

@@ -65,7 +65,14 @@ async def lifespan(api: FastAPI) -> AsyncIterator[None]:
             api.state.pool.close()
 
 
-app = FastAPI(title="Nordlight support service", version="0.2.0", lifespan=lifespan)
+def docs_urls(settings: Settings) -> dict[str, None]:
+    """FastAPI's docs routes as constructor arguments: the defaults, or none of them (EXPOSE_DOCS=false)."""
+    if settings.expose_docs:
+        return {}
+    return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+
+
+app = FastAPI(title="Nordlight support service", version="0.2.0", lifespan=lifespan, **docs_urls(get_settings()))
 
 
 @app.middleware("http")

@@ -1,0 +1,46 @@
+# Build and push the embed image (Part L): ghcr.io/…/nordlight-embed:<sha> and :main, when embed/
+# changes on main (after embed-check.yml passed on its pull request) or by hand. The embed app itself
+# is updated by infra/deploy.sh, not here: the CI identity can't change it.
+name: Embed image
+
+on:
+  push:
+    branches: [main]
+    paths: ["embed/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/tomas-statkus/nordlight-embed
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: The pinned bge-m3 digest (eval/baselines.json)
+        run: echo "BGE_M3_DIGEST=$(jq -r .retrieval.digest eval/baselines.json)" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@v4
+      - name: Log in to GHCR
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: embed
+          file: embed/Dockerfile
+          build-args: BGE_M3_DIGEST=${{ env.BGE_M3_DIGEST }}
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:main
+      - name: Size
+        run: |
+          docker pull -q "$IMAGE:$GITHUB_SHA" > /dev/null
+          echo "nordlight-embed:$GITHUB_SHA is $(( $(docker image inspect "$IMAGE:$GITHUB_SHA" --format '{{.Size}}') / 1000000 )) MB" \
+            | tee -a "$GITHUB_STEP_SUMMARY"

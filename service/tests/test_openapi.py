@@ -1,7 +1,9 @@
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.main import app, get_pool
+from app.config import Settings
+from app.main import app, docs_urls, get_pool
 from tests.conftest import REVIEWER
 
 client = TestClient(app)
@@ -35,6 +37,16 @@ def test_openapi_lists_exactly_the_expected_endpoints():
     operations = {(method, path) for path, methods in paths.items() for method in methods}
 
     assert operations == EXPECTED
+
+
+@pytest.mark.parametrize(("expose", "status"), [(True, 200), (False, 404)])
+def test_docs_routes_follow_expose_docs(expose, status):
+    """Azure sets EXPOSE_DOCS=false (Part L): no /docs, /redoc or /openapi.json on the public URL."""
+    docs_app = FastAPI(**docs_urls(Settings(_env_file=None, expose_docs=expose)))
+    docs_client = TestClient(docs_app)
+
+    for url in ("/docs", "/redoc", "/openapi.json"):
+        assert docs_client.get(url).status_code == status
 
 
 @pytest.mark.parametrize(("method", "url"), PLACEHOLDERS)
