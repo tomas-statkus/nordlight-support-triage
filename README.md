@@ -570,6 +570,10 @@ The service runs in Azure Container Apps with nothing on the laptop. The infrast
 - **The whole deployment moved, not just the database:** splitting regions would put the database away from the apps, adding latency and cross-region traffic.
 - **One region enforced in code:** `main.bicepparam` sets `location`, and `deploy.sh` refuses a resource group anywhere else.
 - **The zone retries stay possible:** `deploy.sh` takes an optional Postgres zone as its third argument, for the next capacity shortage.
+- **Postgres is in zone 1 of North Europe.** Azure picked it on the first attempt, and every later `deploy.sh` run passes `1` explicitly, since a server's zone can't be changed after creation.
+- **Lesson: don't recreate a just-deleted resource group under the same name.** After `az group delete` returned, the deletion of its child resources was still finishing in the background. The new group's private DNS VNet link had the same resource ID as the old one. About 10 minutes after the delete returned, Azure DNS's own service deleted the new link, and the activity log shows it doing so. Without the link, nothing on the VNet can resolve the Postgres hostname. Re-running `deploy.sh` recreated it.
+  - **Recovery:** wait about 15 minutes, or use a new group name.
+  - **After any recreate:** check that the zone still has 1 link (`az network private-dns zone show … --query numberOfVirtualNetworkLinks`).
 
 | Resource | Settings | Cost per month |
 |---|---|---|
