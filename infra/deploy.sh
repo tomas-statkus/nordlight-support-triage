@@ -28,7 +28,14 @@ zone="${3:-}"
 case "$zone" in ""|1|2|3) ;; *) echo "postgres-zone must be 1, 2 or 3" >&2; exit 2;; esac
 
 az account show --query "{subscription: name, user: user.name}" -o table
-echo "Resource group: $RESOURCE_GROUP ($(az group show -n "$RESOURCE_GROUP" --query location -o tsv))"
+# One region for everything: the resource group must be where main.bicepparam puts the resources.
+region="$(sed -n "s/^param location = '\([a-z0-9]*\)'.*/\1/p" main.bicepparam)"
+group_region="$(az group show -n "$RESOURCE_GROUP" --query location -o tsv)"
+if [ -z "$region" ] || [ "$region" != "$group_region" ]; then
+  echo "main.bicepparam says location '$region', but $RESOURCE_GROUP is in '$group_region'. No split regions." >&2
+  exit 1
+fi
+echo "Resource group: $RESOURCE_GROUP ($group_region)"
 echo "api:   $api_image"
 echo "embed: $embed_image"
 echo "Postgres zone: ${zone:-Azure picks}"

@@ -3,7 +3,8 @@
 
 targetScope = 'resourceGroup'
 
-param location string = resourceGroup().location
+// Set in main.bicepparam; deploy.sh checks it equals the resource group's region.
+param location string
 param prefix string = 'nordlight'
 param githubRepo string
 param apiImage string

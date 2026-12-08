@@ -25,7 +25,7 @@ Each task is one Part. Its "Done when" line is the acceptance test: don't call a
 - Database tests only: `cd service && pytest -m db -q` (need `TEST_DATABASE_URL`; skipped without it, failed instead if `NORDLIGHT_REQUIRE_DB=1`)
 - Run everything (Part J): `docker compose up --build` (API on 127.0.0.1:8000). On this Mac, Ollama runs natively, not in Docker: `http://host.docker.internal:11434`. Linux/CI: `DOCKER_OLLAMA_URL=http://ollama:11434 docker compose --profile local up`
 - Load the KB inside the container: `docker compose exec api python -m scripts.load_kb [--collection taskwire]`
-- Azure (Part L): infra `infra/deploy.sh <api-sha> <embed-sha>` (user runs it: prompts for secrets, what-if first); lint `az bicep build --file infra/main.bicep`; KB `az containerapp job start -n load-kb -g rg-nordlight-prod`; api deploys via `deploy.yml` on merge, rollback = dispatch Deploy with `image_tag`; embed image tested by `embed-check.yml` (amd64 runner, never under emulation locally)
+- Azure (Part L): region **northeurope** (Sweden Central had no B1MS capacity in any zone, 8 Dec 2026; one region for everything, set in `main.bicepparam`); infra `infra/deploy.sh <api-sha> <embed-sha> [pg-zone]` (user runs it: prompts for secrets, what-if first); lint `az bicep build --file infra/main.bicep`; KB `az containerapp job start -n load-kb -g rg-nordlight-prod`; api deploys via `deploy.yml` on merge, rollback = dispatch Deploy with `image_tag`; embed image tested by `embed-check.yml` (amd64 runner, never under emulation locally)
 
 # Rules the code doesn't show
 - v1 is history: `workflows/` and `eval/results/results_v1-3.*` are never edited. v2 lives in `service/`.

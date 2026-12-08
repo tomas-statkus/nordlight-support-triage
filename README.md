@@ -565,7 +565,11 @@ Every pull request into `main` is tested, reviewed by Claude and, if it touches 
 
 The service runs in Azure Container Apps with nothing on the laptop. The infrastructure is Bicep in `infra/`, deployed by hand with `infra/deploy.sh` (what-if first). Merges to `main` deploy the api image through `deploy.yml`.
 
-**What runs where.** Everything is in one resource group, `rg-nordlight-prod`, in Sweden Central.
+**What runs where.** Everything is in one resource group, `rg-nordlight-prod`, in **North Europe** (Ireland, EU).
+- **Why not Sweden Central, the first choice:** on 8 Dec 2026 Postgres B1MS failed there with `RegionalAllocationFailed` ("We do not have sufficient capacity for the requested compute size in this region"). It failed with Azure picking the zone, and again in zones 1, 2 and 3. `list-skus` still listed B1MS as offered, because it doesn't show free capacity.
+- **The whole deployment moved, not just the database:** splitting regions would put the database away from the apps, adding latency and cross-region traffic.
+- **One region enforced in code:** `main.bicepparam` sets `location`, and `deploy.sh` refuses a resource group anywhere else.
+- **The zone retries stay possible:** `deploy.sh` takes an optional Postgres zone as its third argument, for the next capacity shortage.
 
 | Resource | Settings | Cost per month |
 |---|---|---|
