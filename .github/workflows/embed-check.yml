@@ -112,6 +112,40 @@ jobs:
           OLLAMA_URL: ${{ env.CANDIDATE_URL }}
         run: python -m scripts.retrieval_parity --lang all
 
+      - name: Long input (~8k tokens), the worst case for memory
+        # One input of ~40k characters of KB text (just over bge-m3's 8192-token context). First the
+        # exact body the service sends (no options: Ollama's defaults decide how much is read), then
+        # num_ctx + num_batch 8192, the model's full context; that one must embed 7500+ tokens. prompt_eval_count says how many tokens were really
+        # embedded, so a silent truncation can't pass for an 8k test. memory.peak only grows, so it is
+        # read before and after each request. An OOM kill fails this step and shows in the next two.
+        if: ${{ !cancelled() && steps.start.conclusion == 'success' }}
+        run: |
+          peak() { echo $(( $(docker exec candidate cat /sys/fs/cgroup/memory.peak) / 1048576 )); }
+          python3 - <<'PY'
+          import json, pathlib
+          text = "\n\n".join(p.read_text(encoding="utf-8") for p in sorted(pathlib.Path("kb").glob("*/*.md")))
+          long = (text * (40000 // len(text) + 1))[:40000]
+          json.dump({"model": "bge-m3", "input": [long]}, open("/tmp/long_service.json", "w"))
+          # num_batch too: a BERT model reads the whole input in one batch, and without it Ollama
+          # silently stops at 2048 tokens even with num_ctx 8192 (measured on Ollama 0.40.16).
+          json.dump({"model": "bge-m3", "input": [long], "options": {"num_ctx": 8192, "num_batch": 8192}},
+                    open("/tmp/long_8k.json", "w"))
+          PY
+          echo "Peak memory after the KB workload: $(peak) MiB" | tee -a "$GITHUB_STEP_SUMMARY"
+          for case in service 8k; do
+            start="$(date +%s.%N)"
+            curl -sf --max-time 300 "$CANDIDATE_URL/api/embed" -d @"/tmp/long_$case.json" > "/tmp/out_$case.json"
+            seconds="$(echo "$(date +%s.%N) - $start" | bc | xargs printf '%.1f')"
+            tokens="$(jq -r '.prompt_eval_count // "n/a"' "/tmp/out_$case.json")"
+            dims="$(jq -r '.embeddings[0] | length' "/tmp/out_$case.json")"
+            echo "Long input, $case request: $tokens tokens embedded, $dims dims, $seconds s, peak memory now $(peak) MiB" \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          tokens_8k="$(jq -r '.prompt_eval_count // 0' /tmp/out_8k.json)"
+          if [ "$tokens_8k" -lt 7500 ]; then
+            echo "::error::The 8k case embedded only $tokens_8k tokens: it was truncated, so it isn't the worst case"; exit 1
+          fi
+
       - name: Memory and OOM
         # Only once the servers were started: after an earlier failure (e.g. the build) there is no
         # candidate to measure, and an error here would bury the real one.
@@ -125,7 +159,7 @@ jobs:
           running="$(docker inspect candidate --format '{{.State.Running}}')"
           {
             echo "Limits: memory $MEMORY, cpus $CPUS"
-            echo "Candidate peak memory: $((peak / 1048576)) MiB"
+            echo "Candidate peak memory, whole run (KB + long input): $((peak / 1048576)) MiB"
             echo "OOMKilled: $oom, still running: $running"
           } | tee -a "$GITHUB_STEP_SUMMARY"
           [ "$oom" = "false" ] && [ "$running" = "true" ]

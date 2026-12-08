@@ -599,8 +599,8 @@ The budget alert (€10, plus an added €5 threshold) covers Azure only. The `n
 
 | | |
 |---|---|
-| embed image size | _pending_ |
-| embed peak memory at 2 GiB / 1 vCPU (embed-check) | _pending_ |
+| embed image size (CI runner) | 1110 MB (the stock `ollama/ollama` is ~4.9 GB). embed-check run 48097989509 |
+| embed peak memory at 2 GiB / 1 vCPU (CI runner) | 1260 MiB of 2048, no OOM, after embedding every KB chunk and the 54 retrieval cases. Model load plus the first embedding took 1.6 s. Run 48097989509 |
 | fully cold ticket: both apps at zero, embed never started before | _pending_ |
 | warm ticket | _pending_ |
 
