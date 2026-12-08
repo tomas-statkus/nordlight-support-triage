@@ -57,8 +57,12 @@ module apps 'modules/apps.bicep' = {
     appsSubnetId: network.outputs.appsSubnetId
     apiImage: apiImage
     embedImage: embedImage
-    // verify-full + the image's CA store: encrypted *and* the server's certificate checked.
-    databaseUrl: 'postgresql://${adminLogin}:${pgAdminPassword}@${postgres.outputs.host}:5432/${postgres.outputs.databaseName}?sslmode=verify-full&sslrootcert=system'
+    // verify-full: encrypted *and* the server's certificate and hostname checked, against Debian's CA
+    // bundle in the image. Not sslrootcert=system: psycopg's wheel bundles its own OpenSSL, whose
+    // default store (/usr/lib/psycopg-openssl) doesn't exist in the image, so it trusted nothing and
+    // the first cloud start failed with "certificate verify failed". ci.yml checks this path holds
+    // DigiCert Global Root G2 (Azure Postgres's root).
+    databaseUrl: 'postgresql://${adminLogin}:${pgAdminPassword}@${postgres.outputs.host}:5432/${postgres.outputs.databaseName}?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt'
     anthropicApiKey: anthropicApiKey
     reviewPassword: reviewPassword
     anthropicModel: anthropicModel
