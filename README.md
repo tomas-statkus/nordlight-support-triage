@@ -623,6 +623,12 @@ The budget alert (€10, plus an added €5 threshold) covers Azure only. The `n
 
 **Rolling back.** Each deploy's job summary names the image it replaced. Run Actions → Deploy → Run workflow with `image_tag` set to that SHA.
 
+**Rule: always pass `infra/deploy.sh` the live api tag.** It always sets the api image to the tag it's given. After `deploy.yml` has deployed a newer image, re-running `deploy.sh` with an older SHA would quietly roll production back. Read the live tag first:
+```
+az containerapp show -n api -g rg-nordlight-prod --query "properties.template.containers[0].image" -o tsv
+```
+`deploy.sh` enforces this. Before any prompt it compares the tag you pass with the live image and refuses a different one, unless you add `--rollback` to change it on purpose. With no api app yet (first deploy), there's nothing to compare. The comparison is `api_tag_guard` in `infra/deploy_lib.sh`, tested by `infra/tests/test_deploy_lib.sh` in CI.
+
 **Known gaps**
 - **Must fix before any real customer data:** the app connects to Postgres as the admin. Create a least-privilege app role with DML on the app's tables and no DDL (migrations keep running as the admin, as a separate step), and point `DATABASE_URL` at it.
 - Basic auth has no rate limit. `REVIEW_PASSWORD` is 24+ random characters (`deploy.sh` refuses shorter), and Part O adds a limit.

@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Deploy or update the Azure infrastructure (Part L). Run it yourself, in your own terminal:
 #
-#   infra/deploy.sh <api-image-tag> <embed-image-tag> [postgres-zone 1|2|3]
+#   infra/deploy.sh <api-image-tag> <embed-image-tag> [postgres-zone 1|2|3] [--rollback]
+#
+# The api tag must be the LIVE one: this script always sets the api image to it, so an older SHA after
+# a pipeline deploy would roll production back. A different tag is refused unless --rollback.
 #
 # The zone only matters when the server is created (README "Part L": RegionalAllocationFailed).
 #
@@ -17,14 +20,26 @@ set -euo pipefail
 RESOURCE_GROUP="${RESOURCE_GROUP:-rg-nordlight-prod}"
 REGISTRY="ghcr.io/tomas-statkus"
 cd "$(dirname "$0")"
+source ./deploy_lib.sh
 
-if [ $# -lt 2 ] || [ $# -gt 3 ]; then
-  echo "usage: $0 <api-image-tag> <embed-image-tag> [postgres-zone 1|2|3]   (commit SHAs already pushed to GHCR)" >&2
+rollback=0
+positional=()
+for arg in "$@"; do
+  case "$arg" in
+    --rollback) rollback=1 ;;
+    -*) echo "unknown option: $arg" >&2; exit 2 ;;
+    *) positional+=("$arg") ;;
+  esac
+done
+if [ "${#positional[@]}" -lt 2 ] || [ "${#positional[@]}" -gt 3 ]; then
+  echo "usage: $0 <api-image-tag> <embed-image-tag> [postgres-zone 1|2|3] [--rollback]" >&2
+  echo "  Tags are commit SHAs already in GHCR. Pass the LIVE api tag: a different one is refused" >&2
+  echo "  unless --rollback, because deploy.sh always sets the api image to the tag it is given." >&2
   exit 2
 fi
-api_image="$REGISTRY/nordlight-api:$1"
-embed_image="$REGISTRY/nordlight-embed:$2"
-zone="${3:-}"
+api_image="$REGISTRY/nordlight-api:${positional[0]}"
+embed_image="$REGISTRY/nordlight-embed:${positional[1]}"
+zone="${positional[2]:-}"
 case "$zone" in ""|1|2|3) ;; *) echo "postgres-zone must be 1, 2 or 3" >&2; exit 2;; esac
 
 az account show --query "{subscription: name, user: user.name}" -o table
@@ -36,6 +51,16 @@ if [ -z "$region" ] || [ "$region" != "$group_region" ]; then
   exit 1
 fi
 echo "Resource group: $RESOURCE_GROUP ($group_region)"
+
+# Before any prompt: a tag that isn't the live one would silently roll the api back. "No app" is a
+# count of 0 from list, never an az error read as empty (set -e stops on a failed az call).
+api_count="$(az containerapp list -g "$RESOURCE_GROUP" --query "length([?name=='api'])" -o tsv)"
+live_api_image=""
+if [ "$api_count" != 0 ]; then
+  live_api_image="$(az containerapp show -n api -g "$RESOURCE_GROUP" --query "properties.template.containers[0].image" -o tsv)"
+fi
+api_tag_guard "$live_api_image" "$api_image" "$rollback" || exit 1
+
 echo "api:   $api_image"
 echo "embed: $embed_image"
 echo "Postgres zone: ${zone:-Azure picks}"

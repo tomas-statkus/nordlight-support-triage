@@ -104,4 +104,6 @@ jobs:
           az bicep build --file infra/main.bicep --stdout > /dev/null
           az bicep build-params --file infra/main.bicepparam --stdout > /dev/null
       - name: Shell scripts parse
-        run: bash -n infra/deploy.sh infra/smoke_ticket.sh
+        run: bash -n infra/deploy.sh infra/deploy_lib.sh infra/smoke_ticket.sh infra/tests/test_deploy_lib.sh
+      - name: deploy.sh's live-tag guard
+        run: bash infra/tests/test_deploy_lib.sh
