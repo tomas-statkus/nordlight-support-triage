@@ -30,3 +30,34 @@ api_tag_guard() {
   } >&2
   return 1
 }
+
+# oidc_subject_guard <bicepparam-prefix> <github-prefix>
+#
+# The deploy identity's federated credential trusts exactly '<prefix>:environment:production'. If the
+# prefix in main.bicepparam isn't the one GitHub presents (the repo's OIDC subject setting, e.g. the
+# immutable format with owner and repo IDs), every pipeline deploy fails at azure/login
+# (AADSTS700213). An empty GitHub prefix means it couldn't be read (no gh CLI): warn and go on.
+# Returns 0 to go on, 1 to stop; says why either way.
+oidc_subject_guard() {
+  local ours="$1" github="$2"
+  if [ -z "$ours" ]; then
+    echo "Refusing: no githubOidcSubjectPrefix found in main.bicepparam" >&2
+    return 1
+  fi
+  if [ -z "$github" ]; then
+    echo "OIDC subject: not checked (no gh CLI). Must equal the repo's sub_claim_prefix: $ours" >&2
+    return 0
+  fi
+  if [ "$ours" = "$github" ]; then
+    echo "OIDC subject: ${ours}:environment:production (matches GitHub)"
+    return 0
+  fi
+  {
+    echo "Refusing: main.bicepparam's githubOidcSubjectPrefix is"
+    echo "  $ours"
+    echo "but GitHub presents"
+    echo "  $github"
+    echo "Set githubOidcSubjectPrefix to GitHub's value exactly (never a wildcard)."
+  } >&2
+  return 1
+}

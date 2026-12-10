@@ -6,7 +6,8 @@ targetScope = 'resourceGroup'
 // Set in main.bicepparam; deploy.sh checks it equals the resource group's region.
 param location string
 param prefix string = 'nordlight'
-param githubRepo string
+// The GitHub OIDC subject up to ':environment:…' (main.bicepparam explains the format).
+param githubOidcSubjectPrefix string
 param apiImage string
 param embedImage string
 param anthropicModel string = 'claude-haiku-5-5'
@@ -75,7 +76,7 @@ module identity 'modules/identity.bicep' = {
   params: {
     location: location
     prefix: prefix
-    githubRepo: githubRepo
+    githubOidcSubjectPrefix: githubOidcSubjectPrefix
     apiName: apps.outputs.apiName
     envName: apps.outputs.envName
   }
