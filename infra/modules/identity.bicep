@@ -14,7 +14,7 @@
 
 param location string
 param prefix string
-param githubRepo string
+param githubOidcSubjectPrefix string
 param apiName string
 param envName string
 
@@ -28,7 +28,8 @@ resource github 'Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdent
   name: 'github-production'
   properties: {
     issuer: 'https://token.actions.githubusercontent.com'
-    subject: 'repo:${githubRepo}:environment:production'
+    // One exact subject: this repo (pinned by its IDs) and its `production` environment. Never a wildcard.
+    subject: '${githubOidcSubjectPrefix}:environment:production'
     audiences: ['api://AzureADTokenExchange']
   }
 }

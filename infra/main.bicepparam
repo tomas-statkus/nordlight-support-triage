@@ -6,7 +6,11 @@ using 'main.bicep'
 // North Europe, not Sweden Central: B1MS got RegionalAllocationFailed there in zones 1, 2 and 3
 // (8 Dec 2026). README "Part L".
 param location = 'northeurope'
-param githubRepo = 'tomas-statkus/nordlight-support-triage'
+// GitHub's OIDC subject prefix, exactly as the repo presents it. The repo uses the immutable format
+// (use_immutable_subject): names plus owner and repo IDs, so a renamed or re-created repo with the same
+// name doesn't match. deploy.sh checks it equals
+// `gh api repos/tomas-statkus/nordlight-support-triage/actions/oidc/customization/sub --jq .sub_claim_prefix`.
+param githubOidcSubjectPrefix = 'repo:tomas-statkus@122392826/nordlight-support-triage@1470609076'
 param apiImage = 'ghcr.io/tomas-statkus/nordlight-api:main'
 param embedImage = 'ghcr.io/tomas-statkus/nordlight-embed:main'
 param anthropicModel = 'claude-haiku-5-5'

@@ -19,6 +19,7 @@ set -euo pipefail
 
 RESOURCE_GROUP="${RESOURCE_GROUP:-rg-nordlight-prod}"
 REGISTRY="ghcr.io/tomas-statkus"
+GITHUB_REPO="tomas-statkus/nordlight-support-triage"
 cd "$(dirname "$0")"
 source ./deploy_lib.sh
 
@@ -60,6 +61,15 @@ if [ "$api_count" != 0 ]; then
   live_api_image="$(az containerapp show -n api -g "$RESOURCE_GROUP" --query "properties.template.containers[0].image" -o tsv)"
 fi
 api_tag_guard "$live_api_image" "$api_image" "$rollback" || exit 1
+
+# The federated credential must trust exactly the subject GitHub presents, or every pipeline deploy
+# fails at azure/login. With gh installed, a failed read stops the script (set -e), never "unchecked".
+oidc_prefix="$(sed -n "s/^param githubOidcSubjectPrefix = '\([^']*\)'.*/\1/p" main.bicepparam)"
+github_prefix=""
+if command -v gh > /dev/null; then
+  github_prefix="$(gh api "repos/$GITHUB_REPO/actions/oidc/customization/sub" --jq .sub_claim_prefix)"
+fi
+oidc_subject_guard "$oidc_prefix" "$github_prefix" || exit 1
 
 echo "api:   $api_image"
 echo "embed: $embed_image"
