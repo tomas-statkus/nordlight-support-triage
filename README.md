@@ -622,7 +622,16 @@ The budget alert (€10, plus an added €5 threshold) covers Azure only. The `n
 3. The embed image: `embed-image.yml` pushes it when `embed/` changes on `main`. Roll it out with `deploy.sh`.
 4. The KB: `az containerapp job start -n load-kb -g rg-nordlight-prod`. For Taskwire, add `--args "--collection" "taskwire"`.
 
-**Rolling back.** Each deploy's job summary names the image it replaced. Run Actions → Deploy → Run workflow with `image_tag` set to that SHA.
+**Rolling back.** Each deploy's job summary, and its log, names the image it replaced. Run Actions → Deploy → Run workflow with `image_tag` set to that SHA (or `gh workflow run deploy.yml -f image_tag=<sha>`).
+
+**Rollback tested** (10 Dec 2026, both directions, through `deploy.yml` dispatch). A = `1151cc1` (#16), B = `f8f5bcc` (#19, deployed by the pipeline on merge).
+
+| Direction | Run | Dispatch → run done | Image change → new revision at 100% traffic | Result |
+|---|---|---|---|---|
+| B → A (rollback) | 48651355566 | 21:26:28 → 21:27:39 UTC, **71 s** | 21:26:45 → 21:27:36, **51 s** | `api--0000004` runs A at 100%, `/health` all ok |
+| A → B (roll forward) | 48651667982 | 21:28:10 → 21:29:27 UTC, **77 s** | 21:28:25 → 21:29:19, **54 s** | `api--0000005` runs B at 100%, `/health` all ok |
+
+Both runs also confirmed that the deploy identity gets an authorization error on `listSecrets`. After each run I checked from outside the pipeline: `az containerapp show` reported the expected image as latest-ready, and `/health` returned exactly the three ok fields. A rollback is a new revision with the old image, not a revision switch (single-revision mode). The old image has to still be in GHCR. Nothing in this repo deletes `:<sha>` tags; a future cleanup policy must keep the tags still in use.
 
 **Rule: always pass `infra/deploy.sh` the live api tag.** It always sets the api image to the tag it's given. After `deploy.yml` has deployed a newer image, re-running `deploy.sh` with an older SHA would quietly roll production back. Read the live tag first:
 ```

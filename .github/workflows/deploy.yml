@@ -143,7 +143,7 @@ jobs:
             echo "- Previous image: \`$previous\`"
             echo "- New image: \`$IMAGE:$TAG\`"
             echo "- Roll back: Actions → Deploy → Run workflow, image_tag = \`${previous##*:}\`"
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"  # also in the log, so gh run view --log can read it
 
       - name: Wait until the new revision serves all traffic
         # /health alone proves nothing: in single-revision mode the old revision answers ok until the
