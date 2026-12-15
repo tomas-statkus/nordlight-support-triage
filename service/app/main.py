@@ -19,7 +19,7 @@ from uuid import UUID
 
 import psycopg
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from psycopg_pool import ConnectionPool
 from pydantic import ValidationError
@@ -37,6 +37,7 @@ from app.schemas import (
     ChatAnswer,
     ChatEmail,
     ChatMessage,
+    ChatWarm,
     ComponentStatus,
     Health,
     Review,
@@ -275,6 +276,15 @@ def chat_message(
     except chat.UnknownConversation:
         raise HTTPException(status_code=404, detail="Unknown conversation") from None
     return ChatAnswer(**asdict(reply))
+
+
+@app.post("/chat/warm", responses={503: {"model": ChatWarm, "description": "Not ready: the widget offers email"}})
+def chat_warm(pool: Pool, backends: Annotated[Backends, Depends(get_backends)]) -> JSONResponse:
+    """Called when a visitor opens the widget, which shows "Connecting…" until this returns. Wakes the
+    api (this request), the embed app and bge-m3, and checks the database. Public and free of model
+    cost. A fully cold start takes over a minute (README, Part M2 measurements)."""
+    ready = chat.warm(pool, backends)
+    return JSONResponse(ChatWarm(ready=ready).model_dump(), status_code=200 if ready else 503)
 
 
 @app.post("/chat/email", status_code=204, responses=CHAT_ERRORS)

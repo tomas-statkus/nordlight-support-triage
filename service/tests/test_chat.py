@@ -12,7 +12,7 @@ from app.channels.chat import BOOKING_URL, HOLDING, MAX_MESSAGES, fixed_text
 from app.kb import Article, upsert_collection
 from app.main import app, get_backends, get_pool
 from tests.conftest import REVIEWER
-from tests.fakes import FakeBackend, backends
+from tests.fakes import FakeBackend, FakeEmbedder, backends
 
 pytestmark = pytest.mark.db
 client = TestClient(app)
@@ -167,3 +167,21 @@ def test_chat_logs_carry_ids_and_outcomes_but_no_text(pool, drafts, caplog):
     logged = " ".join(r.getMessage() for r in caplog.records)
     assert "outcome=escalate" in logged
     assert "Rasa" not in logged and "refund" not in logged
+
+
+# -- POST /chat/warm (item 3) ----------------------------------------------------------------------------
+
+
+def test_warm_embeds_one_word_and_reports_ready(pool):
+    embedder = FakeEmbedder()
+    app.dependency_overrides[get_backends] = lambda: backends(embedder=embedder)
+    response = client.post("/chat/warm")
+    assert (response.status_code, response.json()) == (200, {"ready": True})
+    assert embedder.texts == [["warm"]]  # loads bge-m3, not just a ping
+
+
+def test_warm_reports_not_ready_when_the_embed_app_fails(pool, caplog):
+    app.dependency_overrides[get_backends] = lambda: backends(embedder=FakeEmbedder(TimeoutError("embed.internal")))
+    response = client.post("/chat/warm")
+    assert (response.status_code, response.json()) == (503, {"ready": False})
+    assert "embed.internal" not in caplog.text  # the error's type only

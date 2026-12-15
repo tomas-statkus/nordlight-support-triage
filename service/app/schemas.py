@@ -160,3 +160,7 @@ class ChatEmail(BaseModel):
     conversation_id: UUID
     # A plain shape check, not deliverability: Tomas replies by hand and sees a typo in /review.
     email: str = Field(min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class ChatWarm(BaseModel):
+    ready: bool

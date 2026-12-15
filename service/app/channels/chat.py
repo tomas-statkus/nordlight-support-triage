@@ -14,6 +14,7 @@ No database connection is held during a model call: one connection before, one a
 """
 
 import logging
+import threading
 from dataclasses import asdict, dataclass
 from typing import Literal
 from uuid import UUID
@@ -225,3 +226,26 @@ def leave_email(pool: ConnectionPool, conversation_id: UUID, email: str) -> UUID
             tickets.set_customer_email(conn, ticket_id, email)
     logger.info("chat %s: email left for ticket %s", conversation_id, ticket_id)
     return ticket_id
+
+
+# -- waking the service (POST /chat/warm) ------------------------------------------------------------
+
+# One warm-up at a time: a second caller waits for the first, then finds bge-m3 loaded and returns fast.
+# A bot opening the widget repeatedly can't make it embed in parallel.
+_warming = threading.Lock()
+
+
+def warm(pool: ConnectionPool, backends: Backends) -> bool:
+    """Wakes what the first answer needs and reports whether it's ready. The request itself has woken
+    the api; embedding one word wakes the embed app *and* loads bge-m3 into memory (a GET / would wake
+    the container but leave the model to load on the visitor's first question); a query checks the
+    database. No Anthropic call, so it costs nothing beyond the Container Apps free grant."""
+    with _warming:
+        try:
+            backends.embedder.embed(["warm"])
+            with pool.connection() as conn:
+                conn.execute("SELECT 1").fetchone()
+        except Exception as error:  # noqa: BLE001  the type only: a driver message can name the host
+            logger.warning("chat warm-up failed: %s", type(error).__name__)
+            return False
+    return True
