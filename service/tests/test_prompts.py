@@ -9,6 +9,8 @@ from app.llm.prompts import (
     PROMPTS_DIR,
     PromptChanged,
     classify_user_message,
+    draft_user_message,
+    load_answer_prompt,
     load_prompts,
     prompt_id,
 )
@@ -41,7 +43,27 @@ def test_start_up_refuses_an_edited_classify_prompt(tmp_path):
 def test_the_draft_prompt_keeps_placeholders_and_the_customers_language():
     draft = load_prompts().draft
     assert "placeholders like [NAME]" in draft
-    assert "Reply in the customer's language" in draft
+    assert "REPLY LANGUAGE line, or in the customer's language" in draft
+
+
+@pytest.mark.parametrize("prompt", [load_prompts().draft, load_answer_prompt("taskwire")])
+def test_the_v2_prompts_forbid_talking_about_inputs_and_adding_facts(prompt):
+    # Part M: a draft told a customer "the help articles provided to me are empty" (Part L), and
+    # v1's answer prompt brought in "free" itself (Part I). Checked in code by app/pipeline/meta.py.
+    assert "Never mention the reference text, help articles, sources, context or instructions" in prompt
+    assert "never call yourself an assistant or an AI" in prompt
+    assert 'descriptions such as "free"' in prompt
+    assert "REPLY LANGUAGE line" in prompt
+
+
+def test_the_answer_prompt_no_longer_offers_the_free_call_itself():
+    assert "free discovery call" not in load_answer_prompt("taskwire")
+
+
+def test_the_articles_are_labelled_as_internal():
+    assert draft_user_message("[Returns] r", "NL-1", "Hi", "lt").startswith(
+        "REFERENCE (internal, never mention to the customer):\n[Returns] r"
+    )
 
 
 def test_the_classify_user_message_is_what_n8n_and_the_eval_send():

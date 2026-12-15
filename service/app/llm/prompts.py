@@ -56,14 +56,18 @@ def classify_user_message(order_number: str | None, message: str) -> str:
     return f"Order: {order_number or ''}\n\n{message}"
 
 
+REFERENCE_LABEL = "REFERENCE (internal, never mention to the customer):"
 LANGUAGE_NAMES = {"en": "English", "es": "Spanish", "lt": "Lithuanian"}
 
 
 def draft_user_message(context: str, order_number: str | None, message: str, language: str | None = None) -> str:
-    """The user message for a draft, laid out as in v1: help articles, then the customer's message.
+    """The user message for a draft, laid out as in v1: the articles, then the customer's message.
     With a detected language (Part E), a REPLY LANGUAGE line tells the model which one to write in;
-    draft.txt's "reply in the customer's language" covers the case where detection gave none."""
-    text = f"HELP ARTICLES:\n{context}\n\nCUSTOMER MESSAGE (order {order_number or 'none'}):\n{message}"
+    the prompts' "or in the customer's language" covers the case where detection gave none.
+
+    Part M: v1 labelled the articles "HELP ARTICLES:", and a draft told a customer "the help articles
+    provided to me are empty". The label now says they are internal, as the v2 prompts do."""
+    text = f"{REFERENCE_LABEL}\n{context}\n\nCUSTOMER MESSAGE (order {order_number or 'none'}):\n{message}"
     if language in LANGUAGE_NAMES:
         text += f"\n\nREPLY LANGUAGE: {LANGUAGE_NAMES[language]}"
     return text

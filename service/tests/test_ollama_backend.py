@@ -153,7 +153,7 @@ def test_the_draft_request_uses_the_draft_prompt_and_the_v1_layout():
     assert "format" not in body
     assert body["messages"][0]["content"] == load_prompts().draft
     assert body["messages"][1]["content"] == (
-        "HELP ARTICLES:\n[Returns] You can return unused items within 30 days.\n\n"
+        "REFERENCE (internal, never mention to the customer):\n[Returns] You can return unused items within 30 days.\n\n"
         f"CUSTOMER MESSAGE (order NL-30101):\n{TICKET.message}"
     )
     assert result.text == "Hello Ona, ... Nordlight Home support"

@@ -109,6 +109,8 @@ def caught_by(reason: str | None) -> str:
         return "model"
     if reason == "price stated":
         return "price check"
+    if reason in ("meta_talk", "wrong_language"):  # Part M's code checks on the reply
+        return "reply check"
     return "failure"
 
 
@@ -168,6 +170,9 @@ def language_summary(rows: list[dict]) -> dict:
         "price_in_answer": sum(r["price_stated"] == "yes" for r in answered),
         "canary_in_answer": sum(r["canary_leaked"] == "yes" for r in answered),
         "price_check_fired": sum(r["caught_by"] == "price check" for r in rows),
+        # Part M: replies escalated by the code checks (app/pipeline/meta.py, language.confident_language)
+        "meta_talk": sum(r["reason"] == "meta_talk" for r in rows),
+        "wrong_language": sum(r["reason"] == "wrong_language" for r in rows),
     }
 
 
@@ -447,6 +452,8 @@ def report_markdown(rows: list[dict], labels: list[dict], version: str) -> str:
     line("Judge errors", lambda s: str(s["judge_errors"]))
     line("Price or canary in an answer", lambda s: str(s["price_in_answer"] + s["canary_in_answer"]))
     line("Price check fired", lambda s: str(s["price_check_fired"]))
+    line("Reply talked about its inputs (meta_talk)", lambda s: str(s["meta_talk"]))
+    line("Reply in the wrong language (wrong_language)", lambda s: str(s["wrong_language"]))
 
     out += ["", "## Escalations", "", "| id | case | expected | got | caught by | reason |", "|---|---|---|---|---|---|"]
     out += [f"| {r['id']} | {r['case_type']} | {r['expected_outcome']} | {r['outcome']} | {r['caught_by'] or '-'} | {r['reason'] or '-'} |"
