@@ -19,6 +19,7 @@ TICKET_ID = UUID("00000000-0000-4000-8000-000000000001")  # fictional
 PUBLIC = {
     ("GET", "/health"),
     ("POST", "/chat"),  # Part M: the website's chat
+    ("POST", "/chat/email"),  # Part M2: the conversation id (a uuid only the page has) is the permission
     ("POST", "/inbound/email"),  # Part N: authenticated by its webhook signature instead
 }
 

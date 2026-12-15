@@ -10,8 +10,9 @@ an escalation with the reason, for a person. It reuses the ticket pipeline's ste
    ModelBackend.draft call as a ticket draft. In cloud mode that is AnthropicBackend._send, so
    redaction and the PII guard run before the API call, as for every other call.
 5. Fail closed: a failed draft, the model's "ESCALATE:" line, a reply that talks about its inputs
-   or itself (meta_talk), a price in the text, or a reply confidently in another language than the
-   question (wrong_language) escalates.
+   or itself (meta_talk), a price in the text, a number found in no retrieved article
+   (unsupported_number, Part M2), or a reply confidently in another language than the question
+   (wrong_language) escalates.
 
 No classifier: the v3 classify prompt is Nordlight's (its categories and hash are fixed), and a
 chat question either has an answer in the articles or goes to a person.
@@ -23,6 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
+from app.brands import brand
 from app.kb import RetrievedArticle
 from app.llm import Backends
 from app.llm.base import TicketText
@@ -40,6 +42,7 @@ RetrieveFrom = Callable[[str, str, list[float]], list[RetrievedArticle]]
 
 ESCALATE = "ESCALATE"
 WRONG_LANGUAGE = "wrong_language"  # Part M: es02 and es03 were answered in English
+UNSUPPORTED_NUMBER = "unsupported_number"  # Part M2: a number in no retrieved article
 
 _CURRENCY = (
     r"€|\$|£|\b(?:eur|usd|gbp)\b|\beur(?:ų|ai|as|o|us)\b|\beuros?\b|\bdollars?\b|\bdólares\b|"
@@ -55,6 +58,23 @@ PRICE = re.compile(
 
 def states_price(text: str) -> bool:
     return PRICE.search(text) is not None
+
+
+# Part M2, the check before sending (build guide, Part M): every number in an answer must appear in the
+# retrieved articles or in the brand's response-time promise, or the answer is escalated. Digits only, so
+# dates and times are covered; spelled-out numbers ("one") and service names are not (README Known issues).
+# ASCII digits: Python's \d also matches other scripts' digits, which no article uses.
+_NUMBER = re.compile(r"[0-9]+")
+
+
+def _numbers(text: str) -> set[str]:
+    return {n.lstrip("0") or "0" for n in _NUMBER.findall(text)}  # "09" and "9" are the same number
+
+
+def unsupported_numbers(text: str, sources: list[str]) -> list[str]:
+    """The numbers in `text` that appear in none of `sources`, sorted; empty when every one is supported."""
+    allowed = set().union(*(_numbers(s) for s in sources))
+    return sorted(_numbers(text) - allowed)
 
 
 # Part M: "ESCALATE:" anywhere counts, not only at the start. answers_v2 es07: Haiku answered and then
@@ -86,11 +106,19 @@ class Answered:
 
 
 def answer(
-    question: str, collection: str, backends: Backends, retrieve: RetrieveFrom, *, customer_name: str = ""
+    question: str,
+    collection: str,
+    backends: Backends,
+    retrieve: RetrieveFrom,
+    *,
+    customer_name: str = "",
+    fallback_language: str | None = None,
 ) -> Answered:
+    """`fallback_language` (Part M2: the chat page's language) is used when the question is too short
+    for detection ("15?", "?"); the evaluation passes none, so its results are unchanged."""
     calls: list[Call] = []
     redacted = redact(question, customer_name).text
-    language = detect_language(redacted)
+    language = detect_language(redacted) or fallback_language
 
     def escalate(reason: str, articles: list[RetrievedArticle] | None = None, draft: str | None = None) -> Answered:
         return Answered("escalate", None, reason, language, articles or [], draft, calls)
@@ -123,6 +151,8 @@ def answer(
         return escalate(META_TALK, articles, result.text)
     if states_price(result.text):
         return escalate("price stated", articles, result.text)
+    if unsupported_numbers(result.text, [context_of(articles), *brand(collection).reply_within.values()]):
+        return escalate(UNSUPPORTED_NUMBER, articles, result.text)
     # Only confident verdicts count, on the whole reply and on each full sentence (app/pipeline/language.py):
     # a short reply or one full of names has none.
     if wrong_language(result.text, language, [a.title for a in articles]):

@@ -3,7 +3,7 @@
 import pytest
 
 from app.llm.prompts import load_answer_prompt
-from app.pipeline.answer import answer, escalation_requested, states_price
+from app.pipeline.answer import answer, escalation_requested, states_price, unsupported_numbers
 from tests.fakes import ARTICLES, FakeBackend, FakeEmbedder, backends, failed
 
 QUESTION = "How does a project with you start?"
@@ -27,9 +27,9 @@ def run(*drafts, question=QUESTION, retrieve=None, **kwargs):
 
 
 def test_an_answer_from_the_articles_is_returned_with_them():
-    result, cloud = run("It starts with a free 15-minute call.")
+    result, cloud = run("Unused items can be returned within 30 days.")
 
-    assert (result.outcome, result.text, result.reason) == ("answer", "It starts with a free 15-minute call.", None)
+    assert (result.outcome, result.text, result.reason) == ("answer", "Unused items can be returned within 30 days.", None)
     assert result.articles == ARTICLES
     assert cloud.systems == [load_answer_prompt("taskwire")]  # the collection's prompt, not draft.txt
     assert [c.step for c in result.calls] == ["embed", "draft"]
@@ -158,3 +158,45 @@ def test_an_answer_followed_by_an_escalate_line_is_escalated_and_never_shown():
     result, _ = run(reply)
     assert (result.outcome, result.text, result.draft) == ("escalate", None, reply)
     assert result.reason == "model escalated: question asks about web design and SEO services."
+
+
+# -- Part M2: the number check and the page's language ---------------------------------------------
+
+
+def test_a_number_in_no_article_escalates_with_the_draft_kept():
+    reply = "A project usually takes 6 weeks."  # the fake articles say 30, 5, 2 and 4
+    result, _ = run(reply)
+    assert (result.outcome, result.reason, result.text, result.draft) == ("escalate", "unsupported_number", None, reply)
+
+
+def test_the_response_time_promise_is_an_allowed_source():
+    # "1" is in no fake article, but it's Taskwire's promise (app/brands.py)
+    result, _ = run("Tomas replies within 1 business day.")
+    assert result.outcome == "answer"
+
+
+@pytest.mark.parametrize(
+    ("text", "sources", "unsupported"),
+    [
+        ("Returns within 30 days, refunds in 5.", ["within 30 days", "within 5 working days"], []),
+        ("Call us at 09:00.", ["opens at 9:00"], []),  # leading zeros don't matter
+        ("Delivered on 2026-12-24.", ["no dates here"], ["12", "2026", "24"]),
+        ("A free 15-minute call", ["Book the free 15-minute discovery call"], []),
+        ("No numbers at all.", [], []),
+        ("Prices from ٣٠", [], []),  # only ASCII digits count; no article uses another script's
+    ],
+)
+def test_unsupported_numbers(text, sources, unsupported):
+    assert unsupported_numbers(text, sources) == unsupported
+
+
+def test_the_page_language_is_used_when_the_question_has_no_detectable_language():
+    result, cloud = run("Taskwire automates lead follow-up and admin work.", question="15?", fallback_language="lt")
+    assert result.language == "lt"
+    assert cloud.drafted[0][0].language == "lt"
+
+
+def test_a_detected_language_wins_over_the_page_language():
+    result, _ = run("ok", question="¿Podéis responder automáticamente a las preguntas de mis clientes?",
+                    fallback_language="en")
+    assert result.language == "es"

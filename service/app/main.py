@@ -12,6 +12,7 @@ runs sync routes in a thread pool, so a slow model call doesn't block the event 
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Literal, NoReturn
 from uuid import UUID
@@ -25,13 +26,25 @@ from pydantic import ValidationError
 
 from app import db, log, tickets
 from app.auth import SECURITY_HEADERS, Reviewer, check_csrf, csrf_token
+from app.channels import chat
 from app.config import Settings, get_settings
 from app.db.migrate import migrate_url
 from app.kb import RetrievedArticle, retrieve_articles
 from app.llm import BackendNotConfigured, Backends, make_backends
 from app.llm.prompts import load_prompts
 from app.pipeline.triage import KB_COLLECTION, TOP_K, process
-from app.schemas import ComponentStatus, Health, Review, Ticket, TicketCreated, TicketOut, TicketStatus
+from app.schemas import (
+    ChatAnswer,
+    ChatEmail,
+    ChatMessage,
+    ComponentStatus,
+    Health,
+    Review,
+    Ticket,
+    TicketCreated,
+    TicketOut,
+    TicketStatus,
+)
 
 log.configure()  # at import: uvicorn imports this module before the lifespan's first log line
 logger = logging.getLogger(__name__)
@@ -246,13 +259,35 @@ def review_form(
     return RedirectResponse("/review", status_code=303)  # post/redirect/get: a reload doesn't resubmit
 
 
+# -- the website chat (Part M2) ---------------------------------------------------------------------
+
+CHAT_ERRORS = {404: {"description": "Unknown conversation: start a new one"}}
+
+
+@app.post("/chat", responses=CHAT_ERRORS)
+def chat_message(
+    message: ChatMessage, pool: Pool, backends: Annotated[Backends, Depends(get_backends)]
+) -> ChatAnswer:
+    """A visitor's message on taskwirehq.com. Public. A grounded answer is shown at once; anything
+    else gets the holding text, the booking link and a ticket for /review (app/channels/chat.py)."""
+    try:
+        reply = chat.respond(pool, backends, message.message, message.page_language, message.conversation_id)
+    except chat.UnknownConversation:
+        raise HTTPException(status_code=404, detail="Unknown conversation") from None
+    return ChatAnswer(**asdict(reply))
+
+
+@app.post("/chat/email", status_code=204, responses=CHAT_ERRORS)
+def chat_email(body: ChatEmail, pool: Pool) -> None:
+    """The visitor's email, so Tomas can follow up an escalated conversation. Public: the conversation
+    id, a uuid only that page has, is the permission."""
+    try:
+        chat.leave_email(pool, body.conversation_id, body.email)
+    except chat.UnknownConversation:
+        raise HTTPException(status_code=404, detail="Unknown conversation") from None
+
+
 # -- later Parts ----------------------------------------------------------------------------------
-
-
-@app.post("/chat", responses=NOT_IMPLEMENTED)
-def chat() -> None:
-    """A visitor's chat message."""
-    not_implemented("M")
 
 
 @app.post("/inbound/email", responses=NOT_IMPLEMENTED)

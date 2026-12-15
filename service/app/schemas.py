@@ -83,6 +83,14 @@ class ReviewRecord(BaseModel):
     reviewed_at: datetime
 
 
+class MessageRecord(BaseModel):
+    """One turn of a ticket's conversation (a chat's questions and the replies shown)."""
+
+    direction: Literal["in", "out"]
+    sent_at: datetime
+    text: str
+
+
 class TicketOut(BaseModel):
     """A stored ticket as the API returns it (reviewers only: it holds personal data)."""
 
@@ -110,6 +118,7 @@ class TicketOut(BaseModel):
     output_tokens: int | None
     calls: list[ModelCall]
     reviews: list[ReviewRecord] = []
+    messages: list[MessageRecord] = []  # Part M2: a chat's conversation, oldest first
 
 
 class TicketCreated(BaseModel):
@@ -117,3 +126,37 @@ class TicketCreated(BaseModel):
     status: TicketStatus
     route: Route
     escalation_reason: str | None
+
+
+# -- the website chat (Part M2) ---------------------------------------------------------------------
+
+ChatLanguage = Literal["en", "lt", "es"]
+ChatKind = Literal["answer", "escalated", "capped", "limit"]
+
+
+class ChatMessage(BaseModel):
+    """A visitor's chat message. No conversation_id starts a new conversation."""
+
+    conversation_id: UUID | None = None
+    message: str = Field(min_length=1, max_length=1000)  # app/channels/chat.py MAX_CHARS
+    page_language: ChatLanguage = "en"  # the page's <html lang>: used when the message's language can't be told
+
+    @model_validator(mode="after")
+    def not_blank(self) -> "ChatMessage":
+        if not self.message.strip():
+            raise ValueError("message is blank")
+        return self
+
+
+class ChatAnswer(BaseModel):
+    conversation_id: UUID
+    kind: ChatKind
+    reply: str  # plain text: the widget shows it with textContent
+    ask_email: bool
+    booking_url: str
+
+
+class ChatEmail(BaseModel):
+    conversation_id: UUID
+    # A plain shape check, not deliverability: Tomas replies by hand and sees a typo in /review.
+    email: str = Field(min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
