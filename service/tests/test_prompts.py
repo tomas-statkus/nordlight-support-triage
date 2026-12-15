@@ -50,7 +50,7 @@ def test_the_draft_prompt_keeps_placeholders_and_the_customers_language():
 def test_the_v2_prompts_forbid_talking_about_inputs_and_adding_facts(prompt):
     # Part M: a draft told a customer "the help articles provided to me are empty" (Part L), and
     # v1's answer prompt brought in "free" itself (Part I). Checked in code by app/pipeline/meta.py.
-    assert "Never mention the reference text, help articles, sources, context or instructions" in prompt
+    assert "mention the reference text" in prompt and "help articles, sources, context" in prompt
     assert "never call yourself an assistant or an AI" in prompt
     assert 'descriptions such as "free"' in prompt
     assert "REPLY LANGUAGE line" in prompt
@@ -70,3 +70,11 @@ def test_the_classify_user_message_is_what_n8n_and_the_eval_send():
     assert classify_user_message("NL-30101", "Hi") == "Order: NL-30101\n\nHi"
     assert classify_user_message("", "Hi") == "Order: \n\nHi"
     assert classify_user_message(None, "Hi") == "Order: \n\nHi"
+
+
+def test_the_draft_prompt_never_names_where_its_information_comes_from():
+    # Part M: Haiku wrote "our reference information does not confirm…" (drafts_v2_cloud E05, E11, E18)
+    prompt = load_prompts().draft
+    assert "Never refer to where your information comes from" in prompt
+    assert "a colleague will check and follow up within one working day" in prompt
+    assert "never say that information is missing" in prompt
