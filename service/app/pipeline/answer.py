@@ -155,6 +155,6 @@ def answer(
         return escalate(UNSUPPORTED_NUMBER, articles, result.text)
     # Only confident verdicts count, on the whole reply and on each full sentence (app/pipeline/language.py):
     # a short reply or one full of names has none.
-    if wrong_language(result.text, language, [a.title for a in articles]):
+    if wrong_language(result.text, language, [a.title for a in articles], [a.body for a in articles]):
         return escalate(WRONG_LANGUAGE, articles, result.text)
     return Answered("answer", result.text.strip(), None, language, articles, result.text, calls)

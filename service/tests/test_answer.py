@@ -1,7 +1,10 @@
 """answer() (app/pipeline/answer.py), with fakes: Part M's chat answers and every way they escalate."""
 
+from pathlib import Path
+
 import pytest
 
+from app.kb import RetrievedArticle
 from app.llm.prompts import load_answer_prompt
 from app.pipeline.answer import answer, escalation_requested, states_price, unsupported_numbers
 from tests.fakes import ARTICLES, FakeBackend, FakeEmbedder, backends, failed
@@ -200,3 +203,13 @@ def test_a_detected_language_wins_over_the_page_language():
     result, _ = run("ok", question="¿Podéis responder automáticamente a las preguntas de mis clientes?",
                     fallback_language="en")
     assert result.language == "es"
+
+
+def test_do_you_work_in_lithuanian_is_answered_when_the_reply_quotes_the_article():
+    # The live chat, 15 Dec 2026: escalated as wrong_language 5 times in 11 for quoting the article's
+    # Lithuanian line. Quoting a source's own foreign-language sentence is not answering in that language.
+    body = (Path(__file__).resolve().parents[2] / "kb" / "taskwire" / "10-countries-and-languages.md").read_text()
+    reply = "Yes, Taskwire works in English and Lithuanian. Dirbame anglų ir lietuvių kalbomis."
+    result, _ = run(reply, question="Do you work in Lithuanian?",
+                    retrieve=Retrieve([RetrievedArticle("Countries and languages", body, 0.2)]))
+    assert (result.language, result.outcome, result.text) == ("en", "answer", reply)
