@@ -4,6 +4,10 @@ A port of the v1 n8n "Redact PII" node (workflows/support-triage.json), kept beh
 the same five patterns, applied before the customer's name so a name inside an email address can't
 break the email match, then each part of the customer's name longer than two characters.
 
+Names are compared accent-folded (Part M, app/pipeline/fold.py): "Ruta Kazlauskaite" typed without
+diacritics is redacted for "Rūta Kazlauskaitė". That has a cost that fails safe: a name that folds
+to an ordinary word ("Rūta" -> Spanish "ruta", route) also redacts that word.
+
 It only knows the customer's own name. Anyone else named in the message (a neighbour, a courier)
 is not redacted; see README "Limitations".
 
@@ -17,6 +21,8 @@ JavaScript and Python regexes differ in three ways that matter here, so the port
 
 import re
 from dataclasses import dataclass
+
+from app.pipeline.fold import fold, fold_with_map, original_span
 
 # JavaScript's \s, exactly (ECMAScript WhiteSpace + LineTerminator), as the inside of a [class].
 JS_SPACE_CHARS = r"\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
@@ -58,6 +64,18 @@ def name_parts(customer_name: str) -> list[str]:
     return [part for part in re.split(JS_SPACE + "+", customer_name.strip()) if len(part) > 2]
 
 
+def _replace_name(text: str, part: str) -> tuple[str, int]:
+    """Replaces every occurrence of one name part with [NAME], comparing accent-folded forms (Part M),
+    so "Ruta" matches "Rūta" and the reverse. The match is found in the folded text and the original
+    characters it came from are replaced, so accents elsewhere in the message are kept."""
+    folded, origin = fold_with_map(text)
+    name = re.compile(NOT_A_LETTER_BEFORE + re.escape(fold(part)) + NOT_A_LETTER_AFTER, re.IGNORECASE)
+    spans = [original_span(text, origin, m.start(), m.end()) for m in name.finditer(folded) if m.end() > m.start()]
+    for start, end in reversed(spans):  # right to left, so earlier spans keep their indices
+        text = text[:start] + "[NAME]" + text[end:]
+    return text, len(spans)
+
+
 def redact(text: str, customer_name: str) -> Redaction:
     found: list[str] = []
     for kind, pattern in PATTERNS:
@@ -65,8 +83,7 @@ def redact(text: str, customer_name: str) -> Redaction:
         if count:
             found.append(kind)
     for part in name_parts(customer_name):
-        name = re.compile(NOT_A_LETTER_BEFORE + re.escape(part) + NOT_A_LETTER_AFTER, re.IGNORECASE)
-        text, count = name.subn("[NAME]", text)
+        text, count = _replace_name(text, part)
         if count:
             found.append("name")
     # dict.fromkeys: an ordered de-duplication (a LinkedHashSet in Java).

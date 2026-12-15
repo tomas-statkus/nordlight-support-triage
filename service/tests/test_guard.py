@@ -83,16 +83,17 @@ def test_a_spanish_surname_the_redactor_did_not_see_is_blocked():
     assert leaks_in("Pedido a nombre de Fernández", "María José Fernández") == ["name"]
 
 
-def test_a_long_surname_typed_without_diacritics_is_still_blocked():
-    # "Kazlauskaitė" -> stem "kazlauska" ends before the "ė", so the guard catches what redaction missed.
-    assert redact("Ruta Kazlauskaite", "Rūta Kazlauskaitė").pii_types == []
-    assert leaks_in("Ruta Kazlauskaite", "Rūta Kazlauskaitė") == ["name"]
+def test_a_name_typed_without_diacritics_passes_once_redacted():
+    # Since Part M redaction folds accents too, so nothing is left for the guard to block.
+    message = redact("Ruta Kazlauskaite", "Rūta Kazlauskaitė").text
+    assert leaks_in(message, "Rūta Kazlauskaitė") == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Known gap, must fix before Part M go-live (README 'Known issues'): names typed without diacritics",
-)
+def test_an_inflected_name_typed_without_diacritics_is_blocked():
+    # The redactor misses the genitive; the folded stem "kazlauska" still catches it.
+    assert leaks_in("Kazlauskaites uzsakymas", "Rūta Kazlauskaitė") == ["name"]
+
+
 @pytest.mark.parametrize(
     ("text", "name"),
     [("Ruta užsakymas vėluoja", "Rūta Kazlauskaitė"), ("Zilinskas", "Tadas Žilinskas"), ("Jose Nunez", "José Núñez")],

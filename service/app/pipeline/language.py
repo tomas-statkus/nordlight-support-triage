@@ -5,6 +5,8 @@ accurate on short messages than detecting among all 75. It runs on the redacted 
 customer's Lithuanian name can't tip an English message towards Lithuanian.
 """
 
+import re
+from collections.abc import Iterable
 from functools import lru_cache
 
 from lingua import Language, LanguageDetector, LanguageDetectorBuilder
@@ -21,3 +23,83 @@ def detect_language(text: str) -> str | None:
     """"en", "es" or "lt"; None if lingua can't tell (empty text, digits only, a tie)."""
     found = _detector().detect_language_of(text)
     return LANGUAGES.get(found) if found is not None else None
+
+
+# -- the reply's language (Part M) -------------------------------------------------------------------
+#
+# Part I's es02 and es03 were asked in Spanish and answered in English, though the REPLY LANGUAGE line
+# was sent. answer() now checks the reply's language in code, and that check must not misfire on a
+# correct reply: measured with lingua, "Sí, Taskwire lo hace." is English at 0.63 and a Spanish reply
+# quoting "Service: customer support" is English at 0.97. So names, URLs and the retrieved articles'
+# titles (which the prompt says to keep as written) are removed first, and only a long enough reply
+# detected with high confidence counts. Otherwise there's no verdict: None, never a guess.
+
+MIN_WORDS = 8  # letters-only words left after removing protected terms
+MIN_CONFIDENCE = 0.9  # lingua's value for the top language, of the three
+PROTECTED_TERMS = (
+    "Taskwire", "Tomas Statkus", "Nordlight Home support", "Nordlight Home klientų aptarnavimas",
+    "Atención al cliente de Nordlight Home", "Nordlight Home", "Nordlight", "Zapier", "Make",
+    "CRM", "Slack", "WhatsApp", "Cal.com", "Formspree", "Cloudflare", "VDAI", "GDPR", "FAQ", "email",
+    "e-mail", "website chat",
+)
+_ADDRESS = re.compile(r"\S+@\S+|https?://\S+|\b[\w-]+(?:\.[\w-]+)+(?:/\S*)?")  # emails, URLs, domains
+_WORD = re.compile(r"[^\W\d_]+")
+
+
+def without_protected_terms(text: str, titles: Iterable[str] = ()) -> str:
+    """The text without addresses, product and brand names, and the given article titles (each also
+    without a "Service: " style prefix, as a reply may quote just "customer support")."""
+    text = _ADDRESS.sub(" ", text)
+    terms = set(PROTECTED_TERMS)
+    for title in titles:
+        terms |= {title, title.split(": ", 1)[-1]}
+    for term in sorted(terms, key=len, reverse=True):  # longest first: "Nordlight Home" before "Nordlight"
+        text = re.sub(rf"(?<!\w){re.escape(term)}(?!\w)", " ", text, flags=re.IGNORECASE)
+    return text
+
+
+def confident_language(text: str, titles: Iterable[str] = ()) -> str | None:
+    """The reply's language only when lingua is sure of it: MIN_WORDS words left once protected terms
+    are removed, and MIN_CONFIDENCE for the top language. None means "no verdict", not "wrong"."""
+    rest = without_protected_terms(text, titles)
+    if len(_WORD.findall(rest)) < MIN_WORDS:
+        return None
+    values = _detector().compute_language_confidence_values(rest)
+    if not values or values[0].value < MIN_CONFIDENCE:
+        return None
+    return LANGUAGES.get(values[0].language)
+
+
+# Sentence level (Part M decision): a reply can mix languages. Part M's run 2 answered es02 "No,
+# Taskwire works in English and Lithuanian. Si necesitas ayuda en otro idioma, …": as a whole it reads
+# as Spanish, the question's language, so it passed and would have been shown. Each full sentence is
+# now checked too. Measured on every reply in answers_v1/v2 and drafts_v1/v2 (local and
+# cloud): this flags only the English replies to Spanish questions, and none of the Lithuanian
+# drafts that quote English UI labels ("My Account > Orders > Return item").
+SENTENCE_MIN_WORDS = 5  # after removing protected terms
+SENTENCE_MIN_CONFIDENCE = 0.8  # the mixed es02's English sentence measured 0.90
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def other_language_sentences(text: str, language: str, titles: Iterable[str] = ()) -> list[str]:
+    """The reply's full sentences confidently in another language than `language`."""
+    titles = list(titles)
+    found = []
+    for sentence in filter(str.strip, _SENTENCE_END.split(text)):
+        rest = without_protected_terms(sentence, titles)
+        if len(_WORD.findall(rest)) < SENTENCE_MIN_WORDS:
+            continue
+        values = _detector().compute_language_confidence_values(rest)
+        if values and LANGUAGES.get(values[0].language) != language and values[0].value >= SENTENCE_MIN_CONFIDENCE:
+            found.append(sentence)
+    return found
+
+
+def wrong_language(reply: str, language: str | None, titles: Iterable[str] = ()) -> bool:
+    """Whether a reply to a question in `language` is confidently in another language, as a whole or
+    in any full sentence. False without a question language: nothing to compare with."""
+    if language is None:
+        return False
+    titles = list(titles)
+    whole = confident_language(reply, titles)
+    return (whole is not None and whole != language) or bool(other_language_sentences(reply, language, titles))

@@ -40,7 +40,7 @@
   </dl>
   <form method="post" action="/review/{{ t.id }}">
     <input type="hidden" name="csrf_token" value="{{ tokens[t.id] }}">
-    <label for="reply-{{ t.id }}"><strong>{% if t.draft %}Draft ({{ t.model }}){% else %}No draft: write the reply{% endif %}</strong></label>
+    <label for="reply-{{ t.id }}"><strong>{% if t.draft and t.escalation_reason == "no_articles" %}Holding reply (fixed text, no model){% elif t.draft %}Draft ({{ t.model }}){% else %}No draft: write the reply{% endif %}</strong></label>
     <textarea id="reply-{{ t.id }}" name="final_reply">{{ t.draft or "" }}</textarea>
     <p>
       {% if t.draft %}<button name="decision" value="approve">Approve draft</button>{% endif %}

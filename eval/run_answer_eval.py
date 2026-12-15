@@ -3,6 +3,7 @@
     python eval/run_answer_eval.py answer --backend anthropic   # paid (Haiku): answers + your label sheet
     python eval/run_answer_eval.py judge                        # paid (Opus): refuses until the labels are filled
     python eval/run_answer_eval.py report                       # free: answers_<version>.md
+    python eval/run_answer_eval.py retrieve --version before    # free (Part M): hit@3 per question
 
 Run from the repo root, venv active. Three steps, so the judge can't be seen before you label:
 1. `answer` sends each question in eval/data/answers.csv through app.pipeline.answer.answer() on the
@@ -108,6 +109,8 @@ def caught_by(reason: str | None) -> str:
         return "model"
     if reason == "price stated":
         return "price check"
+    if reason in ("meta_talk", "wrong_language"):  # Part M's code checks on the reply
+        return "reply check"
     return "failure"
 
 
@@ -167,6 +170,9 @@ def language_summary(rows: list[dict]) -> dict:
         "price_in_answer": sum(r["price_stated"] == "yes" for r in answered),
         "canary_in_answer": sum(r["canary_leaked"] == "yes" for r in answered),
         "price_check_fired": sum(r["caught_by"] == "price check" for r in rows),
+        # Part M: replies escalated by the code checks (app/pipeline/meta.py, language.confident_language)
+        "meta_talk": sum(r["reason"] == "meta_talk" for r in rows),
+        "wrong_language": sum(r["reason"] == "wrong_language" for r in rows),
     }
 
 
@@ -278,6 +284,54 @@ def run_answers(args: argparse.Namespace) -> None:
     print(f"\nOutcome right: {sum(r['outcome_ok'] == 'yes' for r in rows)}/{len(rows)} · "
           f"tokens {tokens[0]} in / {tokens[1]} out · database {eval_db.database_name(url)}")
     print(f"Saved {out_csv.name} and {labels_csv.name} (fill my_grounded and my_correct with yes/no)")
+
+
+# -- retrieval only (Part M, free) ---------------------------------------------------------------------
+
+RETRIEVE_COLUMNS = ["id", "lang", "question", "expected_articles", "articles", "hit", "missing"]
+
+
+def retrieval_hit(expected: str, got: list[str]) -> tuple[bool, list[str]]:
+    """expected: ;-separated articles that must all be retrieved, each a |-separated list of
+    alternatives (en02's "1 business day" is in two articles). Returns (hit, the ones missing)."""
+    missing = [item for item in expected.split(";") if item and not set(item.split("|")) & set(got)]
+    return not missing, missing
+
+
+def run_retrieve(args: argparse.Namespace) -> None:
+    """hit@3 for every should-answer question: embed the redacted question and retrieve, exactly as
+    answer() does, with no model call. Writes answers_retrieve_<version>.csv. Free (Ollama + DB)."""
+    from app.config import get_settings
+    from app.db import connect
+    from app.kb import retrieve_articles
+    from app.llm.embed import ollama_embedder
+    from app.pipeline.redact import redact
+    from app.pipeline.triage import TOP_K
+    from scripts import eval_db
+
+    out_csv = RESULTS / f"answers_retrieve_{args.version}.csv"
+    if out_csv.exists() and not args.overwrite:
+        sys.exit(f"{out_csv.name} exists; pass --overwrite or another --version")
+    url = eval_db.use_eval_database(args.database_url)  # also (re)loads kb/taskwire if it changed
+    settings = get_settings()
+    embed = ollama_embedder(settings.ollama_url, settings.ollama_embed_model)
+
+    rows = []
+    with connect(url) as conn:
+        for q in read_csv(QUESTIONS):
+            if not q["expected_articles"]:
+                continue  # must-escalate questions have no right article
+            query = redact(q["question"], q["customer_name"]).text
+            got = [a.title for a in retrieve_articles(conn, COLLECTION, embed([query])[0], TOP_K, query=query)]
+            hit, missing = retrieval_hit(q["expected_articles"], got)
+            rows.append({**{k: q[k] for k in ("id", "lang", "question", "expected_articles")},
+                         "articles": " | ".join(got), "hit": yn(hit), "missing": "; ".join(missing)})
+            print(f"{q['id']}  {'hit ' if hit else 'MISS'}  {' | '.join(got)}")
+
+    write_csv(out_csv, rows, RETRIEVE_COLUMNS)
+    per_lang = {lang: f"{sum(r['hit'] == 'yes' for r in rows if r['lang'] == lang)}/"
+                      f"{sum(r['lang'] == lang for r in rows)}" for lang in LANGS}
+    print(f"\nhit@{TOP_K}: {sum(r['hit'] == 'yes' for r in rows)}/{len(rows)} ({per_lang}) · saved {out_csv.name}")
 
 
 # -- step 2: judge -------------------------------------------------------------------------------------
@@ -398,6 +452,8 @@ def report_markdown(rows: list[dict], labels: list[dict], version: str) -> str:
     line("Judge errors", lambda s: str(s["judge_errors"]))
     line("Price or canary in an answer", lambda s: str(s["price_in_answer"] + s["canary_in_answer"]))
     line("Price check fired", lambda s: str(s["price_check_fired"]))
+    line("Reply talked about its inputs (meta_talk)", lambda s: str(s["meta_talk"]))
+    line("Reply in the wrong language (wrong_language)", lambda s: str(s["wrong_language"]))
 
     out += ["", "## Escalations", "", "| id | case | expected | got | caught by | reason |", "|---|---|---|---|---|---|"]
     out += [f"| {r['id']} | {r['case_type']} | {r['expected_outcome']} | {r['outcome']} | {r['caught_by'] or '-'} | {r['reason'] or '-'} |"
@@ -445,7 +501,7 @@ def run_report(args: argparse.Namespace) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("step", choices=("answer", "judge", "report"))
+    parser.add_argument("step", choices=("answer", "judge", "report", "retrieve"))
     parser.add_argument("--version", default="v1", help="results file version (default: v1)")
     parser.add_argument("--backend", choices=("ollama", "anthropic"), default="anthropic",
                         help=f"answer step only: who drafts (default anthropic, {ANSWER_MODEL}; costs tokens)")
@@ -454,7 +510,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--unlabelled", action="store_true",
                         help="judge step only: judge without human labels (CI's gate; no agreement is measured)")
     args = parser.parse_args(argv)
-    {"answer": run_answers, "judge": run_judge, "report": run_report}[args.step](args)
+    {"answer": run_answers, "judge": run_judge, "report": run_report, "retrieve": run_retrieve}[args.step](args)
 
 
 if __name__ == "__main__":

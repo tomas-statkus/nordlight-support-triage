@@ -1,6 +1,7 @@
 """POST /tickets, the ticket API and the review page, on a real Postgres with fake models.
 Marked db: needs TEST_DATABASE_URL (tests/conftest.py)."""
 
+import logging
 import re
 from collections.abc import Iterator
 
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 from app import db
 from app.kb import Article, retrieve, retrieve_articles, upsert_collection
 from app.main import app, get_backends, get_pool
+from app.pipeline.holding import holding_reply
 from tests.conftest import REVIEWER
 from tests.fakes import FakeBackend, backends, labels_json
 
@@ -68,6 +70,15 @@ def get(ticket_id):
     return client.get(f"/tickets/{ticket_id}", auth=REVIEWER).json()
 
 
+def test_a_ticket_logs_its_line_without_personal_data(models, caplog):
+    # Part M: the line reaches the logs (Part L found it missing) and carries IDs and codes only.
+    caplog.set_level(logging.DEBUG)
+    created = post()
+    assert f"ticket {created['id']}: route=local status=pending_review reason=None" in caplog.text
+    for secret in [TICKET["customer_name"], "Rasa", TICKET["customer_email"], TICKET["message"], "curtains"]:
+        assert secret.lower() not in caplog.text.lower()
+
+
 def test_a_ticket_goes_through_and_is_stored_for_review(models):
     created = post()
 
@@ -118,6 +129,20 @@ def test_approve_saves_the_draft_as_it_is(models):
 
     assert response.status_code == 200
     assert (response.json()["status"], response.json()["final_reply"]) == ("approved", "A draft. Nordlight Home support")
+
+
+def test_no_articles_is_stored_escalated_with_the_holding_reply_and_can_be_approved(models, monkeypatch):
+    # Part M: an empty collection (the Part L smoke ticket's case). The holding reply is stored as
+    # the draft of an escalated ticket, labelled as fixed text on the review page, and approvable.
+    monkeypatch.setattr("app.main.KB_COLLECTION", "empty")
+    created = post()
+    assert (created["status"], created["escalation_reason"]) == ("escalated", "no_articles")
+    stored = get(created["id"])
+    assert (stored["draft"], stored["retrieved_titles"]) == (holding_reply("en"), [])
+    assert "Holding reply (fixed text, no model)" in client.get("/review", auth=REVIEWER).text
+
+    response = review(created["id"], decision="approve")
+    assert (response.status_code, response.json()["final_reply"]) == (200, holding_reply("en"))
 
 
 def test_reject_and_unknown_tickets(models):

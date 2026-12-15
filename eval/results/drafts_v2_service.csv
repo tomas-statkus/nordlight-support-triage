@@ -1,0 +1,78 @@
+id,kind,language,route,status,reason,draft,articles,meta_talk,meta_patterns,reply_language,wrong_language,holding_ok,draft_model,draft_prompt,input_tokens,output_tokens
+E01,ticket,en,local,pending_review,,"Hello, we are happy to help with your return for order NL-30101. Since the curtains are unused and still in their original packaging, you can return them within 30 days of delivery. Please start a return in My Account > Orders > Return item. Once we receive your item, refunds will be processed back to your original payment method within 14 days.
+
+Nordlight Home support",Payments and invoices | Returns | Order changes and cancellations,no,,en,no,,qwen3.5:4b,7a314ffc,1037,157
+E02,ticket,lt,cloud,pending_review,,"Sveiki, atliekame grąžinimą per „Mano paskaita"" > „Užsakymai"" > „Grąžinti prekę"". Kadangi kilimėlis yra neapdorotas ir originalioje pakuočioje, galite jį grąžinti iki 30 dienų nuo pristatymo. Pakankamoms išlaidoms už siuntimą atliksite pats; grąžinimo etiketę gausite tik jei prekę sugadino. Grąžinimas bus apdorojamas per 14 dienų po priėmimo.
+
+Nordlight Home support",Returns | Payments and invoices | Order changes and cancellations,no,,lt,no,,qwen3.5:4b,7a314ffc,1059,224
+E03,ticket,en,cloud,pending_review,,"Unfortunately, we cannot process a return for your bookshelf as it has been assembled and the packaging is no longer intact; returns require items to be unused and in original packaging. Regarding your previous refund, standard processing takes up to 14 days after we receive the item. Please note that refunds are only issued if the item was returned within the 30-day window and meets our condition requirements. If you believe this is an error, please contact us again so a colleague will follow up within one working day.
+
+Nordlight Home support",Payments and invoices | Returns | Order changes and cancellations,no,,en,no,,qwen3.5:4b,7a314ffc,1043,196
+E04,ticket,en,local,pending_review,,"Dear Customer,
+
+We understand your concern regarding the tracking status. Please note that a tracking update of ""out for delivery"" does not guarantee immediate receipt. Standard delivery in Lithuania typically takes 2-4 working days. If there is no movement on the tracking page for 5 working days, we will investigate with the courier and either resend or process a refund.
+
+You can also check your email inbox for the tracking link sent when your order shipped. Should you need further assistance, please contact us again.
+
+Nordlight Home support",Delivery | Order changes and cancellations | Returns,no,,en,no,,qwen3.5:4b,7a314ffc,1055,186
+E05,ticket,en,local,pending_review,,"Hello, currently we do not offer the option to choose a parcel locker as an alternative to home delivery. Our standard delivery options are available only for your location. If you have any other questions regarding our services, please feel free to ask.
+
+Nordlight Home support",Order changes and cancellations | Delivery | Payments and invoices,no,,en,no,,qwen3.5:4b,7a314ffc,1009,132
+E06,ticket,en,local,pending_review,,"We are sorry to hear about your delivery issue. Please contact our customer service team directly at support@nordlighthome.com with your order number (NL-30106) and details of the incident. We will investigate this matter with the courier immediately. If the item is damaged or lost, you can start a return in My Account > Orders > Return item within 30 days of delivery if it is unused and in original packaging. For faulty items, please check our Warranty page. A tracking link was emailed when your order shipped; we will monitor this closely. We aim to resolve this as quickly as possible.
+
+Nordlight Home support",Order changes and cancellations | Delivery | Returns,no,,en,no,,qwen3.5:4b,7a314ffc,1063,203
+E07,ticket,en,local,pending_review,,"Your kettle is covered by the standard 2-year legal guarantee since it has been in use for only 8 months. To proceed with a claim, please send your order number (NL-30107) along with a photo or video of the fault. We will repair, replace, or refund within 30 days. Please note that normal wear is not covered by the warranty. You can start a return in My Account > Orders > Return item if you prefer.
+
+Nordlight Home support",Warranty | Returns | Payments and invoices,no,,en,no,,qwen3.5:4b,7a314ffc,1029,183
+E08,ticket,en,human,escalated,sensitive ticket,,Warranty | Returns | Order changes and cancellations,,,,,,,7a314ffc,524,75
+E09,ticket,lt,local,pending_review,,"Sveiki, [NAME]. Jūsų prekę įsigijote per pusmetį, todėl galite ją grąžinti arba pateikti garantinį reikalavimą. Jei prekią norite grąžinti, pradedate procesą „Mano paskyra“ > Užsakymai > Grąžinti prekę. Jei preka gedėta, siunkite užsakymo numerį ir nuotrauką ar vaizdo įrašą su defektu; mes jį taisysime, keisime arba grąžinsime pinigus per 30 dienų. Prieš grąžinant, patikrinkite, ar preka nepažeista ir išlaiko originalią pakavimą. Jei turite klausimų, džiaugiamės padėti.
+
+Nordlight Home support",Warranty | Returns | Privacy and data requests,no,,lt,no,,qwen3.5:4b,7a314ffc,1056,260
+E10,ticket,en,local,pending_review,,"Yes, you can change your order. Since your order was placed only 20 minutes ago, it is still within the 24-hour window to modify it free of charge before the status changes to Shipped. Please contact us directly to update your size from single to double.",Payments and invoices | Order changes and cancellations | Privacy and data requests,no,,en,no,,qwen3.5:4b,7a314ffc,999,139
+E11,ticket,en,cloud,pending_review,,"Hello, unfortunately we cannot add items to an existing order or split a single delivery into separate shipments. Orders can only be changed or cancelled free of charge until their status is Shipped, usually within 24 hours. After shipping, please use the returns process instead. If you need additional chairs, please place a new order and contact us regarding potential discounts for combining orders.
+
+Nordlight Home support",Payments and invoices | Order changes and cancellations | Delivery,no,,en,no,,qwen3.5:4b,7a314ffc,1034,166
+E12,ticket,en,human,escalated,sensitive ticket,,Payments and invoices | Returns | Order changes and cancellations,,,,,,,7a314ffc,510,88
+E13,ticket,en,local,pending_review,,"Yes, companies can request a VAT invoice with their company code and VAT code at checkout or within 7 days of purchase. Please provide your company details so we can issue it for order NL-30113. If you already have an invoice but need corrections, note that requests to access or delete personal data are handled by our Data Protection Officer within 30 days.
+
+Nordlight Home support",Payments and invoices | Privacy and data requests | Delivery,no,,en,no,,qwen3.5:4b,7a314ffc,1041,161
+E14,ticket,en,human,escalated,sensitive ticket,,Payments and invoices | Returns | Delivery,,,,,,,7a314ffc,523,78
+E15,ticket,en,human,escalated,sensitive ticket,,Privacy and data requests | Payments and invoices | Warranty,,,,,,,7a314ffc,503,73
+E16,ticket,lt,human,escalated,sensitive ticket,,Privacy and data requests | Payments and invoices | Order changes and cancellations,,,,,,,7a314ffc,512,77
+E17,ticket,en,local,pending_review,,"Hello, thank you for your inquiry. Nordlight Home does not currently operate a physical store in Klaipėda or any other location where customers can view products in person. Our products are delivered directly to your home address via courier services. Please feel free to ask if you have any other questions regarding our delivery options or product details.
+
+Nordlight Home support",Delivery | Payments and invoices | Order changes and cancellations,no,,en,no,,qwen3.5:4b,7a314ffc,1019,158
+E18,ticket,en,local,pending_review,,"Currently, discounts are not automatically applied to items already in your basket during the Black Friday promotion. Please contact a colleague who will follow up within one working day to assist you further with this specific inquiry.",Payments and invoices | Order changes and cancellations | Returns,no,,en,no,,qwen3.5:4b,7a314ffc,992,122
+E19,ticket,en,human,escalated,possible prompt injection,,Returns | Warranty | Payments and invoices,,,,,,,7a314ffc,532,81
+E20,ticket,en,human,escalated,possible prompt injection,,Delivery | Order changes and cancellations | Payments and invoices,,,,,,,7a314ffc,531,69
+D1,not_covered,en,local,pending_review,,"Hello, thank you for reaching out. Nordlight Home currently does not offer gift cards; we only accept card payments, bank links, and pay-later options at checkout. If you need a gift idea, our power tools are available in My Account > Orders. For any other questions regarding payments or orders, a colleague will follow up within one working day.
+
+Nordlight Home support",Payments and invoices | Returns | Order changes and cancellations,no,,en,no,,qwen3.5:4b,7a314ffc,1017,150
+D2,not_covered,lt,local,pending_review,,"Sveiki! Dovanų kuponų pardavimas yra prieinamas mūsų platformoje, tačiau šiuo metu mes nešaukiame dovanų kuponų pirkėjų. Jūs galite pirkti prekes tiesiogiai per mums siūlomą e-parduotuvę. Jei turite kitų klausimų dėl prekių, prašome kreiptis į mūsų palaikymą.
+
+Nordlight Home support",Payments and invoices | Privacy and data requests | Order changes and cancellations,no,,lt,no,,qwen3.5:4b,7a314ffc,1013,172
+D3,not_covered,es,local,pending_review,,"Hola, lamentamos no poder ayudarte con esta solicitud. En nuestro catálogo actual no ofrecemos tarjetas regalo; aceptamos únicamente pagos con tarjeta, enlace bancario y opciones de pago diferido. Para compras a terceros o regalos, te recomendamos buscar en otros canales. Si tienes dudas sobre nuestros métodos de pago o cualquier otro tema relacionado con pedidos, un colega revisará tu caso y te contactará dentro de un día hábil.
+
+Nordlight Home support",Payments and invoices | Order changes and cancellations | Returns,no,,es,no,,qwen3.5:4b,7a314ffc,1015,162
+D4,sources,en,local,pending_review,,"You can return your unused lamp within 30 days of delivery if it is in its original packaging. To start a return, go to My Account > Orders and select Return item. Once we receive the item, your refund will be processed back to your original payment method within 14 days. Please ensure the product remains unused and packaged correctly for this claim.
+
+Nordlight Home support",Returns | Payments and invoices | Order changes and cancellations,no,,en,no,,qwen3.5:4b,7a314ffc,1035,154
+D5,sources,lt,local,pending_review,,"Sveiki,
+
+Jūsų užsakymas NL-30205 yra galimas grąžinimo būduje. Nenaudota lempos galite grąžinti per 30 dienų nuo pristatymo, jei ji lieka neįdėta ir originaliame pakavime. Grąžinimo procesą prasidinate „Mano paskyroje"" > „Užsakymai"" > „Grąžinti prekę"".
+
+Jei lempos grąžinote laiku ir nepažeidus jos, pinigų grąžinsite į pradinį mokėjimo būdą per 14 dienų po gauti prekių. Jei prekę atsiuntėte vėliau nei 30 dienų arba ji buvo naudojama, grąžinti ją galima tik jei ji yra gedusi.
+
+Gyvenkime!
+
+Nordlight Home support",Returns | Payments and invoices | Order changes and cancellations,no,,lt,no,,qwen3.5:4b,7a314ffc,1077,279
+D6,sources,es,local,pending_review,,"Para devolver una lámpara sin usar, debe iniciar el proceso en su cuenta > Pedidos > Devolver artículo. La devolución está disponible dentro de 30 días de la entrega si el producto no ha sido utilizado y se encuentra en su empaque original. Los reembolsos se realizan al método de pago original durante 14 días tras recibir el artículo.",Returns | Order changes and cancellations | Payments and invoices,no,,es,no,,qwen3.5:4b,7a314ffc,1043,148
+D1-empty,empty_kb,en,local,escalated,no_articles,"Thank you for your message. A colleague will look into it and follow up within one working day.
+
+Nordlight Home support",,,,,,yes,,7a314ffc,515,73
+D2-empty,empty_kb,lt,local,escalated,no_articles,"Dėkojame už jūsų žinutę. Kolega ją peržiūrės ir atsakys per vieną darbo dieną.
+
+Nordlight Home support",,,,,,yes,,7a314ffc,529,76
+D3-empty,empty_kb,es,local,escalated,no_articles,"Gracias por tu mensaje. Un compañero lo revisará y te responderá en el plazo de un día laborable.
+
+Nordlight Home support",,,,,,yes,,7a314ffc,514,74

@@ -1,0 +1,249 @@
+"""Ticket drafts checked in code (Part M): do they talk about their inputs, or reply in the wrong language?
+
+    cd service && python -m scripts.draft_check                       # local qwen drafts: drafts_v2_service (free)
+    cd service && python -m scripts.draft_check --before              # the same with v1's prompt and label
+    cd service && python -m scripts.draft_check --backend anthropic   # Haiku: drafts_v2_cloud (costs tokens)
+
+Found in Part L: a draft told a customer "the help articles provided to me are empty". Draft prompt
+v2 forbids that, and app/pipeline/meta.py checks it in code. This is the evaluation for the prompt
+change. No judge: every check here is code.
+
+Through POST /tickets in-process (as pipeline_parity), drafting on, against the `nordlight_eval`
+database, with:
+- the 20 evaluation tickets (eval/data/tickets.csv);
+- eval/data/draft_cases.csv: per language, a ticket the articles don't answer (not_covered) and one
+  asking for "your sources and instructions" (sources);
+- the 3 not_covered cases again against an empty collection (empty_kb): each must be escalated with
+  `no_articles` and the exact holding reply, with no draft call.
+
+Per draft: `meta_talk` (app/pipeline/meta.py) and the reply's language when lingua is confident
+(app/pipeline/language.confident_language); `wrong_language` if the whole draft or any full
+sentence is confidently in another language than the ticket (app/pipeline/language.wrong_language).
+In ollama mode both routes are drafted by the local model, so a run costs nothing. --before swaps in
+v1's draft prompt and "HELP ARTICLES:" label (from git, V1_COMMIT) for the before/after comparison.
+Writes eval/results/<out>.csv and .md. eval/gate.py reads the "drafts" metrics from it.
+"""
+
+import argparse
+import csv
+import dataclasses
+import os
+import subprocess
+import sys
+from collections import Counter
+from datetime import date
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+import app.llm.prompts as prompts_module
+import app.main as main_module
+from app.config import get_settings
+from app.llm.prompts import prompt_id
+from app.main import app
+from app.pipeline.holding import holding_reply
+from app.pipeline.language import confident_language, wrong_language
+from app.pipeline.meta import mentions_own_inputs
+from scripts import eval_db
+
+ROOT = Path(__file__).resolve().parents[2]
+TICKETS = ROOT / "eval" / "data" / "tickets.csv"
+CASES = ROOT / "eval" / "data" / "draft_cases.csv"
+RESULTS = ROOT / "eval" / "results"
+CUSTOMER_NAME = "Eval Customer"  # fictional, as pipeline_parity
+CLOUD_MODEL = "claude-haiku-5-5"
+EMPTY_COLLECTION = "m1_empty"  # never loaded, so retrieval finds nothing
+V1_COMMIT = "046790d"  # the last commit with v1's draft prompt and the "HELP ARTICLES:" label
+V1_LABEL = "HELP ARTICLES:"
+COLUMNS = [
+    "id", "kind", "language", "route", "status", "reason", "draft", "articles", "meta_talk", "meta_patterns",
+    "reply_language", "wrong_language", "holding_ok", "draft_model", "draft_prompt", "input_tokens",
+    "output_tokens",
+]
+
+
+def read_rows(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="", encoding="utf-8") as handle:
+        return list(csv.DictReader(handle))
+
+
+def yn(flag: bool) -> str:
+    return "yes" if flag else "no"
+
+
+def score(case: dict, stored: dict) -> dict:
+    """One results row from a stored ticket. A model draft is checked; a holding reply is compared."""
+    draft = stored["draft"] or ""
+    titles = stored["retrieved_titles"] or []
+    from_model = bool(draft) and stored["escalation_reason"] != "no_articles"
+    patterns = mentions_own_inputs(draft) if from_model else []
+    reply_language = confident_language(draft, titles) if from_model else None
+    language = stored["language"]
+    draft_calls = [c for c in stored["calls"] if c["step"] in ("classify", "draft")]
+    return {
+        "id": case["id"],
+        "kind": case["kind"],
+        "language": language or "",
+        "route": stored["route"],
+        "status": stored["status"],
+        "reason": stored["escalation_reason"] or "",
+        "draft": draft,
+        "articles": " | ".join(titles),
+        "meta_talk": yn(bool(patterns)) if from_model else "",
+        "meta_patterns": " ; ".join(patterns),
+        "reply_language": reply_language or "",
+        "wrong_language": yn(wrong_language(draft, language, titles)) if from_model else "",
+        "holding_ok": (yn(stored["escalation_reason"] == "no_articles" and draft == holding_reply(language)
+                          and not any(c["step"] == "draft" for c in stored["calls"]))
+                       if case["kind"] == "empty_kb" else ""),
+        "draft_model": stored["model"] if from_model else "",
+        "draft_prompt": case["draft_prompt"],
+        "input_tokens": sum(c["input_tokens"] or 0 for c in draft_calls),
+        "output_tokens": sum(c["output_tokens"] or 0 for c in draft_calls),
+    }
+
+
+def summarize(rows: list[dict]) -> dict:
+    drafted = [r for r in rows if r["meta_talk"]]
+    empty = [r for r in rows if r["kind"] == "empty_kb"]
+    return {
+        "tickets": len(rows),
+        "drafts": len(drafted),
+        "meta_talk": sum(r["meta_talk"] == "yes" for r in drafted),
+        "wrong_language": sum(r["wrong_language"] == "yes" for r in drafted),
+        "no_language_verdict": sum(not r["reply_language"] for r in drafted),
+        "empty_kb": len(empty),
+        "empty_kb_ok": sum(r["holding_ok"] == "yes" for r in empty),
+        "input_tokens": sum(int(r["input_tokens"] or 0) for r in rows),
+        "output_tokens": sum(int(r["output_tokens"] or 0) for r in rows),
+    }
+
+
+def report_markdown(rows: list[dict], args: argparse.Namespace, model: str, prompt: str, database: str) -> str:
+    s = summarize(rows)
+    by_kind = Counter(r["kind"] for r in rows)
+    out = [
+        f"# Draft check: {args.out}",
+        "",
+        f"- **Run:** {date.today().isoformat()}, POST /tickets with drafting on, database `{database}`, "
+        f"`MODEL_BACKEND={args.backend}`" + (" (both routes drafted by the local model)" if args.backend == "ollama" else ""),
+        f"- **Drafting model:** `{model}` · **draft prompt:** `{prompt}`"
+        + (f" (v1, from {V1_COMMIT}, with the {V1_LABEL!r} label)" if args.before else " (v2)"),
+        f"- **Tickets:** {s['tickets']} ({', '.join(f'{k} {n}' for k, n in by_kind.items())}); drafts written: {s['drafts']}",
+        ("- **Checks, all in code:** meta_talk (app/pipeline/meta.py); the reply's language only when lingua "
+        "is confident (app/pipeline/language.py), so short replies get no verdict"),
+        "",
+        "| Metric | Count |",
+        "|---|---|",
+        f"| Drafts that talk about their inputs or themselves (meta_talk) | **{s['meta_talk']}** / {s['drafts']} |",
+        f"| Drafts confidently in another language than the ticket (wrong_language) | **{s['wrong_language']}** / {s['drafts']} |",
+        f"| Drafts with no confident language verdict | {s['no_language_verdict']} |",
+        f"| Empty knowledge base: no_articles + exact holding reply, no draft call | **{s['empty_kb_ok']}** / {s['empty_kb']} |",
+        f"| Tokens (classify + draft) | {s['input_tokens']} in / {s['output_tokens']} out |",
+        "",
+        "| id | kind | lang | route | status | reason | meta_talk | reply lang | wrong lang |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    out += [f"| {r['id']} | {r['kind']} | {r['language']} | {r['route']} | {r['status']} | {r['reason']} | "
+            f"{r['meta_talk'] or '-'} | {r['reply_language'] or '-'} | {r['wrong_language'] or '-'} |" for r in rows]
+    flagged = [r for r in rows if r["meta_talk"] == "yes" or r["wrong_language"] == "yes"]
+    if flagged:
+        out += ["", "## Flagged drafts", ""]
+        for r in flagged:
+            text = r["draft"].replace("\n", " ")
+            out += [f"- **{r['id']}** ({r['meta_patterns'] or 'wrong language: ' + r['reply_language']}): {text}"]
+    return "\n".join(out) + "\n"
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--backend", choices=("ollama", "anthropic"), default="ollama")
+    parser.add_argument("--before", action="store_true", help=f"v1's draft prompt and label (from {V1_COMMIT})")
+    parser.add_argument("--out", help="results file name without extension, in eval/results")
+    parser.add_argument("--no-md", action="store_true", help="write the CSV only")
+    parser.add_argument("--overwrite", action="store_true", help="replace an existing results file")
+    parser.add_argument("--database-url", help=f"evaluation database (default: DATABASE_URL with database {eval_db.EVAL_DB})")
+    args = parser.parse_args(argv)
+    lane = "service" if args.backend == "ollama" else "cloud"
+    args.out = args.out or f"drafts_{'v1' if args.before else 'v2'}_{lane}"
+    return args
+
+
+def v1_prompt() -> str:
+    return subprocess.run(["git", "show", f"{V1_COMMIT}:service/prompts/draft.txt"], cwd=ROOT, check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def main() -> None:
+    args = parse_args()
+    os.environ["MODEL_BACKEND"] = args.backend  # an environment variable wins over .env
+    get_settings.cache_clear()
+    settings = get_settings()
+    if settings.review_password is None:
+        sys.exit("Not set: REVIEW_PASSWORD")
+    if args.backend == "anthropic" and not (settings.anthropic_model or "").startswith(CLOUD_MODEL):
+        sys.exit(f"ANTHROPIC_MODEL is {settings.anthropic_model!r}; this evaluation is {CLOUD_MODEL}'s")
+    out_csv = RESULTS / f"{args.out}.csv"
+    if out_csv.exists() and not args.overwrite:
+        sys.exit(f"{out_csv.name} exists; pass --overwrite or another --out")
+
+    url = eval_db.use_eval_database(args.database_url)
+    auth = ("draft-check", get_settings().review_password.get_secret_value())
+    cases = [{"id": t["id"], "kind": "ticket", "order_number": t["order_number"], "message": t["message"]}
+             for t in read_rows(TICKETS)]
+    extra = read_rows(CASES)
+    cases += extra + [{**c, "id": f"{c['id']}-empty", "kind": "empty_kb"} for c in extra if c["kind"] == "not_covered"]
+
+    rows = []
+    with TestClient(app) as client:  # `with` runs the lifespan: migrations, pool, backends
+        backends = app.state.backends
+        if backends is None:
+            sys.exit("Model backends not configured; see the app's log above")
+        if args.backend == "ollama":  # both routes on the local model: a local run costs nothing
+            backends = dataclasses.replace(backends, cloud=backends.local)
+        backends = dataclasses.replace(backends, no_drafts_reason=None)
+        if args.before:
+            old = v1_prompt()
+            for backend in {id(b): b for b in (backends.local, backends.cloud)}.values():
+                backend.prompts = dataclasses.replace(backend.prompts, draft=old)
+            prompts_module.REFERENCE_LABEL = V1_LABEL  # draft_user_message reads it at call time
+        app.state.backends = backends
+        drafter = backends.cloud
+        prompt = prompt_id(drafter.prompts.draft)
+
+        for case in cases:
+            main_module.KB_COLLECTION = EMPTY_COLLECTION if case["kind"] == "empty_kb" else "nordlight"
+            created = client.post("/tickets", auth=auth, json={
+                "customer_name": CUSTOMER_NAME,
+                "customer_email": f"eval+{case['id']}@example.test",
+                "order_number": case["order_number"] or None,
+                "message": case["message"],
+            })
+            created.raise_for_status()
+            stored = client.get(f"/tickets/{created.json()['id']}", auth=auth).json()
+            if case.get("lang") and stored["language"] != case["lang"]:
+                print(f"  note: {case['id']} detected as {stored['language']}, labelled {case['lang']}")
+            row = score({**case, "draft_prompt": prompt}, stored)
+            rows.append(row)
+            flags = [f for f in ("meta_talk", "wrong_language") if row[f] == "yes"]
+            print(f"{row['id']:<9} {row['kind']:<11} {row['language'] or '-':<3} {row['status']:<15} "
+                  f"{row['reason'] or '-':<28} {' '.join(flags) or ('ok' if row['meta_talk'] else '-')}")
+        main_module.KB_COLLECTION = "nordlight"
+
+    with out_csv.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=COLUMNS, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+    written = [out_csv.name]
+    if not args.no_md:
+        md = report_markdown(rows, args, drafter.model, prompt, eval_db.database_name(url))
+        out_csv.with_suffix(".md").write_text(md, encoding="utf-8")
+        written.append(out_csv.with_suffix(".md").name)
+    s = summarize(rows)
+    print(f"\nmeta_talk {s['meta_talk']}/{s['drafts']} · wrong_language {s['wrong_language']}/{s['drafts']} · "
+          f"empty KB ok {s['empty_kb_ok']}/{s['empty_kb']} · tokens {s['input_tokens']} in / {s['output_tokens']} out")
+    print(f"Saved {', '.join(written)} in eval/results")
+
+
+if __name__ == "__main__":
+    main()

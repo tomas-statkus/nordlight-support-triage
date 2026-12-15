@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pydantic import ValidationError
 
 from app.llm.prompts import Prompts
+from app.log import log_unexpected
 from app.schemas import Labels
 
 logger = logging.getLogger(__name__)
@@ -120,8 +121,10 @@ class ModelBackend(ABC):
         except ModelCallFailed as failure:
             logger.warning("classify failed closed: %s", failure.reason)
             return Classification(FAIL_CLOSED, call_stats(failure.usage, started), True, failure.reason)
-        except Exception as error:  # anything else is a bug, but the ticket must still reach a person
-            logger.exception("classify failed closed on an unexpected %s", type(error).__name__)
+        # Anything else is a bug, but the ticket must still reach a person. Logged by log_unexpected
+        # (type and frames, never the message, which can quote the ticket).
+        except Exception as error:  # noqa: BLE001
+            log_unexpected(logger, "classify failed closed", error)
             reason = f"unexpected error ({type(error).__name__})"
             return Classification(FAIL_CLOSED, call_stats(Usage(self.model), started), True, reason)
         try:
@@ -140,8 +143,8 @@ class ModelBackend(ABC):
         except ModelCallFailed as failure:
             logger.warning("draft failed: %s", failure.reason)
             return DraftResult(None, call_stats(failure.usage, started), failure.reason)
-        except Exception as error:
-            logger.exception("draft failed on an unexpected %s", type(error).__name__)
+        except Exception as error:  # noqa: BLE001  logged by log_unexpected, as in classify
+            log_unexpected(logger, "draft failed", error)
             reason = f"unexpected error ({type(error).__name__})"
             return DraftResult(None, call_stats(Usage(self.model), started), reason)
         if not text.strip():

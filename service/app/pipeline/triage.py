@@ -15,7 +15,9 @@ Escalation reasons. n8n's three are kept verbatim and in n8n's order of preceden
 "PII guard blocked the cloud call: <kinds>" > "possible prompt injection" > "sensitive ticket".
 Part E adds reasons for outcomes v1 had no path for (each one escalates rather than quietly using
 another model): "classification failed: <why>", "retrieval failed", "cloud backend not configured",
-"draft failed: <why>". Evaluation runs (Part G) switch drafting off with Backends.no_drafts_reason
+"draft failed: <why>". Part M adds `no_articles` (retrieval worked but found nothing): no draft
+is tried and the stored draft is a fixed holding reply (app/pipeline/holding.py), and `meta_talk`:
+a draft that mentions its articles, instructions or itself is kept but escalated. Evaluation runs (Part G) switch drafting off with Backends.no_drafts_reason
 ("eval run: drafting disabled"); the app never does.
 
 `route` is always the router's decision. When a draft can't be written, the ticket keeps its route
@@ -31,7 +33,9 @@ from app.llm import Backends
 from app.llm.base import CallStats, TicketText
 from app.llm.prompts import CLASSIFY_PROMPT_ID
 from app.pipeline.guard import BLOCKED_PREFIX
+from app.pipeline.holding import holding_reply
 from app.pipeline.language import detect_language
+from app.pipeline.meta import mentions_own_inputs
 from app.pipeline.redact import redact
 from app.pipeline.rules import Route, apply_rules, route
 from app.schemas import Labels, Ticket
@@ -39,7 +43,11 @@ from app.schemas import Labels, Ticket
 logger = logging.getLogger(__name__)
 
 KB_COLLECTION = "nordlight"  # Part P makes the collection configurable
+TICKET_BRAND = "nordlight"  # who the ticket pipeline's fixed replies are signed by (app/brands.py)
 TOP_K = 3
+# Part M's new reasons are snake_case codes; Part O converts the older phrases (README Known issues).
+NO_ARTICLES = "no_articles"
+META_TALK = "meta_talk"  # the reply talks about its articles, instructions or itself (app/pipeline/meta.py)
 
 # Takes the query text and its embedding (hybrid search needs both); returns the best articles.
 # The app passes a function that uses the connection pool; tests pass a fake.
@@ -82,7 +90,9 @@ class Triaged:
 
     @property
     def status(self) -> str:
-        return "pending_review" if self.draft is not None else "escalated"
+        """Escalated whenever there is a reason, even with a draft (Part M: the no_articles holding
+        reply); pending_review means a model's draft with nothing flagged."""
+        return "escalated" if self.escalation_reason is not None else "pending_review"
 
     def calls_json(self) -> list[dict]:
         return [asdict(call) for call in self.calls]
@@ -148,6 +158,8 @@ def process(ticket: Ticket, backends: Backends, retrieve: Retrieve) -> Triaged:
         drafter = backends.cloud if decided == "cloud" else backends.local
         if articles is None:
             reason = "retrieval failed"
+        elif not articles:  # Part M: nothing to answer from, so no model call; a fixed reply instead
+            reason, draft = NO_ARTICLES, holding_reply(language, TICKET_BRAND)
         elif backends.no_drafts_reason is not None:
             reason = backends.no_drafts_reason
         elif drafter is None:
@@ -159,6 +171,8 @@ def process(ticket: Ticket, backends: Backends, retrieve: Retrieve) -> Triaged:
                 reason = draft_failure_reason(result.reason)
             else:
                 draft, draft_model = result.text, result.stats.model
+                if mentions_own_inputs(draft):  # kept for the reviewer, who rewrites it
+                    reason = META_TALK
 
     # 8. The caller stores it as pending_review (a draft to check) or escalated (a person writes it).
     return Triaged(

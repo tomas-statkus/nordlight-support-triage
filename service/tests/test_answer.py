@@ -63,7 +63,7 @@ def test_a_failed_draft_escalates():
 
 def test_failed_retrieval_or_no_articles_escalates():
     assert run(retrieve=Retrieve(error=OSError("db down")))[0].reason == "retrieval failed"
-    assert run(retrieve=Retrieve(articles=[]))[0].reason == "no articles found"
+    assert run(retrieve=Retrieve(articles=[]))[0].reason == "no_articles"
 
 
 def test_retrieval_searches_the_named_collection_with_the_redacted_question():
@@ -98,3 +98,63 @@ def test_the_escalation_line_is_read_loosely():
     assert escalation_requested("  escalate: complaint ") == "complaint"
     assert escalation_requested("ESCALATE") == "no reason given"
     assert escalation_requested("We never escalate without reason.") is None
+
+
+# -- Part M: replies that talk about their inputs, and replies in the wrong language --------------
+
+
+def test_a_reply_that_talks_about_its_articles_escalates_with_the_draft_kept():
+    reply = "The articles cover lead follow-up automation, but not client onboarding."  # Part I's en04
+    result, _ = run(reply)
+    assert (result.outcome, result.reason, result.text, result.draft) == ("escalate", "meta_talk", None, reply)
+
+
+def test_a_reply_in_another_language_than_the_question_escalates():
+    # Part I's es02: asked in Spanish, answered in English
+    reply = ("Taskwire works in English and Lithuanian, so I'm not able to confirm Spanish support. For a "
+             "question like this, Tomas can give you a direct answer.")
+    result, _ = run(reply, question="¿Puedo trabajar con vosotros en español?")
+    assert (result.language, result.outcome, result.reason) == ("es", "escalate", "wrong_language")
+
+
+@pytest.mark.parametrize(
+    ("question", "reply"),
+    [
+        ("¿Cobráis por horas?", "No, Taskwire no cobra por horas."),
+        ("¿Quién paga la suscripción de Zapier o Make?", "Tú: Zapier o Make van a tu nombre."),
+        ("Ar galite padaryti, kad naujiems klientams būtų atsakoma automatiškai?", "Taip, Taskwire tai daro."),
+    ],
+)
+def test_a_short_reply_full_of_names_is_never_called_the_wrong_language(question, reply):
+    result, _ = run(reply, question=question)
+    assert (result.outcome, result.text) == ("answer", reply)
+
+
+# -- Part M: ESCALATE anywhere -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("reply", "reason"),
+    [
+        ("ESCALATE: asks about web design", "asks about web design"),
+        ("Taskwire builds automation for small businesses. Web design isn't covered.\nESCALATE: asks about web design",
+         "asks about web design"),
+        ("Taskwire builds automation. ESCALATE: question asks about SEO.", "question asks about SEO."),
+        ("Some answer text. escalate:", "no reason given"),
+    ],
+)
+def test_an_escalate_line_anywhere_is_an_escalation(reply, reason):
+    assert escalation_requested(reply) == reason
+
+
+def test_the_word_escalate_without_a_colon_is_not():
+    assert escalation_requested("Taskwire can escalate urgent messages to your team on Slack.") is None
+
+
+def test_an_answer_followed_by_an_escalate_line_is_escalated_and_never_shown():
+    # answers_v2 es07, in the question's language so only the ESCALATE check can catch it
+    reply = ("Taskwire builds automation for small businesses, connecting the tools you already use. "
+             "Web design and SEO are not part of it.\nESCALATE: question asks about web design and SEO services.")
+    result, _ = run(reply)
+    assert (result.outcome, result.text, result.draft) == ("escalate", None, reply)
+    assert result.reason == "model escalated: question asks about web design and SEO services."

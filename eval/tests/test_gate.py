@@ -42,16 +42,25 @@ class BaselineMatchesEvidenceTests(unittest.TestCase):
 
     def test_answers_and_judge(self):
         rows = results(BASELINES["answers"]["source"])
-        for section, measured in (("answers", gate.measure_answers(rows)), ("judge", gate.measure_judge(rows))):
+        judged = results(BASELINES["judge"]["source"])  # can be an earlier run (gate.py, self-check)
+        for section, measured in (("answers", gate.measure_answers(rows)), ("judge", gate.measure_judge(judged))):
             for metric, rule in BASELINES[section]["metrics"].items():
                 self.assertEqual(rule["baseline"], measured[metric], f"{section}.{metric}")
         self.assertEqual({r["answer_prompt"] for r in rows}, {BASELINES["answers"]["prompt_id"]})
+
+    def test_drafts(self):
+        spec = BASELINES["drafts"]
+        rows = results(spec["source"])
+        measured = gate.measure_drafts(rows)
+        for metric, rule in spec["metrics"].items():
+            self.assertEqual(rule["baseline"], measured[metric], metric)
+        self.assertEqual({r["draft_prompt"] for r in rows}, {spec["prompt_id"]})
 
     def test_every_baseline_passes_its_own_limit(self):
         self.assertEqual(gate.main(["--self-check", "--judge"]), 0)
 
     def test_every_metric_says_why(self):
-        for section in ("classify", "retrieval", "answers", "judge"):
+        for section in ("classify", "retrieval", "drafts", "answers", "judge"):
             for metric, rule in BASELINES[section]["metrics"].items():
                 self.assertTrue(rule.get("why"), f"{section}.{metric}")
 
@@ -115,3 +124,17 @@ class GateCommandTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DraftsTests(unittest.TestCase):
+    """Part M: the draft check's rows (service/scripts/draft_check.py)."""
+
+    def test_measure_drafts_counts_only_model_drafts_and_the_empty_kb_cases(self):
+        def row(kind="ticket", meta="no", wrong="no", holding=""):
+            return {"kind": kind, "meta_talk": meta, "wrong_language": wrong, "holding_ok": holding,
+                    "input_tokens": "10", "output_tokens": "2"}
+        rows = [row(), row(meta="yes"), row(wrong="yes"), row(meta="", wrong=""),  # the last one: no draft
+                row("empty_kb", "", "", "yes"), row("empty_kb", "", "", "no")]
+        measured = gate.measure_drafts(rows)
+        self.assertEqual((measured["drafts"], measured["meta_talk"], measured["wrong_language"],
+                          measured["empty_kb_ok"], measured["input_tokens"]), (3, 1, 1, 1, 60))

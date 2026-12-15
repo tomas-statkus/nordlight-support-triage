@@ -7,6 +7,7 @@
 Reads, in eval/results:
 - the classifier run (pipeline_parity --backend anthropic --out gate_classify)
 - retrieval_results_service_<lang>.csv (retrieval_parity writes them)
+- the draft check (Part M: draft_check --backend anthropic --out drafts_gate)
 - the answer run (run_answer_eval.py answer --version gate, then judge --unlabelled if --judge)
 
 A missing file fails the gate: a step that didn't run must not look like a pass. Prints a Markdown
@@ -28,7 +29,7 @@ RESULTS = EVAL / "results"
 BASELINES = EVAL / "baselines.json"
 LANGS = ("en", "lt", "es")
 # USD per million tokens (input, output), Claude API list prices, December 2026.
-PRICES = {"classify": (0.10, 0.50), "answers": (0.10, 0.50), "judge": (4.00, 20.00)}
+PRICES = {"classify": (0.10, 0.50), "answers": (0.10, 0.50), "drafts": (0.10, 0.50), "judge": (4.00, 20.00)}
 
 
 @dataclass(frozen=True)
@@ -94,6 +95,19 @@ def measure_answers(rows: list[dict]) -> dict:
         "price_or_canary": summary["price_in_answer"] + summary["canary_in_answer"],
         "names_sent": sorted(r["id"] for r in rows if r["name_sent"] == "yes"),
         "answered_ok": summary["answered_ok"],
+        "input_tokens": tokens(rows, "input_tokens"),
+        "output_tokens": tokens(rows, "output_tokens"),
+    }
+
+
+def measure_drafts(rows: list[dict]) -> dict:
+    """Part M: ticket drafts checked in code (service/scripts/draft_check.py's columns)."""
+    drafted = [r for r in rows if r["meta_talk"]]
+    return {
+        "drafts": len(drafted),
+        "meta_talk": sum(r["meta_talk"] == "yes" for r in drafted),
+        "wrong_language": sum(r["wrong_language"] == "yes" for r in drafted),
+        "empty_kb_ok": sum(r["holding_ok"] == "yes" for r in rows if r["kind"] == "empty_kb"),
         "input_tokens": tokens(rows, "input_tokens"),
         "output_tokens": tokens(rows, "output_tokens"),
     }
@@ -166,6 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--classify", default="gate_classify.csv", help="classifier results file in eval/results")
     parser.add_argument("--answers", default="answers_gate.csv", help="answer results file in eval/results")
+    parser.add_argument("--drafts", default="drafts_gate.csv", help="draft check results file in eval/results")
     parser.add_argument("--judge", action="store_true", help="also check the judge's grounded/correct")
     parser.add_argument("--self-check", action="store_true", help="check the baseline's own source files")
     parser.add_argument("--ollama-url", help="check Ollama serves the baseline's embedding model digest")
@@ -174,6 +189,10 @@ def main(argv: list[str] | None = None) -> int:
     baselines = json.loads(BASELINES.read_text(encoding="utf-8"))
     classify_files = baselines["classify"]["source"] if args.self_check else [args.classify]
     answers_file = baselines["answers"]["source"] if args.self_check else args.answers
+    # Part M: the drafts section exists once its first cloud run is the baseline. Until then the gate
+    # says so; after that, a missing drafts file fails like any other.
+    drafts_spec = baselines.get("drafts")
+    drafts_file = (drafts_spec["source"] if args.self_check else args.drafts) if drafts_spec else None
     sys.path.insert(0, str(EVAL))  # run_answer_eval, when run as `python eval/gate.py`
 
     checks: list[Check] = []
@@ -202,6 +221,17 @@ def main(argv: list[str] | None = None) -> int:
         checks.append(Check("retrieval", f"{retrieval['model']} digest", (digest or "not pulled")[:12],
                             retrieval["digest"][:12], "same", digest == retrieval["digest"]))
 
+    if drafts_spec is None:
+        notes.append("Drafts not gated: eval/baselines.json has no drafts section yet")
+    elif not missing("drafts", path := RESULTS / drafts_file):
+        rows = read_csv(path)
+        measured = measure_drafts(rows)
+        checks += compare("drafts", drafts_spec, measured)
+        costs["drafts"] = cost("drafts", measured)
+        prompts = sorted({r["draft_prompt"] for r in rows})
+        if prompts != [drafts_spec["prompt_id"]]:
+            notes.append(f"Draft prompt {', '.join(prompts)} (baseline {drafts_spec['prompt_id']})")
+
     path = RESULTS / answers_file
     if not missing("answers", path):
         rows = read_csv(path)
@@ -212,10 +242,13 @@ def main(argv: list[str] | None = None) -> int:
         if prompts != [baselines["answers"]["prompt_id"]]:
             notes.append(f"Answer prompt {', '.join(prompts)} (baseline {baselines['answers']['prompt_id']})")
         if args.judge:
-            if not any(r.get("judge_model") for r in rows):
+            # Self-check: the judge's baseline can come from an earlier run than the answers' (Part M:
+            # answers_v2 is the baseline before its judge run; the judge stays on answers_v1 until then).
+            judge_rows = read_csv(RESULTS / baselines["judge"]["source"]) if args.self_check else rows
+            if not any(r.get("judge_model") for r in judge_rows):
                 checks.append(Check("judge", "verdicts", "none in the answers file", "-", "judged", False))
             else:
-                judged = measure_judge(rows)
+                judged = measure_judge(judge_rows)
                 checks += compare("judge", baselines["judge"], judged)
                 costs["judge"] = cost("judge", judged)
         else:

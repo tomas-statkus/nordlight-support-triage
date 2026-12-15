@@ -23,7 +23,7 @@ from fastapi.templating import Jinja2Templates
 from psycopg_pool import ConnectionPool
 from pydantic import ValidationError
 
-from app import db, tickets
+from app import db, log, tickets
 from app.auth import SECURITY_HEADERS, Reviewer, check_csrf, csrf_token
 from app.config import Settings, get_settings
 from app.db.migrate import migrate_url
@@ -33,6 +33,7 @@ from app.llm.prompts import load_prompts
 from app.pipeline.triage import KB_COLLECTION, TOP_K, process
 from app.schemas import ComponentStatus, Health, Review, Ticket, TicketCreated, TicketOut, TicketStatus
 
+log.configure()  # at import: uvicorn imports this module before the lifespan's first log line
 logger = logging.getLogger(__name__)
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")  # autoescapes HTML
@@ -153,7 +154,10 @@ def create_ticket(
     triaged = process(ticket, backends, retrieve)
     with pool.connection() as conn:
         ticket_id = tickets.insert_ticket(conn, ticket, triaged)
-    logger.info("ticket %s: route %s, %s", ticket_id, triaged.route, triaged.status)
+    # IDs, route, status and reason only: never the ticket's text, name or email (app/log.py).
+    logger.info(
+        "ticket %s: route=%s status=%s reason=%s", ticket_id, triaged.route, triaged.status, triaged.escalation_reason
+    )
     return TicketCreated(
         id=ticket_id, status=triaged.status, route=triaged.route, escalation_reason=triaged.escalation_reason
     )
