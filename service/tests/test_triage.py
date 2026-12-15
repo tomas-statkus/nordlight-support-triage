@@ -162,7 +162,7 @@ class NeverDrafts(FakeBackend):
     [
         ("The curtains are unused. How do I send them back?", "en", "Thank you for your message."),
         ("Užuolaidos nenaudotos. Kaip jas grąžinti?", "lt", "Dėkojame už jūsų žinutę."),
-        ("Las cortinas no se han usado. ¿Cómo las devuelvo?", "es", "Gracias por tu mensaje."),
+        ("Las cortinas no se han usado. ¿Cómo las devuelvo?", "es", "Gracias por su mensaje."),
         ("30101 ???", None, "Thank you for your message."),  # nothing to detect: English
     ],
 )
@@ -174,7 +174,9 @@ def test_no_articles_escalates_with_the_holding_reply_and_never_drafts(message, 
     assert result.language == language
     assert (result.route, result.status, result.escalation_reason) == ("local", "escalated", "no_articles")
     assert result.draft == holding_reply(language)
-    assert result.draft.startswith(opening) and result.draft.endswith("\n\nNordlight Home support")
+    assert result.draft.startswith(opening)
+    assert result.draft.endswith("\n\n" + {"lt": "Nordlight Home klientų aptarnavimas",
+                                             "es": "Atención al cliente de Nordlight Home"}.get(language, "Nordlight Home support"))
     assert result.draft_model is None
     assert [c.step for c in result.calls] == ["classify", "embed"]  # no draft call, no tokens
 

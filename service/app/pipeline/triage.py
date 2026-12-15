@@ -43,6 +43,7 @@ from app.schemas import Labels, Ticket
 logger = logging.getLogger(__name__)
 
 KB_COLLECTION = "nordlight"  # Part P makes the collection configurable
+TICKET_BRAND = "nordlight"  # who the ticket pipeline's fixed replies are signed by (app/brands.py)
 TOP_K = 3
 # Part M's new reasons are snake_case codes; Part O converts the older phrases (README Known issues).
 NO_ARTICLES = "no_articles"
@@ -158,7 +159,7 @@ def process(ticket: Ticket, backends: Backends, retrieve: Retrieve) -> Triaged:
         if articles is None:
             reason = "retrieval failed"
         elif not articles:  # Part M: nothing to answer from, so no model call; a fixed reply instead
-            reason, draft = NO_ARTICLES, holding_reply(language)
+            reason, draft = NO_ARTICLES, holding_reply(language, TICKET_BRAND)
         elif backends.no_drafts_reason is not None:
             reason = backends.no_drafts_reason
         elif drafter is None:

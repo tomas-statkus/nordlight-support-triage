@@ -37,7 +37,8 @@ def detect_language(text: str) -> str | None:
 MIN_WORDS = 8  # letters-only words left after removing protected terms
 MIN_CONFIDENCE = 0.9  # lingua's value for the top language, of the three
 PROTECTED_TERMS = (
-    "Taskwire", "Tomas Statkus", "Nordlight Home support", "Nordlight Home", "Nordlight", "Zapier", "Make",
+    "Taskwire", "Tomas Statkus", "Nordlight Home support", "Nordlight Home klientų aptarnavimas",
+    "Atención al cliente de Nordlight Home", "Nordlight Home", "Nordlight", "Zapier", "Make",
     "CRM", "Slack", "WhatsApp", "Cal.com", "Formspree", "Cloudflare", "VDAI", "GDPR", "FAQ", "email",
     "e-mail", "website chat",
 )
