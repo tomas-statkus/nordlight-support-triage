@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from run_answer_eval import (
     QUESTIONS,
+    RESULTS,
     Agreement,
     agreement,
     auto_send,
@@ -15,7 +16,9 @@ from run_answer_eval import (
     labels_filled,
     language_summary,
     names_in,
+    read_csv,
     report_markdown,
+    retrieval_hit,
 )
 
 
@@ -114,3 +117,26 @@ class AdjudicationTests(unittest.TestCase):
         self.assertIn("| grounded, after adjudication | 2 | **2/2** |", md)
         self.assertIn("**Adjudicated: judge** (not in the articles)", md)
         self.assertIn("- **en: review**", md)  # the raw labels decide, and they fail rule 4
+
+
+class RetrievalHitTest(unittest.TestCase):
+    """Part M: the free retrieve step's scoring, and the expected_articles labels."""
+
+    def test_every_expected_article_must_be_retrieved_and_alternatives_count_once(self):
+        got = ["About Taskwire", "Pricing", "Booking a call and contact"]
+        self.assertEqual(retrieval_hit("About Taskwire", got), (True, []))
+        self.assertEqual(retrieval_hit("About Taskwire|Countries and languages", got), (True, []))
+        self.assertEqual(retrieval_hit("About Taskwire;Countries and languages", got), (False, ["Countries and languages"]))
+        self.assertEqual(retrieval_hit("", got), (True, []))
+
+    def test_every_should_answer_question_has_expected_articles_and_no_escalation_does(self):
+        for q in read_csv(QUESTIONS):
+            self.assertEqual(bool(q["expected_articles"]), q["expected_outcome"] == "answer", q["id"])
+
+    def test_the_labels_replay_v1s_two_known_misses(self):
+        # Labelled from the article texts, then checked against what v1 retrieved: exactly the two
+        # misses Part I found by judge and labels (README "Answer quality"), nothing else.
+        expected = {q["id"]: q["expected_articles"] for q in read_csv(QUESTIONS)}
+        misses = {r["id"] for r in read_csv(RESULTS / "answers_v1.csv")
+                  if expected[r["id"]] and not retrieval_hit(expected[r["id"]], r["articles"].split(" | "))[0]}
+        self.assertEqual(misses, {"en04", "lt04"})
