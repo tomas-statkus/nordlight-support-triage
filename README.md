@@ -627,11 +627,9 @@ The budget alert (€10, plus an added €5 threshold) covers Azure only. The `n
    ```
    TAG=$(az containerapp show -n api -g rg-nordlight-prod --query "properties.template.containers[0].image" -o tsv)
    EMBED=https://$(az containerapp show -n embed -g rg-nordlight-prod --query properties.configuration.ingress.fqdn -o tsv)
-   az containerapp job start -n load-kb -g rg-nordlight-prod --image "$TAG" --container-name load-kb \
-     --command python -m scripts.load_kb --collection taskwire \
-     --env-vars DATABASE_URL=secretref:database-url OLLAMA_URL="$EMBED" OLLAMA_EMBED_MODEL=bge-m3
+   az containerapp job start -n load-kb -g rg-nordlight-prod --image "$TAG" --container-name load-kb --command python scripts/load_kb.py --args=--collection=taskwire --env-vars DATABASE_URL=secretref:database-url OLLAMA_URL="$EMBED" OLLAMA_EMBED_MODEL=bge-m3 PYTHONPATH=/srv/service
    ```
-   `--collection nordlight` (the default) for Nordlight. The environment is passed again because a start with overrides may replace the container's own. If it doesn't arrive, the job prints `Not set: …` and writes nothing. Check the run: `az containerapp job execution list -n load-kb -g rg-nordlight-prod -o table`, then the execution's console log line `taskwire: N added, N re-embedded, N unchanged, N deleted`.
+   `--args=--collection=nordlight` for Nordlight. Why it looks like this: az reads any value starting with `-` as one of its own options (`unrecognized arguments: -m …`), so the command runs the script by path, with `PYTHONPATH` set so it can import `app`, and the one argument is glued on with `=`. The environment is passed again because a start with overrides may replace the container's own. If it doesn't arrive, the job prints `Not set: …` and writes nothing. Check the run: `az containerapp job execution list -n load-kb -g rg-nordlight-prod -o table`, then the execution's console log line `taskwire: N added, N re-embedded, N unchanged, N deleted`.
 
 **Rolling back.** Each deploy's job summary, and its log, names the image it replaced. Run Actions → Deploy → Run workflow with `image_tag` set to that SHA (or `gh workflow run deploy.yml -f image_tag=<sha>`).
 
