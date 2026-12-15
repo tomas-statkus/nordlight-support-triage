@@ -29,7 +29,7 @@ RESULTS = EVAL / "results"
 BASELINES = EVAL / "baselines.json"
 LANGS = ("en", "lt", "es")
 # USD per million tokens (input, output), Claude API list prices, December 2026.
-PRICES = {"classify": (0.10, 0.50), "answers": (0.10, 0.50), "judge": (4.00, 20.00)}
+PRICES = {"classify": (0.10, 0.50), "answers": (0.10, 0.50), "drafts": (0.10, 0.50), "judge": (4.00, 20.00)}
 
 
 @dataclass(frozen=True)
@@ -242,10 +242,13 @@ def main(argv: list[str] | None = None) -> int:
         if prompts != [baselines["answers"]["prompt_id"]]:
             notes.append(f"Answer prompt {', '.join(prompts)} (baseline {baselines['answers']['prompt_id']})")
         if args.judge:
-            if not any(r.get("judge_model") for r in rows):
+            # Self-check: the judge's baseline can come from an earlier run than the answers' (Part M:
+            # answers_v2 is the baseline before its judge run; the judge stays on answers_v1 until then).
+            judge_rows = read_csv(RESULTS / baselines["judge"]["source"]) if args.self_check else rows
+            if not any(r.get("judge_model") for r in judge_rows):
                 checks.append(Check("judge", "verdicts", "none in the answers file", "-", "judged", False))
             else:
-                judged = measure_judge(rows)
+                judged = measure_judge(judge_rows)
                 checks += compare("judge", baselines["judge"], judged)
                 costs["judge"] = cost("judge", judged)
         else:

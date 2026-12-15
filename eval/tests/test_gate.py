@@ -42,16 +42,25 @@ class BaselineMatchesEvidenceTests(unittest.TestCase):
 
     def test_answers_and_judge(self):
         rows = results(BASELINES["answers"]["source"])
-        for section, measured in (("answers", gate.measure_answers(rows)), ("judge", gate.measure_judge(rows))):
+        judged = results(BASELINES["judge"]["source"])  # can be an earlier run (gate.py, self-check)
+        for section, measured in (("answers", gate.measure_answers(rows)), ("judge", gate.measure_judge(judged))):
             for metric, rule in BASELINES[section]["metrics"].items():
                 self.assertEqual(rule["baseline"], measured[metric], f"{section}.{metric}")
         self.assertEqual({r["answer_prompt"] for r in rows}, {BASELINES["answers"]["prompt_id"]})
+
+    def test_drafts(self):
+        spec = BASELINES["drafts"]
+        rows = results(spec["source"])
+        measured = gate.measure_drafts(rows)
+        for metric, rule in spec["metrics"].items():
+            self.assertEqual(rule["baseline"], measured[metric], metric)
+        self.assertEqual({r["draft_prompt"] for r in rows}, {spec["prompt_id"]})
 
     def test_every_baseline_passes_its_own_limit(self):
         self.assertEqual(gate.main(["--self-check", "--judge"]), 0)
 
     def test_every_metric_says_why(self):
-        for section in ("classify", "retrieval", "answers", "judge"):
+        for section in ("classify", "retrieval", "drafts", "answers", "judge"):
             for metric, rule in BASELINES[section]["metrics"].items():
                 self.assertTrue(rule.get("why"), f"{section}.{metric}")
 

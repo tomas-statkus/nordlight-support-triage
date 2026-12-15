@@ -6,7 +6,7 @@
 # scripts use its `nordlight_eval` database (scripts/eval_db.py). eval/gate.py compares the run with
 # eval/baselines.json and writes the table to the job summary.
 #
-# Cost per run (eval/baselines.json token counts): about $0.01 without the judge, $0.19 with it.
+# Cost per run (eval/baselines.json token counts): about $0.02 without the judge, $0.20 with it.
 # The hard cap is the spend limit on the CI key's Console workspace.
 name: Evaluation run
 
