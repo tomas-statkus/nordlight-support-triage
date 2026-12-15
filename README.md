@@ -620,7 +620,15 @@ The budget alert (€10, plus an added €5 threshold) covers Azure only. The `n
 2. The api: merge to `main`. Once only: in GitHub, create the environment `production` with **deployment branches: `main` only** (see the deploy identity above), add its secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`, and set the repository variable `AZURE_DEPLOY_ENABLED=true`. After CI passes, `deploy.yml` builds, pushes and deploys `:<sha>`, then waits for `/health` to be all ok.
    - **The OIDC subject must match GitHub's exactly.** This repo presents GitHub's immutable subject, with owner and repo IDs: `repo:tomas-statkus@122392826/nordlight-support-triage@1470609076:environment:production`. The first pipeline deploy failed at `azure/login` with AADSTS700213 because the credential expected the name-only form. `githubOidcSubjectPrefix` in `main.bicepparam` holds the prefix. `deploy.sh` compares it with `gh api repos/tomas-statkus/nordlight-support-triage/actions/oidc/customization/sub --jq .sub_claim_prefix` and refuses a mismatch. The credential stays one exact subject, never a wildcard. The IDs also mean a renamed, or deleted and re-created, repo with the same name gets no token.
 3. The embed image: `embed-image.yml` pushes it when `embed/` changes on `main`. Roll it out with `deploy.sh`.
-4. The KB: `az containerapp job start -n load-kb -g rg-nordlight-prod`. For Taskwire, add `--args "--collection" "taskwire"`.
+4. The KB: run the `load-kb` job **with the live api image**. The job keeps the image of the last `deploy.sh` run, which can be older than the KB in the live api image. Pass the image, the command and its environment on every start; no Bicep change is needed (Part M2):
+   ```
+   TAG=$(az containerapp show -n api -g rg-nordlight-prod --query "properties.template.containers[0].image" -o tsv)
+   EMBED=https://$(az containerapp show -n embed -g rg-nordlight-prod --query properties.configuration.ingress.fqdn -o tsv)
+   az containerapp job start -n load-kb -g rg-nordlight-prod --image "$TAG" --container-name load-kb \
+     --command python -m scripts.load_kb --collection taskwire \
+     --env-vars DATABASE_URL=secretref:database-url OLLAMA_URL="$EMBED" OLLAMA_EMBED_MODEL=bge-m3
+   ```
+   `--collection nordlight` (the default) for Nordlight. The environment is passed again because a start with overrides may replace the container's own. If it doesn't arrive, the job prints `Not set: …` and writes nothing. Check the run: `az containerapp job execution list -n load-kb -g rg-nordlight-prod -o table`, then the execution's console log line `taskwire: N added, N re-embedded, N unchanged, N deleted`.
 
 **Rolling back.** Each deploy's job summary, and its log, names the image it replaced. Run Actions → Deploy → Run workflow with `image_tag` set to that SHA (or `gh workflow run deploy.yml -f image_tag=<sha>`).
 
@@ -642,7 +650,7 @@ az containerapp show -n api -g rg-nordlight-prod --query "properties.template.co
 **Known gaps**
 - **Must fix before any real customer data:** the app connects to Postgres as the admin. Create a least-privilege app role with DML on the app's tables and no DDL (migrations keep running as the admin, as a separate step), and point `DATABASE_URL` at it.
 - Basic auth has no rate limit. `REVIEW_PASSWORD` is 24+ random characters (`deploy.sh` refuses shorter), and Part O adds a limit.
-- The `load-kb` job keeps the image tag of the last infra deploy, not the last api deploy. That's harmless until the KB code changes. Re-run `deploy.sh` before `load_kb` after such a change.
+- The `load-kb` job keeps the image tag of the last infra deploy, not the last api deploy. Since Part M2 every start passes `--image` with the live api tag (Deploying, step 4), so the job always runs the KB and code that are live.
 
 ## Run it locally
 
