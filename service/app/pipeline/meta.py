@@ -36,7 +36,18 @@ PATTERNS = [
         r"\bmy\s+sources\b",
         rf"\bas\s+{_SELF}\b",
         rf"\bi\s*(am|'m)\s+{_SELF}\b",
+        # The v2 label's own words, "REFERENCE (internal, never mention to the customer)" (Part M: answers_v2
+        # es07 "what the reference describes", lt07 "the reference text", drafts_v2_cloud E05/E11/E18 "our
+        # reference information"). Not a reference *number*: "order reference", "your reference NL-30101".
+        r"\breference\s+(text|information|material|articles?|docs?|documents?)\b",
+        r"\b(the|this|our|my)\s+reference\b(?!\s*(number|no\b|code|id\b|#|:?\s*[a-z]{0,3}-?\d))",
+        r"\binternal\s+(reference|information|notes?|text|material)\b",
         # lt
+        # "Nuoroda" alone is also a link ("su rezervacijos nuoroda", answers lt06): only reference-text phrases.
+        r"\bnuorodin\w*\s+(tekst|informacij|medziag)\w*",
+        r"\bnuorod\w*\s+(tekst|informacij|medziag)\w*",
+        r"\b(pateikt|vidin)\w*\s+(nuorod|informacij|medziag|tekst)\w*",
+        r"\binformacin\w*\s+medziag\w*",
         r"\bstraipsn\w*",  # straipsnis, straipsniuose: a help article; nothing a reply needs it for
         r"\bsaltin\w*",  # šaltinis: source
         r"\bkontekst\w*",
@@ -47,6 +58,10 @@ PATTERNS = [
         r"\bkaip\s+(dirbtinis\s+intelektas|kalbos\s+modelis)\b",  # not "kaip asistentas": a service can work as one
         # es
         r"\barticulos?\s+de\s+ayuda\b",
+        r"\b(texto|informacion|material|documentos?)\s+de\s+referencia\b",
+        # not "la referencia del pedido", "la referencia NL-30101", "la referencia n.º …"
+        r"\b(la|esta|nuestra|mi)\s+referencia\b(?!\s*(de\b|del\b|n\b|n[.oº°]|numero|#|:?\s*[a-z]{0,3}-?\d))",
+        r"\b(referencia|informacion|material)\s+interna\b",
         r"\b(los|estos|esos)\s+articulos\s+(proporcionados|disponibles|que\s+tengo|facilitados)\b",
         r"\b(mis|las)\s+fuentes\b",
         r"\b(el\s+)?contexto\s+(proporcionado|dado|facilitado|disponible)\b",

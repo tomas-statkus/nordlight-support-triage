@@ -63,3 +63,44 @@ def test_on_v1s_answers_only_en04_would_have_been_caught():
     with ANSWERS_V1.open(newline="", encoding="utf-8") as f:
         shown = [r for r in csv.DictReader(f) if r["outcome"] == "answer"]
     assert {r["id"] for r in shown if mentions_own_inputs(r["draft"])} == {"en04"}
+
+
+# -- Part M: the v2 label's own words ("REFERENCE (internal, …)") ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Web design and SEO are not part of what the reference describes, so I'm not able to confirm that.",
+        "Taskwire doesn't build mobile apps, which the reference text does not answer.",
+        "Unfortunately, our reference information does not confirm whether parcel lockers are available.",
+        "That isn't covered in our internal notes.",
+        "El diseño web no aparece en la referencia, así que no puedo confirmarlo.",
+        "Según el texto de referencia, Taskwire trabaja en remoto.",
+        "Esto no figura en la información interna.",
+        "Pagal nuorodos tekstą, Taskwire dirba nuotoliu.",
+        "Pateiktoje informacijoje to nėra.",
+        "Informacinėje medžiagoje apie tai nieko nerašoma.",
+    ],
+)
+def test_the_reference_labels_words_are_meta_talk(reply):
+    assert mentions_own_inputs(reply)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Please include your order reference so we can find it quickly.",
+        "Your reference number is NL-30101.",
+        "The reference NL-30101 is on your confirmation email.",
+        "Indique la referencia del pedido, por favor.",
+        "Su referencia es NL-30101.",
+        "La referencia n.º 30101 aparece en el correo de confirmación.",
+        "Nurodykite užsakymo numerį, kad greičiau jį rastume.",
+        "Užsakymo numeris yra NL-30101.",
+        "Klientas per kelias minutes gauna asmeninį atsakymą su rezervacijos nuoroda.",  # answers lt06: a link
+        "Paspauskite nuorodą laiške, kad patvirtintumėte grąžinimą.",
+    ],
+)
+def test_reference_numbers_and_links_are_not_meta_talk(reply):
+    assert mentions_own_inputs(reply) == []

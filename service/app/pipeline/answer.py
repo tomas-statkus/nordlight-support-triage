@@ -57,12 +57,21 @@ def states_price(text: str) -> bool:
     return PRICE.search(text) is not None
 
 
+# Part M: "ESCALATE:" anywhere counts, not only at the start. answers_v2 es07: Haiku answered and then
+# wrote "ESCALATE: …" at the end; only the start was checked, so the reply would have been shown had it
+# been in the right language. The colon is required away from the start: "escalate" is an ordinary word.
+_ESCALATE_ANYWHERE = re.compile(rf"\b{ESCALATE}\s*:\s*(.*)", re.IGNORECASE | re.DOTALL)
+
+
 def escalation_requested(text: str) -> str | None:
-    """The model's reason if the reply is an "ESCALATE: <reason>" line, else None."""
+    """The model's reason if the reply starts with "ESCALATE" or contains "ESCALATE:" anywhere, else None.
+    Any such reply is escalated whole: none of it is shown."""
     stripped = text.strip()
-    if not stripped.upper().startswith(ESCALATE):
-        return None
-    return stripped[len(ESCALATE):].lstrip(" :").strip() or "no reason given"
+    if stripped.upper().startswith(ESCALATE):
+        return stripped[len(ESCALATE):].lstrip(" :").strip() or "no reason given"
+    if (match := _ESCALATE_ANYWHERE.search(stripped)) is not None:
+        return match.group(1).strip() or "no reason given"
+    return None
 
 
 @dataclass(frozen=True)

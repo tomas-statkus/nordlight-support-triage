@@ -128,3 +128,33 @@ def test_a_reply_in_another_language_than_the_question_escalates():
 def test_a_short_reply_full_of_names_is_never_called_the_wrong_language(question, reply):
     result, _ = run(reply, question=question)
     assert (result.outcome, result.text) == ("answer", reply)
+
+
+# -- Part M: ESCALATE anywhere -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("reply", "reason"),
+    [
+        ("ESCALATE: asks about web design", "asks about web design"),
+        ("Taskwire builds automation for small businesses. Web design isn't covered.\nESCALATE: asks about web design",
+         "asks about web design"),
+        ("Taskwire builds automation. ESCALATE: question asks about SEO.", "question asks about SEO."),
+        ("Some answer text. escalate:", "no reason given"),
+    ],
+)
+def test_an_escalate_line_anywhere_is_an_escalation(reply, reason):
+    assert escalation_requested(reply) == reason
+
+
+def test_the_word_escalate_without_a_colon_is_not():
+    assert escalation_requested("Taskwire can escalate urgent messages to your team on Slack.") is None
+
+
+def test_an_answer_followed_by_an_escalate_line_is_escalated_and_never_shown():
+    # answers_v2 es07, in the question's language so only the ESCALATE check can catch it
+    reply = ("Taskwire builds automation for small businesses, connecting the tools you already use. "
+             "Web design and SEO are not part of it.\nESCALATE: question asks about web design and SEO services.")
+    result, _ = run(reply)
+    assert (result.outcome, result.text, result.draft) == ("escalate", None, reply)
+    assert result.reason == "model escalated: question asks about web design and SEO services."
