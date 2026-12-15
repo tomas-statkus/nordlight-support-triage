@@ -56,6 +56,14 @@ def test_the_v2_prompts_forbid_talking_about_inputs_and_adding_facts(prompt):
     assert "REPLY LANGUAGE line" in prompt
 
 
+def test_the_answer_prompt_answers_a_language_question_in_the_askers_language():
+    # Part M decision: Taskwire doesn't serve Spanish speakers. es02 ("¿Puedo trabajar con vosotros
+    # en español?") was answered in English twice; the answer is "no", in Spanish.
+    prompt = load_answer_prompt("taskwire")
+    assert "answer no, in the language of the question" in prompt
+    assert "Taskwire works in English and Lithuanian" in prompt
+
+
 def test_the_answer_prompt_no_longer_offers_the_free_call_itself():
     assert "free discovery call" not in load_answer_prompt("taskwire")
 
