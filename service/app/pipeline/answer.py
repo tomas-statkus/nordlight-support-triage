@@ -9,7 +9,9 @@ an escalation with the reason, for a person. It reuses the ticket pipeline's ste
 4. Draft with the collection's answer prompt (prompts/answer_<collection>.txt) through the same
    ModelBackend.draft call as a ticket draft. In cloud mode that is AnthropicBackend._send, so
    redaction and the PII guard run before the API call, as for every other call.
-5. Fail closed: a failed draft, the model's "ESCALATE:" line, or a price in the text escalates.
+5. Fail closed: a failed draft, the model's "ESCALATE:" line, a reply that talks about its inputs
+   or itself (meta_talk), a price in the text, or a reply confidently in another language than the
+   question (wrong_language) escalates.
 
 No classifier: the v3 classify prompt is Nordlight's (its categories and hash are fixed), and a
 chat question either has an answer in the articles or goes to a person.
@@ -25,10 +27,11 @@ from app.kb import RetrievedArticle
 from app.llm import Backends
 from app.llm.base import TicketText
 from app.llm.prompts import load_answer_prompt
-from app.pipeline.language import detect_language
+from app.pipeline.language import confident_language, detect_language
+from app.pipeline.meta import mentions_own_inputs
 from app.pipeline.redact import redact
 from app.pipeline.rules import injection_suspected
-from app.pipeline.triage import NO_ARTICLES, TOP_K, Call, context_of, draft_failure_reason
+from app.pipeline.triage import META_TALK, NO_ARTICLES, TOP_K, Call, context_of, draft_failure_reason
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +39,7 @@ logger = logging.getLogger(__name__)
 RetrieveFrom = Callable[[str, str, list[float]], list[RetrievedArticle]]
 
 ESCALATE = "ESCALATE"
+WRONG_LANGUAGE = "wrong_language"  # Part M: es02 and es03 were answered in English
 
 _CURRENCY = (
     r"€|\$|£|\b(?:eur|usd|gbp)\b|\beur(?:ų|ai|as|o|us)\b|\beuros?\b|\bdollars?\b|\bdólares\b|"
@@ -106,6 +110,12 @@ def answer(
         return escalate(draft_failure_reason(result.reason), articles)
     if (why := escalation_requested(result.text)) is not None:
         return escalate(f"model escalated: {why}", articles, result.text)
+    if mentions_own_inputs(result.text):
+        return escalate(META_TALK, articles, result.text)
     if states_price(result.text):
         return escalate("price stated", articles, result.text)
+    # Only a confident verdict counts (app/pipeline/language.py): a short reply or one full of names has none.
+    reply_language = confident_language(result.text, [a.title for a in articles])
+    if language is not None and reply_language is not None and reply_language != language:
+        return escalate(WRONG_LANGUAGE, articles, result.text)
     return Answered("answer", result.text.strip(), None, language, articles, result.text, calls)

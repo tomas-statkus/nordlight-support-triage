@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from app.llm.prompts import draft_user_message
-from app.pipeline.language import detect_language
+from app.pipeline.language import confident_language, detect_language, without_protected_terms
 
 TICKETS = Path(__file__).resolve().parents[2] / "eval" / "data" / "tickets.csv"
 LITHUANIAN = {"E02", "E09", "E16"}  # the evaluation's Lithuanian tickets; the other 17 are English
@@ -49,3 +49,49 @@ def test_no_language_gives_none(text):
 def test_the_detected_language_reaches_the_draft_message():
     assert draft_user_message("ctx", None, "Labas", "lt").endswith("\n\nREPLY LANGUAGE: Lithuanian")
     assert "REPLY LANGUAGE" not in draft_user_message("ctx", None, "Labas", None)
+
+
+# -- Part M: the reply's language, only when lingua is sure -----------------------------------------
+
+
+TITLES = ["Service: customer support", "Service: lead follow-up", "Countries and languages", "Pricing"]
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        # Short lt/es replies with "Taskwire" and service names: lingua alone calls several of these
+        # English (measured: "Sí, Taskwire lo hace." en 0.63; the "Service:" one en 0.97). No verdict.
+        "Sí, Taskwire lo hace.",
+        "Sí: Service: customer support responde por email o website chat.",
+        "Sí, en Zapier o Make.",
+        "Taip, Taskwire tai daro.",
+        "Taip, Zapier arba Make.",
+        "Taip, per lead follow-up.",
+        "Sí, en cal.com/taskwire/discovery-call.",
+    ],
+)
+def test_short_replies_with_names_get_no_verdict(reply):
+    assert confident_language(reply, TITLES) is None
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        # Spanish and Lithuanian replies that quote English names are still their own language
+        (("Sí, con customer support la IA responde a las preguntas habituales de tus clientes desde tus "
+         "propias FAQ."), "es"),
+        (("Taip. Su lead follow-up nauji potencialūs klientai per kelias minutes gauna asmeninį atsakymą "
+         "su nuoroda į Cal.com."), "lt"),
+        # Part I's es02: asked in Spanish, answered in English
+        (("Taskwire works in English and Lithuanian, so I'm not able to confirm Spanish support. For a "
+         "question like this, Tomas can give you a direct answer."), "en"),
+    ],
+)
+def test_long_enough_replies_get_their_language(reply, expected):
+    assert confident_language(reply, TITLES) == expected
+
+
+def test_protected_terms_go_longest_first_and_titles_also_without_their_prefix():
+    text = "Nordlight Home support: customer support by email at info@example.test, see taskwirehq.com"
+    assert without_protected_terms(text, TITLES).split() == [":", "by", "at", "see"]  # the address takes its comma

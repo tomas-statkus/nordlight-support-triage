@@ -183,6 +183,14 @@ def test_the_holding_reply_is_the_same_every_time():
     assert holding_reply("lt") == holding_reply("lt") and holding_reply("xx") == holding_reply("en")
 
 
+def test_a_draft_that_talks_about_its_articles_is_kept_but_escalated():
+    # Part L's smoke draft, word for word
+    draft = "Thank you. The help articles provided to me are empty, so a colleague will follow up."
+    result = run(backends(classifier=FakeBackend("qwen-fake", drafts=[draft])))
+    assert (result.status, result.escalation_reason, result.draft) == ("escalated", "meta_talk", draft)
+    assert result.draft_model == "qwen-fake"
+
+
 def test_a_lithuanian_ticket_asks_for_a_lithuanian_draft():
     ticket = TICKET.model_copy(update={"message": "Laba diena, kilimėlis netiko. Ar galiu jį grąžinti?"})
     b = backends()
