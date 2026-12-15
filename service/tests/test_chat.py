@@ -10,12 +10,12 @@ from fastapi.testclient import TestClient
 from app import db
 from app.channels.chat import BOOKING_URL, HOLDING, MAX_MESSAGES, fixed_text
 from app.kb import Article, upsert_collection
-from app.main import app, get_backends, get_pool
+from app.main import app, get_backends, get_pool, limiter
 from tests.conftest import REVIEWER
 from tests.fakes import FakeBackend, FakeEmbedder, backends
 
 pytestmark = pytest.mark.db
-client = TestClient(app)
+client = TestClient(app, headers={"Origin": "https://taskwirehq.com"})
 
 KB = [
     Article("06-how-a-project-works.md", "How a project works", "It starts with a free 15-minute call."),
@@ -26,6 +26,11 @@ ANSWER = "It starts with a free 15-minute call."
 
 def fake_embed(texts):
     return [[0.1] * 1024 for _ in texts]
+
+
+@pytest.fixture(autouse=True)
+def fresh_limits():
+    limiter.clear()
 
 
 @pytest.fixture
@@ -112,6 +117,7 @@ def test_the_eleventh_message_gets_the_limit_text_and_no_model_call(pool, drafts
         send("How does a project start?", conversation)
     assert drafts == []
 
+    limiter.clear()  # the 11th message in a minute would also hit the per-IP limit (tested in test_ratelimit.py)
     reply = send("And one more?", conversation)  # FakeBackend would raise if drafted
     assert (reply["kind"], reply["ask_email"]) == ("limit", False)
     assert rows(pool, "SELECT count(*) FROM chat_turns") == [(MAX_MESSAGES,)]
@@ -185,3 +191,52 @@ def test_warm_reports_not_ready_when_the_embed_app_fails(pool, caplog):
     response = client.post("/chat/warm")
     assert (response.status_code, response.json()) == (503, {"ready": False})
     assert "embed.internal" not in caplog.text  # the error's type only
+
+
+# -- the daily cost cap (item 4) ------------------------------------------------------------------------
+
+
+def spend(pool, output_tokens, model="claude-haiku-5-5", when="now()"):
+    """Stores a past turn with this many output tokens (Haiku: 4M output tokens = $2)."""
+    with pool.connection() as conn:
+        (chat_id,) = conn.execute("INSERT INTO chats (language) VALUES ('en') RETURNING id").fetchone()
+        conn.execute(
+            f"""INSERT INTO chat_turns (chat_id, created_at, outcome, question_redacted, reply, model,
+                                        input_tokens, output_tokens)
+                VALUES (%s, {when}, 'answer', 'q', 'a', %s, 0, %s)""",
+            (chat_id, model, output_tokens),
+        )
+
+
+def test_past_the_cap_the_chat_asks_for_an_email_and_calls_no_model(pool, drafts):
+    spend(pool, 4_000_001)  # just over $2 = €2 (a dollar counted as a euro)
+    reply = send("Kiek kainuotų automatizavimas?", page_language="en")  # drafts is empty: a call would fail
+
+    assert (reply["kind"], reply["ask_email"]) == ("capped", True)
+    assert "Pokalbis šiandien ilsisi" in reply["reply"]  # the message's language, as for a holding text
+    assert rows(pool, "SELECT escalation_reason, draft, channel FROM tickets") == [("daily_cap", None, "chat")]
+    assert rows(pool, "SELECT outcome, reason, model FROM chat_turns WHERE question_redacted <> 'q'") == [
+        ("capped", "daily_cap", None)
+    ]
+
+
+def test_under_the_cap_the_chat_answers(pool, drafts):
+    spend(pool, 3_900_000)
+    drafts.append(ANSWER)
+    assert send("How does a project start?")["kind"] == "answer"
+
+
+def test_yesterdays_spend_does_not_count(pool, drafts):
+    spend(pool, 10_000_000, when="now() - interval '1 day'")
+    drafts.append(ANSWER)
+    assert send("How does a project start?")["kind"] == "answer"
+
+
+def test_the_cap_is_a_setting(pool, drafts, app_settings):
+    app_settings["chat_daily_cap_eur"] = 0  # how the live check proves the capped path without spending €2
+    assert send("How does a project start?")["kind"] == "capped"
+
+
+def test_an_unknown_model_is_priced_at_the_highest_rate(pool, drafts):
+    spend(pool, 60_000, model="claude-future-9")  # $2.40 at the highest output price, $0.03 at Haiku's
+    assert send("How does a project start?")["kind"] == "capped"

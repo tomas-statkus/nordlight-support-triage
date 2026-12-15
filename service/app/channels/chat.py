@@ -23,12 +23,13 @@ import psycopg
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
-from app import tickets
+from app import cost, tickets
 from app.brands import brand
 from app.kb import RetrievedArticle, retrieve_articles
 from app.llm import Backends
 from app.llm.prompts import load_answer_prompt, prompt_id
 from app.pipeline.answer import Answered, answer
+from app.pipeline.language import detect_language
 from app.pipeline.redact import redact
 from app.pipeline.triage import TOP_K
 
@@ -40,6 +41,7 @@ MAX_MESSAGES = 10  # visitor messages per conversation (build guide, "Protect th
 MAX_CHARS = 1000  # per message; also keeps the embedded text far below Ollama's 2048-token cut
 
 INJECTION_REASON = "possible prompt injection"  # app/pipeline/rules.py's wording, kept in answer()
+DAILY_CAP = "daily_cap"  # the escalation reason once the day's model cost reached the cap (app/cost.py)
 
 Kind = Literal["answer", "escalated", "capped", "limit"]
 
@@ -61,6 +63,14 @@ LIMIT = {
           "pokalbį arba rašykite tomas@taskwirehq.com.",
     "es": "Este chat ha llegado a su límite de 10 preguntas. Para seguir, reserve una llamada gratuita de "
           "15 minutos o escriba a tomas@taskwirehq.com.",
+}
+CAPPED = {
+    "en": "The chat is taking a break until tomorrow. Leave your email below and Tomas will reply {promise}, "
+          "or book a free 15-minute call.",
+    "lt": "Pokalbis šiandien ilsisi. Palikite el. pašto adresą ir Tomas atsakys {promise}, arba užsisakykite "
+          "nemokamą 15 minučių pokalbį.",
+    "es": "El chat descansa hasta mañana. Deje su correo electrónico y Tomas le responderá en inglés {promise}, "
+          "o reserve una llamada gratuita de 15 minutos.",
 }
 
 
@@ -151,7 +161,12 @@ def ticket_of(conn: psycopg.Connection, chat_id: UUID) -> UUID | None:
 
 
 def respond(
-    pool: ConnectionPool, backends: Backends, message: str, page_language: str, conversation_id: UUID | None
+    pool: ConnectionPool,
+    backends: Backends,
+    message: str,
+    page_language: str,
+    conversation_id: UUID | None,
+    daily_cap_eur: float,
 ) -> ChatReply:
     """Answers or escalates one visitor message and stores it. Raises UnknownConversation for an id
     that isn't ours (the widget then starts again)."""
@@ -161,8 +176,14 @@ def respond(
         else:
             chat_id = conversation_id
             turns, ticket_id = chat_state(conn, chat_id)
+        capped = turns < MAX_MESSAGES and cost.spent_today_eur(conn) >= daily_cap_eur
     if turns >= MAX_MESSAGES:
         return ChatReply(chat_id, "limit", fixed_text(LIMIT, page_language), ask_email=False)
+    if capped:
+        # No model call at all: the message is kept as a ticket so Tomas can still reply.
+        language = detect_language(redact(message, "").text) or page_language
+        return _store(pool, chat_id, ticket_id, message, page_language,
+                      Answered("escalate", None, DAILY_CAP, language, []), capped=True)
 
     def retrieve(collection: str, query: str, vector: list[float]) -> list[RetrievedArticle]:
         with pool.connection() as conn:
@@ -173,17 +194,26 @@ def respond(
 
 
 def _store(
-    pool: ConnectionPool, chat_id: UUID, ticket_id: UUID | None, message: str, page_language: str, result: Answered
+    pool: ConnectionPool,
+    chat_id: UUID,
+    ticket_id: UUID | None,
+    message: str,
+    page_language: str,
+    result: Answered,
+    *,
+    capped: bool = False,
 ) -> ChatReply:
     language = result.language or page_language
     redacted = redact(message, "").text  # anonymous: patterns only, no name to match
     calls = [asdict(c) for c in result.calls]
     if result.outcome == "answer":
         reply, kind = result.text, "answer"
+    elif capped:
+        reply, kind = fixed_text(CAPPED, language), "capped"
     else:
         reply, kind = fixed_text(HOLDING, language), "escalated"
     with pool.connection() as conn, conn.transaction():
-        if kind == "escalated" and ticket_id is None:
+        if kind != "answer" and ticket_id is None:
             ticket_id = tickets.insert_chat_ticket(
                 conn,
                 language=language,
@@ -193,7 +223,7 @@ def _store(
                 draft=result.draft,
                 escalation_reason=result.reason or "unknown",
                 injection=result.reason == INJECTION_REASON,
-                prompt_version=prompt_id(load_answer_prompt(COLLECTION)),
+                prompt_version=None if capped else prompt_id(load_answer_prompt(COLLECTION)),
                 calls=calls,
             )
             conn.execute("UPDATE chats SET ticket_id = %s WHERE id = %s", (ticket_id, chat_id))
@@ -204,7 +234,7 @@ def _store(
         insert_turn(
             conn,
             chat_id,
-            outcome=result.outcome,
+            outcome="capped" if capped else result.outcome,
             reason=result.reason,
             language=language,
             question_redacted=redacted,

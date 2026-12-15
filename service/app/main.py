@@ -19,6 +19,7 @@ from uuid import UUID
 
 import psycopg
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from psycopg_pool import ConnectionPool
@@ -33,6 +34,7 @@ from app.kb import RetrievedArticle, retrieve_articles
 from app.llm import BackendNotConfigured, Backends, make_backends
 from app.llm.prompts import load_prompts
 from app.pipeline.triage import KB_COLLECTION, TOP_K, process
+from app.ratelimit import RateLimiter, client_ip
 from app.schemas import (
     ChatAnswer,
     ChatEmail,
@@ -95,6 +97,28 @@ async def security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers.update(SECURITY_HEADERS)
     return response
+
+
+# The website chat (Part M2) is called from taskwirehq.com's pages, a different origin. CORS lets those
+# pages read the responses; every other site's pages are refused by the browser. No credentials: the
+# reviewer's Basic auth is never sent cross-origin, so the review routes stay same-origin only.
+CHAT_ORIGINS = ("https://taskwirehq.com", "https://www.taskwirehq.com")
+
+
+def chat_origins(settings: Settings) -> list[str]:
+    preview = [settings.chat_preview_origin] if settings.chat_preview_origin else []
+    return [*CHAT_ORIGINS, *preview]
+
+
+# Added last, so it runs first: a preflight is answered before anything else.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=chat_origins(get_settings()),
+    allow_methods=["POST"],
+    allow_headers=["Content-Type"],
+    allow_credentials=False,
+    max_age=600,
+)
 
 
 NOT_IMPLEMENTED = {501: {"description": "Not implemented yet"}}
@@ -261,24 +285,61 @@ def review_form(
 
 
 # -- the website chat (Part M2) ---------------------------------------------------------------------
+#
+# Bill protection, in the order a request meets it: CORS (browsers on other sites), the Origin check
+# below (a script that sends no Origin; easy to fake, but free), the per-IP rate limit
+# (app/ratelimit.py), 10 messages per conversation and 1,000 characters per message, and the daily cost
+# cap (app/cost.py). If bots get past these, Cloudflare Turnstile on the first message is the next step.
 
-CHAT_ERRORS = {404: {"description": "Unknown conversation: start a new one"}}
+limiter = RateLimiter()
 
 
-@app.post("/chat", responses=CHAT_ERRORS)
+def chat_origin(request: Request, settings: SettingsDep) -> None:
+    """403 unless the request comes from one of the chat's pages. CORS alone only stops browsers."""
+    if request.headers.get("origin") not in chat_origins(settings):
+        raise HTTPException(status_code=403, detail="Origin not allowed")
+
+
+def rate_limit(bucket: str):
+    def check(request: Request) -> None:
+        if not limiter.allow(bucket, client_ip(request)):
+            raise HTTPException(status_code=429, detail="Too many requests: try again later")
+
+    return check
+
+
+CHAT_ERRORS = {
+    403: {"description": "Not from an allowed origin"},
+    404: {"description": "Unknown conversation: start a new one"},
+    429: {"description": "Rate limit"},
+}
+
+
+@app.post("/chat", responses=CHAT_ERRORS, dependencies=[Depends(chat_origin), Depends(rate_limit("chat"))])
 def chat_message(
-    message: ChatMessage, pool: Pool, backends: Annotated[Backends, Depends(get_backends)]
+    message: ChatMessage, pool: Pool, backends: Annotated[Backends, Depends(get_backends)], settings: SettingsDep
 ) -> ChatAnswer:
     """A visitor's message on taskwirehq.com. Public. A grounded answer is shown at once; anything
     else gets the holding text, the booking link and a ticket for /review (app/channels/chat.py)."""
     try:
-        reply = chat.respond(pool, backends, message.message, message.page_language, message.conversation_id)
+        reply = chat.respond(
+            pool, backends, message.message, message.page_language, message.conversation_id,
+            settings.chat_daily_cap_eur,
+        )
     except chat.UnknownConversation:
         raise HTTPException(status_code=404, detail="Unknown conversation") from None
     return ChatAnswer(**asdict(reply))
 
 
-@app.post("/chat/warm", responses={503: {"model": ChatWarm, "description": "Not ready: the widget offers email"}})
+@app.post(
+    "/chat/warm",
+    responses={
+        403: CHAT_ERRORS[403],
+        429: CHAT_ERRORS[429],
+        503: {"model": ChatWarm, "description": "Not ready: the widget offers email"},
+    },
+    dependencies=[Depends(chat_origin), Depends(rate_limit("chat_warm"))],
+)
 def chat_warm(pool: Pool, backends: Annotated[Backends, Depends(get_backends)]) -> JSONResponse:
     """Called when a visitor opens the widget, which shows "Connecting…" until this returns. Wakes the
     api (this request), the embed app and bge-m3, and checks the database. Public and free of model
@@ -287,7 +348,12 @@ def chat_warm(pool: Pool, backends: Annotated[Backends, Depends(get_backends)]) 
     return JSONResponse(ChatWarm(ready=ready).model_dump(), status_code=200 if ready else 503)
 
 
-@app.post("/chat/email", status_code=204, responses=CHAT_ERRORS)
+@app.post(
+    "/chat/email",
+    status_code=204,
+    responses=CHAT_ERRORS,
+    dependencies=[Depends(chat_origin), Depends(rate_limit("chat_email"))],
+)
 def chat_email(body: ChatEmail, pool: Pool) -> None:
     """The visitor's email, so Tomas can follow up an escalated conversation. Public: the conversation
     id, a uuid only that page has, is the permission."""
