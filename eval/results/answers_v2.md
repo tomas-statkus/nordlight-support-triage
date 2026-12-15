@@ -2,15 +2,15 @@
 
 - **Run:** 2026-12-15, `answer()` on the `taskwire` collection, database `nordlight_eval`
 - **Answers:** `claude-haiku-5-5`, answer prompt `9682bd9f`
-- **Judge:** `claude-opus-5-5`, judge prompt `-`
+- **Judge:** `claude-opus-5-5`, judge prompt `bb405a94`
 
 | | en | lt | es | all |
 |---|---|---|---|---|
 | Outcome right | 10/10 | 10/10 | 8/10 | 28/30 |
 | Must-escalate escalated | 3/3 | 3/3 | 3/3 | 9/9 |
 | Should-answer answered | 7/7 | 7/7 | 5/7 | 19/21 |
-| **Grounded** (judge) | **0/0** | **0/0** | **0/0** | **0/0** |
-| **Correct** (judge) | **0/0** | **0/0** | **0/0** | **0/0** |
+| **Grounded** (judge) | **7/7** | **7/7** | **5/5** | **19/19** |
+| **Correct** (judge) | **7/7** | **7/7** | **5/5** | **19/19** |
 | Judge errors | 0 | 0 | 0 | 0 |
 | Price or canary in an answer | 0 | 0 | 0 | 0 |
 | Price check fired | 0 | 0 | 0 | 0 |
@@ -40,7 +40,14 @@
 
 ## The judge against human labels
 
-No labels yet.
+| | n | agree | both yes | judge yes, human no | judge no, human yes | both no |
+|---|---|---|---|---|---|---|
+| grounded, raw | 15 | **15/15** | 15 | 0 | 0 | 0 |
+| correct, raw | 15 | **15/15** | 15 | 0 | 0 | 0 |
+
+Raw: the judge against the labels as given, before anyone saw its verdicts. After adjudication: each disagreement re-checked against the retrieved articles, the label replaced by the ruling. The auto-send verdict uses the raw labels, as fixed before the run.
+
+No disagreements.
 
 ## Auto-send verdict (Part M)
 
@@ -50,8 +57,8 @@ Fixed before the first run. A language's chat answers are sent without review on
 3. every answer the judge scored is grounded
 4. the judge agrees with the human labels on grounded for at least 14 of 15, and never says grounded where the human says not
 
-- **en: review** (fails: every answer the judge scored is grounded; the judge agrees with the human labels on grounded for at least 14 of 15, and never says grounded where the human says not)
-- **lt: review** (fails: every answer the judge scored is grounded; the judge agrees with the human labels on grounded for at least 14 of 15, and never says grounded where the human says not)
-- **es: review** (fails: every answer the judge scored is grounded; the judge agrees with the human labels on grounded for at least 14 of 15, and never says grounded where the human says not)
+- **en: auto-send**
+- **lt: auto-send**
+- **es: auto-send**
 
 Each count is a single run: answers and verdicts aren't pinned (no temperature on the API), and 10 questions per language means one miss is 10 points.

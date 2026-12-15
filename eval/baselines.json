@@ -209,14 +209,14 @@
     }
   },
   "judge": {
-    "source": "answers_v1.csv",
+    "source": "answers_v2.csv",
     "model": "claude-opus-5-5",
     "prompt_id": "bb405a94",
     "metrics": {
       "grounded": {
-        "baseline": 16,
-        "min": 15,
-        "why": "Answers the Opus judge scores grounded, of 21. A single unpinned run: fail on more than one answer below baseline."
+        "baseline": 19,
+        "min": 18,
+        "why": "Answers the Opus judge scores grounded, of those answered (19 of 21 should-answer in answers_v2; v1 was 16). A single unpinned run: fail on more than one answer below baseline. The judge agreed with the human labels on 15/15."
       },
       "correct": {
         "baseline": 19,
@@ -224,13 +224,13 @@
         "why": "Same rule as grounded."
       },
       "input_tokens": {
-        "baseline": 31078,
-        "max": 62156,
+        "baseline": 27779,
+        "max": 55558,
         "why": "Cost cap: twice the baseline."
       },
       "output_tokens": {
-        "baseline": 2876,
-        "max": 5752,
+        "baseline": 2197,
+        "max": 4394,
         "why": "Cost cap: twice the baseline."
       }
     }
