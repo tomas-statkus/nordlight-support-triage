@@ -4,6 +4,7 @@ A port of the v1 n8n "No-PII guard" node (workflows/support-triage.json). It re-
 text for emails, phone numbers, card numbers, personal codes and IBANs, and for any form of the
 customer's name. Names are matched on a stem (the part minus its last three letters, at least four
 letters), so inflected Lithuanian forms the redactor missed are still caught: "Petrauskienės".
+Since Part M both sides are accent-folded, so a name typed without diacritics is caught too.
 
 As in v1, the patterns are checked on everything that will be sent, and the name stem only on the
 customer's own (redacted) text: a stem as short as "ona" (Ona) would otherwise match our own words
@@ -16,6 +17,7 @@ inside the stem gets past it ("Rūta" -> "Rūtos"), and other people's names are
 
 import re
 
+from app.pipeline.fold import fold
 from app.pipeline.redact import JS_SPACE, JS_SPACE_OR_DASH, name_parts
 
 # Same as the v1 guard: no global flag, and the IBAN check has no optional tail or final \b.
@@ -48,15 +50,16 @@ class PiiBlocked(Exception):
 
 
 def name_stem(part: str) -> str:
-    lower = part.lower()
+    """The folded, lower-case stem (Part M): "Žilinskas" -> "zilins", so "Zilinskas" is caught too."""
+    lower = fold(part).lower()
     return lower[: max(4, len(lower) - 3)]
 
 
 def find_leaks(outgoing: str, customer_text: str, customer_name: str) -> list[str]:
     """`outgoing`: the exact user content to be sent. `customer_text`: the part of it the customer
-    wrote, after redaction."""
+    wrote, after redaction. The name stem is compared accent-folded on both sides."""
     leaks = [kind for kind, pattern in CHECKS.items() if pattern.search(outgoing)]
-    lower = customer_text.lower()
+    lower = fold(customer_text).lower()
     if any(name_stem(part) in lower for part in name_parts(customer_name)):
         leaks.append("name")
     return leaks

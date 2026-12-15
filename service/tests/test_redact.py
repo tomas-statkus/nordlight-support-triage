@@ -97,13 +97,41 @@ def test_spanish_names(text, name, expected):
     assert redact(text, name).text == expected
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Known gap, must fix before Part M go-live (README 'Known issues'): names typed without diacritics",
-)
+# -- Part M: accent folding ------------------------------------------------------------------------
+
+
 @pytest.mark.parametrize(
-    ("text", "name"),
-    [("Ruta Kazlauskaite", "Rūta Kazlauskaitė"), ("Zilinskas", "Tadas Žilinskas"), ("Jose Nunez", "José Núñez")],
+    ("text", "name", "expected"),
+    [
+        ("Ruta Kazlauskaite", "Rūta Kazlauskaitė", "[NAME] [NAME]"),
+        ("Zilinskas", "Tadas Žilinskas", "[NAME]"),
+        ("Jose Nunez", "José Núñez", "[NAME] [NAME]"),
+    ],
 )
-def test_a_name_typed_without_diacritics_is_redacted(text, name):
-    assert "name" in redact(text, name).pii_types
+def test_a_name_typed_without_diacritics_is_redacted(text, name, expected):
+    result = redact(text, name)
+    assert (result.text, result.pii_types) == (expected, ["name"])
+
+
+def test_a_name_with_diacritics_is_redacted_when_the_customer_typed_it_without():
+    # The reverse: the form field has no accents, the message has them.
+    assert redact("Rūta Kazlauskaitė rašo", "Ruta Kazlauskaite").text == "[NAME] [NAME] rašo"
+
+
+def test_accents_elsewhere_in_the_message_are_kept():
+    assert redact("Žilinskas: kėdė atvyko sulūžusi", "Tadas Žilinskas").text == "[NAME]: kėdė atvyko sulūžusi"
+
+
+def test_a_decomposed_name_is_replaced_whole():
+    # macOS can send NFD text: "Rū" as "Ru" + U+0304 COMBINING MACRON. The mark goes with the name.
+    decomposed = "Rūta rašo"
+    assert redact(decomposed, "Rūta Kazlauskaitė").text == "[NAME] rašo"
+
+
+def test_a_name_that_folds_to_an_ordinary_word_also_redacts_the_word():
+    # The documented cost of folding, and it fails safe: Spanish "ruta" (route) is redacted for Rūta.
+    assert redact("La ruta de entrega cambió", "Rūta Kazlauskaitė").text == "La [NAME] de entrega cambió"
+
+
+def test_folding_keeps_the_word_boundary():
+    assert redact("Jonasžemaitis and Onaite", "Jonas Ona").text == "Jonasžemaitis and Onaite"
