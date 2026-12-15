@@ -1,0 +1,301 @@
+"""POST /chat and /chat/email (Part M2) on a real Postgres with fake models. Marked db: needs
+TEST_DATABASE_URL (tests/conftest.py). Visitors, names and emails are fictional."""
+
+import logging
+import uuid
+from collections.abc import Iterator
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
+
+from app import db
+from app.channels.chat import BOOKING_URL, HOLDING, MAX_MESSAGES, fixed_text
+from app.db.migrate import migrate_url
+from app.kb import Article, upsert_collection
+from app.main import app, get_backends, get_pool, limiter
+from tests.conftest import REVIEWER
+from tests.fakes import FakeBackend, FakeEmbedder, backends
+
+pytestmark = pytest.mark.db
+client = TestClient(app, headers={"Origin": "https://taskwirehq.com"})
+
+KB = [
+    Article("06-how-a-project-works.md", "How a project works", "It starts with a free 15-minute call."),
+    Article("11-booking-a-call.md", "Booking a call", "Taskwire replies within 1 business day."),
+]
+ANSWER = "It starts with a free 15-minute call."
+
+
+def fake_embed(texts):
+    return [[0.1] * 1024 for _ in texts]
+
+
+@pytest.fixture(autouse=True)
+def fresh_limits():
+    limiter.clear()
+
+
+@pytest.fixture(scope="module")
+def chat_pool(admin_url) -> Iterator:
+    """One migrated database for the whole module, emptied after each test (fresh_tables): a database
+    per test cost about 0.12 s each, and the suite must stay under 10 s."""
+    name = f"nordlight_test_{uuid.uuid4().hex[:12]}"
+    with psycopg.connect(admin_url, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+    url = make_conninfo(admin_url, dbname=name)
+    try:
+        migrate_url(url)
+        with db.connect(url) as conn:
+            upsert_collection(conn, "taskwire", KB, fake_embed, "bge-m3")
+            conn.commit()
+        pool = db.make_pool(url)
+        pool.open()
+        yield pool
+        pool.close()
+    finally:
+        with psycopg.connect(admin_url, autocommit=True) as admin:
+            admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
+
+
+@pytest.fixture
+def pool(chat_pool, app_settings) -> Iterator:
+    app.dependency_overrides[get_pool] = lambda: chat_pool
+    yield chat_pool
+    with chat_pool.connection() as conn:
+        conn.execute("TRUNCATE chats, chat_turns, tickets, messages, reviews")
+
+
+@pytest.fixture
+def drafts(pool):
+    """The drafter's scripted replies: append before posting. An unexpected model call fails the test."""
+    cloud = FakeBackend("claude-fake", drafts=())
+    app.dependency_overrides[get_backends] = lambda: backends(cloud=cloud)
+    return cloud.drafts
+
+
+def send(message, conversation_id=None, page_language="en", status=200):
+    body = {"message": message, "page_language": page_language}
+    if conversation_id:
+        body["conversation_id"] = conversation_id
+    response = client.post("/chat", json=body)
+    assert response.status_code == status, response.text
+    return response.json()
+
+
+def rows(pool, sql, *params):
+    with pool.connection() as conn:
+        return conn.execute(sql, params).fetchall()
+
+
+def test_a_grounded_answer_is_shown_and_stored_redacted_without_a_ticket(pool, drafts):
+    drafts.append(ANSWER)
+    reply = send("Hi, I'm Rasa (rasa.test@example.lt). How does a project start?")
+
+    assert (reply["kind"], reply["reply"], reply["ask_email"]) == ("answer", ANSWER, False)
+    assert reply["booking_url"] == BOOKING_URL
+    [(question, outcome, ticket)] = rows(
+        pool, "SELECT question_redacted, outcome, c.ticket_id FROM chat_turns t JOIN chats c ON c.id = t.chat_id"
+    )
+    assert "[EMAIL]" in question and "rasa.test@example.lt" not in question
+    assert (outcome, ticket) == ("answer", None)
+    assert rows(pool, "SELECT count(*) FROM tickets") == [(0,)]
+
+
+def test_an_escalation_shows_the_holding_text_and_makes_one_ticket_per_conversation(pool, drafts):
+    drafts.extend([ANSWER, "ESCALATE: asks for a price", "ESCALATE: complaint"])
+    first = send("How does a project start?", page_language="lt")
+    conversation = first["conversation_id"]
+    second = send("Kiek kainuotų automatizavimas mažai įmonei?", conversation, page_language="lt")
+    third = send("Esu nepatenkintas jūsų darbu, noriu grąžinti pinigus.", conversation, page_language="lt")
+
+    assert second["kind"] == third["kind"] == "escalated"
+    assert second["reply"] == fixed_text(HOLDING, "lt") and "per 1 darbo dieną" in second["reply"]
+    assert second["ask_email"] and third["ask_email"]
+    [(ticket_id, channel, status, reason, message, name)] = rows(
+        pool, "SELECT id, channel, status, escalation_reason, message, customer_name FROM tickets"
+    )
+    assert (channel, status, name) == ("chat", "escalated", None)
+    assert reason == "model escalated: asks for a price"
+    assert message.startswith("Kiek kainuotų")  # raw, for the reviewer
+    texts = [t for (t,) in rows(pool, "SELECT text FROM messages WHERE ticket_id = %s ORDER BY id", ticket_id)]
+    # The turn before the escalation, the escalation, and the turn after it: one review item.
+    assert texts[0] == "How does a project start?" and texts[1] == ANSWER
+    assert texts[2].startswith("Kiek") and texts[4].startswith("Esu")
+    assert len(texts) == 6
+
+
+def test_the_spanish_holding_text_says_tomas_replies_in_english(pool, drafts):
+    drafts.append("ESCALATE: complaint")
+    reply = send("Estoy muy descontento: la automatización dejó de funcionar.", page_language="es")
+    assert "en inglés" in reply["reply"] and "en 1 día laborable" in reply["reply"]
+
+
+def test_the_eleventh_message_gets_the_limit_text_and_no_model_call(pool, drafts):
+    drafts.extend([ANSWER] * MAX_MESSAGES)
+    conversation = send("How does a project start?")["conversation_id"]
+    for _ in range(MAX_MESSAGES - 1):
+        send("How does a project start?", conversation)
+    assert drafts == []
+
+    limiter.clear()  # the 11th message in a minute would also hit the per-IP limit (tested in test_ratelimit.py)
+    reply = send("And one more?", conversation)  # FakeBackend would raise if drafted
+    assert (reply["kind"], reply["ask_email"]) == ("limit", False)
+    assert rows(pool, "SELECT count(*) FROM chat_turns") == [(MAX_MESSAGES,)]
+
+
+def test_an_unknown_conversation_is_404(pool, drafts):
+    send("Hello?", "00000000-0000-4000-8000-000000000009", status=404)
+
+
+@pytest.mark.parametrize("message", ["", "   ", "x" * 1001])
+def test_empty_blank_or_long_messages_are_refused(pool, drafts, message):
+    send(message, status=422)
+
+
+def test_the_email_is_attached_to_the_conversations_ticket(pool, drafts, app_settings):
+    app_settings["formspree_form"] = "off"
+    drafts.append("ESCALATE: asks for a price")
+    conversation = send("How much would it cost?")["conversation_id"]
+
+    response = client.post("/chat/email", json={"conversation_id": conversation, "email": "visitor@example.com"})
+    assert response.status_code == 200
+    [(ticket_id, email)] = rows(pool, "SELECT id, customer_email FROM tickets")
+    assert email == "visitor@example.com"
+    # FORMSPREE_FORM=off: the api sends nothing and gives the widget what its notice may say.
+    assert response.json() == {"ticket": str(ticket_id), "language": "en",
+                               "reason": "model escalated: asks for a price", "notified": False}
+
+
+def test_an_email_for_a_conversation_without_a_ticket_changes_nothing(pool, drafts):
+    drafts.append(ANSWER)
+    conversation = send("How does a project start?")["conversation_id"]
+    response = client.post("/chat/email", json={"conversation_id": conversation, "email": "visitor@example.com"})
+    assert (response.status_code, response.json()["ticket"]) == (200, None)
+    assert rows(pool, "SELECT count(*) FROM tickets") == [(0,)]
+
+
+@pytest.mark.parametrize("email", ["not-an-email", "a@b", "two words@example.com"])
+def test_a_malformed_email_is_refused(pool, drafts, email):
+    response = client.post("/chat/email", json={"conversation_id": "00000000-0000-4000-8000-000000000009",
+                                                "email": email})
+    assert response.status_code == 422
+
+
+def test_the_review_page_shows_a_chat_ticket_with_its_conversation(pool, drafts):
+    drafts.extend([ANSWER, "ESCALATE: complaint"])
+    conversation = send("How does a project start?")["conversation_id"]
+    send("I am unhappy and want a refund.", conversation)
+
+    page = client.get("/review", auth=REVIEWER).text
+    assert "chat · escalated" in page and "anonymous" in page and "no email left" in page
+    assert "Visitor" in page and "I am unhappy and want a refund." in page
+
+
+def test_chat_logs_carry_ids_and_outcomes_but_no_text(pool, drafts, caplog):
+    drafts.append("ESCALATE: complaint")
+    with caplog.at_level(logging.INFO):
+        send("My name is Rasa Testaitė and I want a refund.")
+    logged = " ".join(r.getMessage() for r in caplog.records)
+    assert "outcome=escalate" in logged
+    assert "Rasa" not in logged and "refund" not in logged
+
+
+# -- POST /chat/warm (item 3) ----------------------------------------------------------------------------
+
+
+def test_warm_embeds_one_word_and_reports_ready(pool):
+    embedder = FakeEmbedder()
+    app.dependency_overrides[get_backends] = lambda: backends(embedder=embedder)
+    response = client.post("/chat/warm")
+    assert (response.status_code, response.json()) == (200, {"ready": True})
+    assert embedder.texts == [["warm"]]  # loads bge-m3, not just a ping
+
+
+def test_warm_reports_not_ready_when_the_embed_app_fails(pool, caplog):
+    app.dependency_overrides[get_backends] = lambda: backends(embedder=FakeEmbedder(TimeoutError("embed.internal")))
+    response = client.post("/chat/warm")
+    assert (response.status_code, response.json()) == (503, {"ready": False})
+    assert "embed.internal" not in caplog.text  # the error's type only
+
+
+# -- the daily cost cap (item 4) ------------------------------------------------------------------------
+
+
+def spend(pool, output_tokens, model="claude-haiku-5-5", when="now()"):
+    """Stores a past turn with this many output tokens (Haiku: 4M output tokens = $2)."""
+    with pool.connection() as conn:
+        (chat_id,) = conn.execute("INSERT INTO chats (language) VALUES ('en') RETURNING id").fetchone()
+        conn.execute(
+            f"""INSERT INTO chat_turns (chat_id, created_at, outcome, question_redacted, reply, model,
+                                        input_tokens, output_tokens)
+                VALUES (%s, {when}, 'answer', 'q', 'a', %s, 0, %s)""",
+            (chat_id, model, output_tokens),
+        )
+
+
+def test_past_the_cap_the_chat_asks_for_an_email_and_calls_no_model(pool, drafts):
+    spend(pool, 4_000_001)  # just over $2 = €2 (a dollar counted as a euro)
+    reply = send("Kiek kainuotų automatizavimas?", page_language="en")  # drafts is empty: a call would fail
+
+    assert (reply["kind"], reply["ask_email"]) == ("capped", True)
+    assert "Pokalbis šiandien ilsisi" in reply["reply"]  # the message's language, as for a holding text
+    assert rows(pool, "SELECT escalation_reason, draft, channel FROM tickets") == [("daily_cap", None, "chat")]
+    assert rows(pool, "SELECT outcome, reason, model FROM chat_turns WHERE question_redacted <> 'q'") == [
+        ("capped", "daily_cap", None)
+    ]
+
+
+def test_under_the_cap_the_chat_answers(pool, drafts):
+    spend(pool, 3_900_000)
+    drafts.append(ANSWER)
+    assert send("How does a project start?")["kind"] == "answer"
+
+
+def test_yesterdays_spend_does_not_count(pool, drafts):
+    spend(pool, 10_000_000, when="now() - interval '1 day'")
+    drafts.append(ANSWER)
+    assert send("How does a project start?")["kind"] == "answer"
+
+
+def test_the_cap_is_a_setting(pool, drafts, app_settings):
+    app_settings["chat_daily_cap_eur"] = 0  # how the live check proves the capped path without spending €2
+    assert send("How does a project start?")["kind"] == "capped"
+
+
+def test_an_unknown_model_is_priced_at_the_highest_rate(pool, drafts):
+    spend(pool, 60_000, model="claude-future-9")  # $2.40 at the highest output price, $0.03 at Haiku's
+    assert send("How does a project start?")["kind"] == "capped"
+
+
+# -- the notice to Tomas (item 5) ---------------------------------------------------------------------------
+
+
+def test_leaving_an_email_sends_one_notice_with_no_visitor_data(pool, drafts, app_settings, monkeypatch):
+    sent = []
+    monkeypatch.setattr("app.main.notify.send_notice", lambda form, fields: sent.append((form, fields)))
+    app_settings["formspree_form"] = "xtestform"
+    drafts.append("ESCALATE: asks for a price")
+    conversation = send("I'm Rasa Testaitė. How much would it cost for my shop?")["conversation_id"]
+
+    response = client.post("/chat/email", json={"conversation_id": conversation, "email": "rasa@example.lt"})
+    assert response.json()["notified"] is True
+    [(form, fields)] = sent
+    [(ticket_id,)] = rows(pool, "SELECT id FROM tickets")
+    assert form == "xtestform"
+    assert fields == {"_subject": "Taskwire chat: follow-up needed", "ticket": str(ticket_id), "language": "en",
+                      "reason": "model escalated: asks for a price",
+                      "review": f"https://testserver/review#t-{ticket_id}"}
+    assert "Rasa" not in str(fields) and "rasa@example.lt" not in str(fields) and "cost" not in str(fields)
+
+
+def test_no_notice_when_there_is_nothing_to_follow_up(pool, drafts, app_settings, monkeypatch):
+    sent = []
+    monkeypatch.setattr("app.main.notify.send_notice", lambda form, fields: sent.append(fields))
+    app_settings["formspree_form"] = "xtestform"
+    drafts.append(ANSWER)
+    conversation = send("How does a project start?")["conversation_id"]
+    client.post("/chat/email", json={"conversation_id": conversation, "email": "visitor@example.com"})
+    assert sent == []

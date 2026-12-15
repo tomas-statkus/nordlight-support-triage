@@ -32,3 +32,10 @@ def test_taskwires_chat_prompt_names_no_other_business_and_asks_for_no_signature
     prompt = load_answer_prompt("taskwire")
     assert "nordlight" not in prompt.lower()
     assert "don't add a greeting line or a signature" in prompt
+
+
+def test_the_response_time_promise_is_in_every_language_and_taskwire_writes_it_as_its_article_does():
+    for name in ("nordlight", "taskwire"):
+        assert set(brand(name).reply_within) == {"en", "lt", "es"}
+    assert brand("taskwire").promise("en") == "within 1 business day"  # kb/taskwire/11-booking-a-call.md
+    assert brand("taskwire").promise(None) == brand("taskwire").promise("en")

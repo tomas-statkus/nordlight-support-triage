@@ -25,16 +25,20 @@
 {% for t in tickets %}
 <section class="ticket {{ t.status }}" id="t-{{ t.id }}">
   <div class="meta">
-    {{ t.created_at.strftime("%Y-%m-%d %H:%M") }} · {{ t.status }} · route <strong>{{ t.route }}</strong>
+    {{ t.created_at.strftime("%Y-%m-%d %H:%M") }} · {{ t.channel }} · {{ t.status }}{% if t.route %} · route <strong>{{ t.route }}</strong>{% endif %}
     · language {{ t.language or "unknown" }}
     {% if t.labels %} · {{ t.labels.category }} · urgency {{ t.labels.urgency }}{% endif %}
     {% if t.injection_flag %} · injection rule fired{% endif %}
   </div>
   {% if t.escalation_reason %}<p class="reason">Escalated: {{ t.escalation_reason }}</p>{% endif %}
   <dl>
-    <dt>Customer</dt><dd>{{ t.customer_name }} &lt;{{ t.customer_email }}&gt;{% if t.order_number %}, order {{ t.order_number }}{% endif %}</dd>
+    <dt>Customer</dt><dd>{{ t.customer_name or "anonymous" }} &lt;{{ t.customer_email or "no email left" }}&gt;{% if t.order_number %}, order {{ t.order_number }}{% endif %}</dd>
     <dt>Summary</dt><dd>{{ t.labels.summary if t.labels else "" }}</dd>
     <dt>Message</dt><dd><pre>{{ t.message }}</pre></dd>
+    {% if t.messages %}
+    <dt>Conversation</dt>
+    <dd>{% for m in t.messages %}<pre>{{ "Visitor" if m.direction == "in" else "Shown" }} ({{ m.sent_at.strftime("%H:%M") }}): {{ m.text }}</pre>{% endfor %}</dd>
+    {% endif %}
     <dt>Retrieved articles</dt>
     <dd>{% if t.retrieved_titles %}{{ t.retrieved_titles|join(" · ") }}{% else %}none{% endif %}</dd>
   </dl>

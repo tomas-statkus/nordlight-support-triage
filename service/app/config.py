@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # service/app/config.py -> repo root. Absolute, so it doesn't depend on the working directory.
@@ -36,6 +36,17 @@ class Settings(BaseSettings):
     # /docs, /redoc and /openapi.json. On for development; false in Azure (Part L), where the URL is
     # public and the route list is nobody else's business.
     expose_docs: bool = True
+
+    # The chat (Part M2). taskwirehq.com and www are allowed in code (app/main.py CHAT_ORIGINS); this adds
+    # one more, for testing a Cloudflare Pages preview against this api. Unset (and never set by Bicep)
+    # means off; set it only for a test window (README, Part M2).
+    chat_preview_origin: str | None = Field(default=None, pattern=r"^https://[a-z0-9.-]+$")
+    # Past this much model cost since midnight UTC, the chat asks for an email instead (app/cost.py).
+    chat_daily_cap_eur: float = Field(default=2.0, ge=0)
+    # The Formspree form chat notices go to (app/notify.py): Taskwire's form, also the site's contact form.
+    # Public (it's in the site's page), so a default here and no Bicep change. "off": the api sends no
+    # notice and the widget posts it from the browser (the fallback if Formspree refuses server posts).
+    formspree_form: str | None = Field(default="mvkrregv", pattern=r"^[A-Za-z0-9]+$")
 
 
 @lru_cache

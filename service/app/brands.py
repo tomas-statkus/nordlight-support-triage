@@ -13,19 +13,37 @@ from dataclasses import dataclass
 class Brand:
     name: str
     sign_off: dict[str, str]  # by language: "en", "lt", "es"
+    # The response-time promise, by language (Part M2). Fixed texts use it, and answer()'s number check
+    # accepts its digits as a source (README Known issues, "the number check must allow the configured
+    # response time"). Part P makes it a per-deployment setting.
+    reply_within: dict[str, str]
 
     def sign(self, language: str | None) -> str:
         """The sign-off in `language`; English when it's unknown or not translated."""
         return self.sign_off.get(language or "en", self.sign_off["en"])
 
+    def promise(self, language: str | None) -> str:
+        """The response-time promise in `language`; English when it's unknown or not translated."""
+        return self.reply_within.get(language or "en", self.reply_within["en"])
+
 
 BRANDS = {
-    "nordlight": Brand("Nordlight Home", {
-        "en": "Nordlight Home support",
-        "lt": "Nordlight Home klientų aptarnavimas",
-        "es": "Atención al cliente de Nordlight Home",
-    }),
-    "taskwire": Brand("Taskwire", {"en": "Taskwire", "lt": "Taskwire", "es": "Taskwire"}),
+    "nordlight": Brand(
+        "Nordlight Home",
+        {
+            "en": "Nordlight Home support",
+            "lt": "Nordlight Home klientų aptarnavimas",
+            "es": "Atención al cliente de Nordlight Home",
+        },
+        # As app/pipeline/holding.py and prompts/draft.txt word it.
+        {"en": "within one working day", "lt": "per vieną darbo dieną", "es": "en el plazo de un día laborable"},
+    ),
+    "taskwire": Brand(
+        "Taskwire",
+        {"en": "Taskwire", "lt": "Taskwire", "es": "Taskwire"},
+        # Digits, as kb/taskwire/11-booking-a-call.md writes it ("Taskwire replies within 1 business day").
+        {"en": "within 1 business day", "lt": "per 1 darbo dieną", "es": "en 1 día laborable"},
+    ),
 }
 
 

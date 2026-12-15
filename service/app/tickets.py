@@ -35,7 +35,7 @@ class InvalidReview(ValueError):
     """The review contradicts itself (HTTP 422)."""
 
 
-def _total(values: list[int | None]) -> int | None:
+def total(values: list[int | None]) -> int | None:
     known = [v for v in values if v is not None]
     return sum(known) if known else None
 
@@ -67,12 +67,27 @@ def insert_ticket(conn: psycopg.Connection, ticket: Ticket, triaged: Triaged, ch
             triaged.prompt_version,
             triaged.draft_model or (calls[0].model if calls else None),
             round(sum(c.latency_s for c in calls) * 1000),
-            _total([c.input_tokens for c in calls]),
-            _total([c.output_tokens for c in calls]),
+            total([c.input_tokens for c in calls]),
+            total([c.output_tokens for c in calls]),
             Jsonb(triaged.calls_json()),
         ),
     ).fetchone()
     return ticket_id
+
+
+def _with_messages(cur: psycopg.Cursor, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Adds each ticket's conversation (Part M2), in one query for all of them."""
+    by_ticket: dict[UUID, list[dict[str, Any]]] = {row["id"]: [] for row in rows}
+    if by_ticket:
+        cur.execute(
+            "SELECT ticket_id, direction, sent_at, text FROM messages WHERE ticket_id = ANY(%s) ORDER BY sent_at, id",
+            (list(by_ticket),),
+        )
+        for message in cur.fetchall():
+            by_ticket[message.pop("ticket_id")].append(message)
+    for row in rows:
+        row["messages"] = by_ticket[row["id"]]
+    return rows
 
 
 def list_tickets(conn: psycopg.Connection, statuses: list[str] | None = None) -> list[dict[str, Any]]:
@@ -84,7 +99,7 @@ def list_tickets(conn: psycopg.Connection, statuses: list[str] | None = None) ->
             )
         else:
             cur.execute(f"SELECT {COLUMNS} FROM tickets ORDER BY created_at, id")
-        return cur.fetchall()
+        return _with_messages(cur, cur.fetchall())
 
 
 def get_ticket(conn: psycopg.Connection, ticket_id: UUID) -> dict[str, Any]:
@@ -97,6 +112,7 @@ def get_ticket(conn: psycopg.Connection, ticket_id: UUID) -> dict[str, Any]:
             "SELECT decision, reviewer, reviewed_at FROM reviews WHERE ticket_id = %s ORDER BY reviewed_at, id",
             (ticket_id,),
         ).fetchall()
+        _with_messages(cur, [row])
     return row
 
 
@@ -131,3 +147,60 @@ def apply_review(conn: psycopg.Connection, ticket_id: UUID, review: Review, revi
             "INSERT INTO reviews (ticket_id, decision, reviewer) VALUES (%s, %s, %s)",
             (ticket_id, review.decision, reviewer),
         )
+
+
+# -- chat tickets (Part M2) ---------------------------------------------------------------------------
+
+
+def insert_chat_ticket(
+    conn: psycopg.Connection,
+    *,
+    language: str | None,
+    message: str,
+    redacted_message: str,
+    retrieved_titles: list[str],
+    draft: str | None,
+    escalation_reason: str,
+    injection: bool,
+    prompt_version: str | None,
+    calls: list[dict],
+) -> UUID:
+    """An escalated chat conversation, for review: anonymous (no name; the email comes later, if the
+    visitor leaves it), with the visitor's raw message and the model's draft if one was written."""
+    draft_models = [c["model"] for c in calls if c["step"] == "draft"]
+    (ticket_id,) = conn.execute(
+        """INSERT INTO tickets (channel, language, message, redacted_message, retrieved_titles, draft, status,
+                                escalation_reason, injection_flag, prompt_version, model, latency_ms,
+                                input_tokens, output_tokens, calls)
+           VALUES ('chat', %s, %s, %s, %s, %s, 'escalated', %s, %s, %s, %s, %s, %s, %s, %s)
+           RETURNING id""",
+        (
+            language,
+            message,
+            redacted_message,
+            retrieved_titles,
+            draft,
+            escalation_reason,
+            injection,
+            prompt_version,
+            draft_models[0] if draft_models else None,
+            round(sum(c["latency_s"] for c in calls) * 1000),
+            total([c["input_tokens"] for c in calls]),
+            total([c["output_tokens"] for c in calls]),
+            Jsonb(calls),
+        ),
+    ).fetchone()
+    return ticket_id
+
+
+def append_messages(conn: psycopg.Connection, ticket_id: UUID, messages: list[tuple[str, str]]) -> None:
+    """Adds (direction, text) pairs to the ticket's conversation, in order. direction: "in" or "out"."""
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO messages (ticket_id, direction, text) VALUES (%s, %s, %s)",
+            [(ticket_id, direction, text) for direction, text in messages],
+        )
+
+
+def set_customer_email(conn: psycopg.Connection, ticket_id: UUID, email: str) -> None:
+    conn.execute("UPDATE tickets SET customer_email = %s WHERE id = %s", (email, ticket_id))

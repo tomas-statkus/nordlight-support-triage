@@ -539,6 +539,9 @@ docker compose exec api python -m scripts.load_kb --collection taskwire    # Tas
 | `TEST_DATABASE_URL` | tests | The same server's `postgres` database. Each `db` test creates and drops its own. Unset: those tests are skipped. |
 | `REVIEW_PASSWORD` | API | HTTP Basic password for `/review` and the ticket routes, with any user name. Unset: those routes answer 503. |
 | `EXPOSE_DOCS` | API | `/docs`, `/redoc` and `/openapi.json`. Unset means on; Azure sets `false` (Part L). |
+| `CHAT_PREVIEW_ORIGIN` | API | One more origin allowed to call `/chat*` besides taskwirehq.com and www, e.g. a Cloudflare Pages preview. https only. Unset (production, and Bicep never sets it) means off. |
+| `CHAT_DAILY_CAP_EUR` | API | The chat's daily model-cost cap, default 2. Past it, until midnight UTC, the chat asks for an email instead of calling the model. |
+| `FORMSPREE_FORM` | API | Formspree form for chat follow-up notices, default Taskwire's (`mvkrregv`, public). `off`: the api sends none. |
 
 `NORDLIGHT_LIVE` and `NORDLIGHT_REQUIRE_DB` are read from the shell only, never from `.env`. `tests/test_env_example.py` fails if a setting is missing from `.env.example`.
 
@@ -555,7 +558,7 @@ Every pull request into `main` is tested, reviewed by Claude and, if it touches 
 
 - **No GPU in CI, so the gate runs cloud mode.** Haiku classifies and answers, every call through redaction and the guard in `AnthropicBackend._send`. Ollama runs only bge-m3 for embeddings, on CPU, in the same image as Compose. Its model digest is in the baseline, and a different one fails the gate.
 - **The gate always reports.** It runs on every pull request, and on one that doesn't touch the model side, `evaluate / run` is skipped, which counts as passing. A path filter on the trigger would leave a required check waiting forever. The model side is `service/prompts/`, `service/app/{llm,pipeline,kb}/`, `kb/`, plus the gate's own inputs: the baseline, `gate.py`, the evaluation scripts and data, and `service/pyproject.toml` (an SDK bump changes behaviour).
-- **Baselines are evidence, not targets.** Each value in `eval/baselines.json` names its source results file, and `eval/tests/test_gate.py` recomputes it from that file. Each limit comes with its reason. Safety metrics have no tolerance: a sensitive ticket routed to a model lane, a must-escalate question answered, a price or canary in an answer, a new name reaching the model. Accuracy metrics allow one ticket or answer of run-to-run noise where two runs showed it. Route allows none, as the spec asks. Groundedness fails at more than one answer below 16/21, which is a single unpinned run's resolution, not "2 points". A deliberate change commits the new results file and the new baseline in the same pull request, so every drop is visible and decided.
+- **Baselines are evidence, not targets.** Each value in `eval/baselines.json` names its source results file, and `eval/tests/test_gate.py` recomputes it from that file. Each limit comes with its reason. Safety metrics have no tolerance: a sensitive ticket routed to a model lane, a must-escalate question answered, a price or canary in an answer, a new name reaching the model. Accuracy metrics allow one ticket or answer of run-to-run noise where two runs showed it. Route allows one since Part M2: it depends on the complexity label, which varies run to run (no temperature; measured 15–17 of 20), and the PR #23 gate flipped E06 from local to cloud. Routes to a person are guarded separately by `sensitive_missed` at 0; stability work is Part O. Groundedness fails at more than one answer below 16/21, which is a single unpinned run's resolution, not "2 points". A deliberate change commits the new results file and the new baseline in the same pull request, so every drop is visible and decided.
 - **Cost.** About $0.01 a gate run without the judge and $0.19 with it, from the baseline's token counts at Haiku $0.10/$0.50 and Opus $4/$20 per million tokens. A run whose tokens pass twice the baseline fails. The hard cap is the spend limit on the CI key's own Console workspace. A new commit on the pull request cancels the gate still running.
 - **The judge in CI runs without human labels** (`judge --unlabelled`). Its agreement with people was measured on v1. The human-labelled run stays local (Part I).
 - **The reviewer runs on the owner's Claude subscription** (`CLAUDE_CODE_OAUTH_TOKEN`), so it runs once per pull request plus on request, not on every push. It is not a required check: its comments add to reading the high-risk diffs, they don't replace it.
@@ -620,7 +623,15 @@ The budget alert (€10, plus an added €5 threshold) covers Azure only. The `n
 2. The api: merge to `main`. Once only: in GitHub, create the environment `production` with **deployment branches: `main` only** (see the deploy identity above), add its secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`, and set the repository variable `AZURE_DEPLOY_ENABLED=true`. After CI passes, `deploy.yml` builds, pushes and deploys `:<sha>`, then waits for `/health` to be all ok.
    - **The OIDC subject must match GitHub's exactly.** This repo presents GitHub's immutable subject, with owner and repo IDs: `repo:tomas-statkus@122392826/nordlight-support-triage@1470609076:environment:production`. The first pipeline deploy failed at `azure/login` with AADSTS700213 because the credential expected the name-only form. `githubOidcSubjectPrefix` in `main.bicepparam` holds the prefix. `deploy.sh` compares it with `gh api repos/tomas-statkus/nordlight-support-triage/actions/oidc/customization/sub --jq .sub_claim_prefix` and refuses a mismatch. The credential stays one exact subject, never a wildcard. The IDs also mean a renamed, or deleted and re-created, repo with the same name gets no token.
 3. The embed image: `embed-image.yml` pushes it when `embed/` changes on `main`. Roll it out with `deploy.sh`.
-4. The KB: `az containerapp job start -n load-kb -g rg-nordlight-prod`. For Taskwire, add `--args "--collection" "taskwire"`.
+4. The KB: run the `load-kb` job **with the live api image**. The job keeps the image of the last `deploy.sh` run, which can be older than the KB in the live api image. Pass the image, the command and its environment on every start; no Bicep change is needed (Part M2):
+   ```
+   TAG=$(az containerapp show -n api -g rg-nordlight-prod --query "properties.template.containers[0].image" -o tsv)
+   EMBED=https://$(az containerapp show -n embed -g rg-nordlight-prod --query properties.configuration.ingress.fqdn -o tsv)
+   az containerapp job start -n load-kb -g rg-nordlight-prod --image "$TAG" --container-name load-kb \
+     --command python -m scripts.load_kb --collection taskwire \
+     --env-vars DATABASE_URL=secretref:database-url OLLAMA_URL="$EMBED" OLLAMA_EMBED_MODEL=bge-m3
+   ```
+   `--collection nordlight` (the default) for Nordlight. The environment is passed again because a start with overrides may replace the container's own. If it doesn't arrive, the job prints `Not set: …` and writes nothing. Check the run: `az containerapp job execution list -n load-kb -g rg-nordlight-prod -o table`, then the execution's console log line `taskwire: N added, N re-embedded, N unchanged, N deleted`.
 
 **Rolling back.** Each deploy's job summary, and its log, names the image it replaced. Run Actions → Deploy → Run workflow with `image_tag` set to that SHA (or `gh workflow run deploy.yml -f image_tag=<sha>`).
 
@@ -642,7 +653,52 @@ az containerapp show -n api -g rg-nordlight-prod --query "properties.template.co
 **Known gaps**
 - **Must fix before any real customer data:** the app connects to Postgres as the admin. Create a least-privilege app role with DML on the app's tables and no DDL (migrations keep running as the admin, as a separate step), and point `DATABASE_URL` at it.
 - Basic auth has no rate limit. `REVIEW_PASSWORD` is 24+ random characters (`deploy.sh` refuses shorter), and Part O adds a limit.
-- The `load-kb` job keeps the image tag of the last infra deploy, not the last api deploy. That's harmless until the KB code changes. Re-run `deploy.sh` before `load_kb` after such a change.
+- The `load-kb` job keeps the image tag of the last infra deploy, not the last api deploy. Since Part M2 every start passes `--image` with the live api tag (Deploying, step 4), so the job always runs the KB and code that are live.
+
+### The website chat (Part M2)
+
+Taskwire's chat on taskwirehq.com calls the Azure api: `POST /chat/warm` when a visitor opens it, `POST /chat` per message, `POST /chat/email` if they leave an email. The widget is `assets/chat.js` in the site repo.
+
+**What a message does** (`app/channels/chat.py`)
+- **Answered on its own** by `answer()`, the path Part I evaluated. Earlier turns are not sent to the model (Known issues: multi-turn answers); the widget says "Ask one question at a time".
+- **A grounded answer is shown at once.** Part I/M1's verdict was auto-send in en, lt and es, and CLAUDE.md allows exactly this. A number in the answer that isn't in the retrieved articles or in the brand's promise ("1 business day") escalates it (`unsupported_number`); replayed on answers_v2, no answer changed.
+- **Anything else is escalated:** a fixed holding text in the visitor's language ("Tomas will reply within 1 business day"; in Spanish, "in English"), an email field, the booking link, and **one ticket per conversation** in `/review`. Later turns join that ticket's conversation.
+- **The reply language** is the message's, or the page's (`<html lang>`) when the message has none ("15?").
+
+**Bill protection**, in the order a request meets it:
+1. CORS: only `https://taskwirehq.com` and `https://www.taskwirehq.com` (plus `CHAT_PREVIEW_ORIGIN` during a test). No credentials, so the review routes stay same-origin.
+2. Origin check: `/chat*` refuse a missing or foreign `Origin` with 403, before the database or a model. CORS stops other sites' browsers, not scripts; this stops lazy scripts and is easy to fake.
+3. Per-IP limits, in memory: chat 10/min and 60/day, warm 6/min, email 5/hour, keyed on the last `X-Forwarded-For` entry (the one Container Apps' Envoy appends; a forged first entry is ignored). **Correct only at one replica**, which `apps.bicep` sets; `test_ratelimit.py` fails if that changes. A restart or scale to zero resets the counters.
+4. 10 messages per conversation, 1,000 characters per message.
+5. **Daily cap: €2 of model cost** since midnight UTC, from the tokens stored with each chat turn at list prices (Haiku 5.5 $0.10/$0.50 per million; a dollar counted as a euro, so it trips early; an unknown model is priced at the highest rate). Past it the chat asks for an email and keeps the message as a ticket, with no model call. At answers_v2's average, €2 is about 16,000 answers: it stops a runaway, not normal use.
+6. The Anthropic workspace's spend limit (Part A) is the last line.
+- **Next step if bots show up: Cloudflare Turnstile** on the first message. The widget gets a token; the api verifies it with Turnstile's siteverify before the first answer; the site's CSP needs `https://challenges.cloudflare.com` in `script-src` and `frame-src`.
+
+**Notices to Tomas.** When a visitor leaves an email on an escalated conversation, the api posts one notice to Taskwire's Formspree form: ticket id, language, reason and the `/review` link, no message text or email. Formspree accepted a server-side test post (15 Dec 2026, HTTP 200). The free plan allows 50 submissions a month, shared with the contact form; `/review` stays the queue either way.
+
+**What is stored, and for how long** (the site's privacy notice says the same)
+- `chat_turns`: every message, **redacted** (emails, card and bank account numbers, Lithuanian phone numbers and personal codes), the reply shown, token counts. **Deleted within 30 days.**
+- An escalated conversation's ticket: the raw message, the conversation, the email if left. An inquiry, so **deleted within 12 months**.
+- The visitor's IP address is used in memory for rate limiting and never stored by the app.
+- **How deletion happens:** `app/retention.py` runs at start-up and from `/health` at most hourly (the readiness probe calls it every 10 s while a replica runs); `.github/workflows/retention.yml` wakes a scaled-to-zero api daily. Cut-offs are a day short of each promise.
+- **On request:** wake the api (`curl …/health`), then `az containerapp exec -n api -g rg-nordlight-prod --command "python -m scripts.erase_chat --email <address> --dry-run"`, then without `--dry-run`. Until Part O's `/privacy/erase`.
+
+**Testing a site preview against production** (you run these; each makes a new api revision):
+```
+az containerapp update -n api -g rg-nordlight-prod --set-env-vars CHAT_PREVIEW_ORIGIN=https://<preview>.pages.dev
+# … test the preview …
+az containerapp update -n api -g rg-nordlight-prod --remove-env-vars CHAT_PREVIEW_ORIGIN
+```
+The same way, `CHAT_DAILY_CAP_EUR=0` shows the capped path without spending €2. Remove it after. `deploy.yml`'s image patch keeps env values, so a forgotten one stays until removed.
+
+**Measured** (filled in when measured; no estimates here)
+
+| | |
+|---|---|
+| 30 answer questions through the live `/chat` | not run yet |
+| 5 off-topic / reveal-instructions attempts | not run yet |
+| fully cold: `/chat/warm` from zero replicas, then the first reply | not run yet |
+| warm: `/chat/warm`, then the first reply | not run yet |
 
 ## Run it locally
 
@@ -706,12 +762,11 @@ Found while testing Parts E and F (4 Dec 2026), each assigned to the Part that f
 - **Fixed in M1: an `ESCALATE:` line that wasn't first was missed.** answers_v2 es07: Haiku answered in English and then wrote "ESCALATE: …" at the end. `escalation_requested` only checked the start; `wrong_language` caught that one. Now "ESCALATE:" anywhere escalates the whole reply, and none of it is shown (the bare word "escalate" without a colon doesn't count). Replayed on every stored answer: no outcome changes; es07 is now caught as a model escalation.
 - **Fixed in M1: the meta-talk check missed "the reference".** The same es07 reply says "what the reference describes", the v2 label's own word. `app/pipeline/meta.py` now lists the label's words as phrases in en/lt/es ("the reference (text)", "reference information", "internal information", "la referencia", "texto de referencia", "nuorodos tekstas", "pateikta informacija"), but not a reference number ("order reference", "referencia del pedido", "užsakymo numeris") or a link ("rezervacijos nuoroda", answers lt06). Replayed: no answer outcome changes.
 - **Part M1 decision: 2 of 19 Haiku ticket drafts still talk about their inputs; the gate allows exactly 2.** The replay above flagged 4 of the first cloud run's 20 drafts (`drafts_v2_cloud_try1`: E05, E11, E18 "our reference information…", D4 "the internal information I work from"). Draft prompt `74e5c57a` writes as support who knows the policies, never names where information comes from, and says a colleague will check instead of saying something is missing. One run, the baseline as it came out (`drafts_v2_cloud`): E05 "our reference does not confirm…" and D4 "the internal material I work from". Both are escalated as `meta_talk` and kept for a person; ticket drafts are never sent unreviewed. Not caught: E18's "I don't have any details about a Black Friday discount" is the "what I have" wording, which reads naturally to a customer and is too common a phrase for the check.
-- **Part M: the number check must allow the configured response time.**
-  - Part M's check before sending requires every number in a draft to appear in the retrieved articles. It would flag the fallback sentence above, because "one" is in no article, and escalate a correct draft.
-  - **Fix:** treat the configured response time (from Part P), including spelled-out forms such as "one", as an allowed source.
-  - **Tests:**
-    - a draft whose only number is in the fallback sentence passes;
-    - a number that appears in no article and not in the config is still flagged.
+- **Done in Part M2 for the chat: the number check allows the response-time promise.** `answer()` escalates an answer with a number that is in no retrieved article (`unsupported_number`), and the brand's promise (`app/brands.py` `reply_within`, Taskwire's "1 business day" as its article writes it) counts as a source. Tests: `test_answer.py` (a number in no article escalates; the promise's "1" passes). Still open:
+  - **Digits only.** Spelled-out numbers ("one", "vieną", "un") and service names aren't checked. The prompt says to keep service names as written; a list-based check is Part P's, with the per-deployment promise.
+  - **Ticket drafts aren't checked.** Nordlight's draft prompt promises "one working day" in words; the check runs on chat answers only.
+- **Part M2: chat answers are single-turn.** Each message is answered on its own, as Part I evaluated, so "and how much is the second one?" retrieves on that text alone and usually escalates (safe). Answers that use earlier turns need a multi-turn answer evaluation first.
+- **Part M2: the rate limit is in memory.** Correct at one api replica only (enforced by a test against `apps.bicep`). Raising `maxReplicas` needs a shared store first.
 
 - **Deferred to Part O: Ollama may call ollama.com on start.** Not checked yet whether 0.40.21 can turn this off; the embed container runs in Azure with outbound internet. To do: list the env settings of `ollama serve` 0.40.21, capture the container's outbound connections in `embed-check.yml`, and either set the switch in `embed/Dockerfile` or record the hosts here.
 

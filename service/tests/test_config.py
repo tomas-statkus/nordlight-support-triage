@@ -46,7 +46,9 @@ def test_empty_values_count_as_unset(monkeypatch):
     settings = load()
 
     values = settings.model_dump()
-    assert values.pop("expose_docs") is True  # the one setting with a default
+    assert values.pop("expose_docs") is True  # the settings with a default
+    assert values.pop("chat_daily_cap_eur") == 2.0
+    assert values.pop("formspree_form") == "mvkrregv"
     assert all(value is None for value in values.values())
 
 
@@ -72,3 +74,11 @@ def test_secrets_are_hidden_in_repr(monkeypatch):
 
     assert "fake-key-123" not in text
     assert "fake-password" not in text
+
+
+def test_the_chat_preview_origin_must_be_an_https_origin(monkeypatch):
+    monkeypatch.setenv("CHAT_PREVIEW_ORIGIN", "http://chat-widget.taskwire-site.pages.dev")
+    with pytest.raises(ValueError):
+        load()
+    monkeypatch.setenv("CHAT_PREVIEW_ORIGIN", "https://chat-widget.taskwire-site.pages.dev")
+    assert load().chat_preview_origin == "https://chat-widget.taskwire-site.pages.dev"
