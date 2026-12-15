@@ -1,6 +1,7 @@
 """POST /tickets, the ticket API and the review page, on a real Postgres with fake models.
 Marked db: needs TEST_DATABASE_URL (tests/conftest.py)."""
 
+import logging
 import re
 from collections.abc import Iterator
 
@@ -66,6 +67,15 @@ def review(ticket_id, **body):
 
 def get(ticket_id):
     return client.get(f"/tickets/{ticket_id}", auth=REVIEWER).json()
+
+
+def test_a_ticket_logs_its_line_without_personal_data(models, caplog):
+    # Part M: the line reaches the logs (Part L found it missing) and carries IDs and codes only.
+    caplog.set_level(logging.DEBUG)
+    created = post()
+    assert f"ticket {created['id']}: route=local status=pending_review reason=None" in caplog.text
+    for secret in [TICKET["customer_name"], "Rasa", TICKET["customer_email"], TICKET["message"], "curtains"]:
+        assert secret.lower() not in caplog.text.lower()
 
 
 def test_a_ticket_goes_through_and_is_stored_for_review(models):
