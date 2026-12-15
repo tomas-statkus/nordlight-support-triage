@@ -247,15 +247,28 @@ def _store(
     return ChatReply(chat_id, kind, reply, ask_email=ticket_id is not None)
 
 
-def leave_email(pool: ConnectionPool, conversation_id: UUID, email: str) -> UUID | None:
-    """Attaches the visitor's email to the conversation's ticket. Returns the ticket id, or None when
-    the conversation has no ticket (nothing to follow up). Raises UnknownConversation."""
+@dataclass(frozen=True)
+class FollowUp:
+    """An escalated conversation the visitor left an email for: what a notice may say about it."""
+
+    ticket_id: UUID
+    language: str | None
+    reason: str | None
+
+
+def leave_email(pool: ConnectionPool, conversation_id: UUID, email: str) -> FollowUp | None:
+    """Attaches the visitor's email to the conversation's ticket. Returns the ticket's notice fields,
+    or None when the conversation has no ticket (nothing to follow up). Raises UnknownConversation."""
     with pool.connection() as conn, conn.transaction():
         ticket_id = ticket_of(conn, conversation_id)
-        if ticket_id is not None:
-            tickets.set_customer_email(conn, ticket_id, email)
+        if ticket_id is None:
+            return None
+        tickets.set_customer_email(conn, ticket_id, email)
+        language, reason = conn.execute(
+            "SELECT language, escalation_reason FROM tickets WHERE id = %s", (ticket_id,)
+        ).fetchone()
     logger.info("chat %s: email left for ticket %s", conversation_id, ticket_id)
-    return ticket_id
+    return FollowUp(ticket_id, language, reason)
 
 
 # -- waking the service (POST /chat/warm) ------------------------------------------------------------

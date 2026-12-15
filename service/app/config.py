@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     chat_preview_origin: str | None = Field(default=None, pattern=r"^https://[a-z0-9.-]+$")
     # Past this much model cost since midnight UTC, the chat asks for an email instead (app/cost.py).
     chat_daily_cap_eur: float = Field(default=2.0, ge=0)
+    # The Formspree form chat notices go to (app/notify.py): public, it's in the site's page. Unset: the
+    # api sends none and the widget posts the notice from the browser instead.
+    formspree_form: str | None = Field(default=None, pattern=r"^[A-Za-z0-9]+$")
 
 
 @lru_cache

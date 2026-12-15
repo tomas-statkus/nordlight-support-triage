@@ -2,13 +2,18 @@
 TEST_DATABASE_URL (tests/conftest.py). Visitors, names and emails are fictional."""
 
 import logging
+import uuid
 from collections.abc import Iterator
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
 
 from app import db
 from app.channels.chat import BOOKING_URL, HOLDING, MAX_MESSAGES, fixed_text
+from app.db.migrate import migrate_url
 from app.kb import Article, upsert_collection
 from app.main import app, get_backends, get_pool, limiter
 from tests.conftest import REVIEWER
@@ -33,16 +38,34 @@ def fresh_limits():
     limiter.clear()
 
 
+@pytest.fixture(scope="module")
+def chat_pool(admin_url) -> Iterator:
+    """One migrated database for the whole module, emptied after each test (fresh_tables): a database
+    per test cost about 0.12 s each, and the suite must stay under 10 s."""
+    name = f"nordlight_test_{uuid.uuid4().hex[:12]}"
+    with psycopg.connect(admin_url, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+    url = make_conninfo(admin_url, dbname=name)
+    try:
+        migrate_url(url)
+        with db.connect(url) as conn:
+            upsert_collection(conn, "taskwire", KB, fake_embed, "bge-m3")
+            conn.commit()
+        pool = db.make_pool(url)
+        pool.open()
+        yield pool
+        pool.close()
+    finally:
+        with psycopg.connect(admin_url, autocommit=True) as admin:
+            admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
+
+
 @pytest.fixture
-def pool(migrated_url, app_settings) -> Iterator:
-    with db.connect(migrated_url) as conn:
-        upsert_collection(conn, "taskwire", KB, fake_embed, "bge-m3")
-        conn.commit()
-    pool = db.make_pool(migrated_url)
-    pool.open()
-    app.dependency_overrides[get_pool] = lambda: pool
-    yield pool
-    pool.close()
+def pool(chat_pool, app_settings) -> Iterator:
+    app.dependency_overrides[get_pool] = lambda: chat_pool
+    yield chat_pool
+    with chat_pool.connection() as conn:
+        conn.execute("TRUNCATE chats, chat_turns, tickets, messages, reviews")
 
 
 @pytest.fixture
@@ -137,15 +160,19 @@ def test_the_email_is_attached_to_the_conversations_ticket(pool, drafts):
     conversation = send("How much would it cost?")["conversation_id"]
 
     response = client.post("/chat/email", json={"conversation_id": conversation, "email": "visitor@example.com"})
-    assert response.status_code == 204
-    assert rows(pool, "SELECT customer_email FROM tickets") == [("visitor@example.com",)]
+    assert response.status_code == 200
+    [(ticket_id, email)] = rows(pool, "SELECT id, customer_email FROM tickets")
+    assert email == "visitor@example.com"
+    # No FORMSPREE_FORM here: the api sends nothing and gives the widget what its notice may say.
+    assert response.json() == {"ticket": str(ticket_id), "language": "en",
+                               "reason": "model escalated: asks for a price", "notified": False}
 
 
 def test_an_email_for_a_conversation_without_a_ticket_changes_nothing(pool, drafts):
     drafts.append(ANSWER)
     conversation = send("How does a project start?")["conversation_id"]
     response = client.post("/chat/email", json={"conversation_id": conversation, "email": "visitor@example.com"})
-    assert response.status_code == 204
+    assert (response.status_code, response.json()["ticket"]) == (200, None)
     assert rows(pool, "SELECT count(*) FROM tickets") == [(0,)]
 
 
@@ -240,3 +267,34 @@ def test_the_cap_is_a_setting(pool, drafts, app_settings):
 def test_an_unknown_model_is_priced_at_the_highest_rate(pool, drafts):
     spend(pool, 60_000, model="claude-future-9")  # $2.40 at the highest output price, $0.03 at Haiku's
     assert send("How does a project start?")["kind"] == "capped"
+
+
+# -- the notice to Tomas (item 5) ---------------------------------------------------------------------------
+
+
+def test_leaving_an_email_sends_one_notice_with_no_visitor_data(pool, drafts, app_settings, monkeypatch):
+    sent = []
+    monkeypatch.setattr("app.main.notify.send_notice", lambda form, fields: sent.append((form, fields)))
+    app_settings["formspree_form"] = "xtestform"
+    drafts.append("ESCALATE: asks for a price")
+    conversation = send("I'm Rasa Testaitė. How much would it cost for my shop?")["conversation_id"]
+
+    response = client.post("/chat/email", json={"conversation_id": conversation, "email": "rasa@example.lt"})
+    assert response.json()["notified"] is True
+    [(form, fields)] = sent
+    [(ticket_id,)] = rows(pool, "SELECT id FROM tickets")
+    assert form == "xtestform"
+    assert fields == {"_subject": "Taskwire chat: follow-up needed", "ticket": str(ticket_id), "language": "en",
+                      "reason": "model escalated: asks for a price",
+                      "review": f"https://testserver/review#t-{ticket_id}"}
+    assert "Rasa" not in str(fields) and "rasa@example.lt" not in str(fields) and "cost" not in str(fields)
+
+
+def test_no_notice_when_there_is_nothing_to_follow_up(pool, drafts, app_settings, monkeypatch):
+    sent = []
+    monkeypatch.setattr("app.main.notify.send_notice", lambda form, fields: sent.append(fields))
+    app_settings["formspree_form"] = "xtestform"
+    drafts.append(ANSWER)
+    conversation = send("How does a project start?")["conversation_id"]
+    client.post("/chat/email", json={"conversation_id": conversation, "email": "visitor@example.com"})
+    assert sent == []

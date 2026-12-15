@@ -162,5 +162,15 @@ class ChatEmail(BaseModel):
     email: str = Field(min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
+class ChatEmailSaved(BaseModel):
+    """ticket: None when the conversation had no ticket (nothing was stored). notified: the api sends
+    the notice itself; when false the widget may post the same fields to Formspree from the browser."""
+
+    ticket: UUID | None
+    language: str | None
+    reason: str | None
+    notified: bool
+
+
 class ChatWarm(BaseModel):
     ready: bool

@@ -18,14 +18,14 @@ from typing import Annotated, Literal, NoReturn
 from uuid import UUID
 
 import psycopg
-from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from psycopg_pool import ConnectionPool
 from pydantic import ValidationError
 
-from app import db, log, tickets
+from app import db, log, notify, tickets
 from app.auth import SECURITY_HEADERS, Reviewer, check_csrf, csrf_token
 from app.channels import chat
 from app.config import Settings, get_settings
@@ -38,6 +38,7 @@ from app.ratelimit import RateLimiter, client_ip
 from app.schemas import (
     ChatAnswer,
     ChatEmail,
+    ChatEmailSaved,
     ChatMessage,
     ChatWarm,
     ComponentStatus,
@@ -350,17 +351,29 @@ def chat_warm(pool: Pool, backends: Annotated[Backends, Depends(get_backends)]) 
 
 @app.post(
     "/chat/email",
-    status_code=204,
     responses=CHAT_ERRORS,
     dependencies=[Depends(chat_origin), Depends(rate_limit("chat_email"))],
 )
-def chat_email(body: ChatEmail, pool: Pool) -> None:
-    """The visitor's email, so Tomas can follow up an escalated conversation. Public: the conversation
-    id, a uuid only that page has, is the permission."""
+def chat_email(
+    body: ChatEmail, request: Request, pool: Pool, settings: SettingsDep, background: BackgroundTasks
+) -> ChatEmailSaved:
+    """The visitor's email, so Tomas can follow up an escalated conversation, and a notice to Tomas
+    (app/notify.py) sent after the response. Public: the conversation id, a uuid only that page has,
+    is the permission."""
     try:
-        chat.leave_email(pool, body.conversation_id, body.email)
+        follow_up = chat.leave_email(pool, body.conversation_id, body.email)
     except chat.UnknownConversation:
         raise HTTPException(status_code=404, detail="Unknown conversation") from None
+    if follow_up is None:
+        return ChatEmailSaved(ticket=None, language=None, reason=None, notified=False)
+    notified = settings.formspree_form is not None
+    if notified:
+        review_url = f"https://{request.url.hostname}/review#t-{follow_up.ticket_id}"
+        fields = notify.notice(follow_up.ticket_id, follow_up.language, follow_up.reason, review_url)
+        background.add_task(notify.send_notice, settings.formspree_form, fields)
+    return ChatEmailSaved(
+        ticket=follow_up.ticket_id, language=follow_up.language, reason=follow_up.reason, notified=notified
+    )
 
 
 # -- later Parts ----------------------------------------------------------------------------------
