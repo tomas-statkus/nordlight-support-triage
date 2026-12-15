@@ -17,7 +17,8 @@ database, with:
   `no_articles` and the exact holding reply, with no draft call.
 
 Per draft: `meta_talk` (app/pipeline/meta.py) and the reply's language when lingua is confident
-(app/pipeline/language.confident_language); `wrong_language` if that differs from the ticket's.
+(app/pipeline/language.confident_language); `wrong_language` if the whole draft or any full
+sentence is confidently in another language than the ticket (app/pipeline/language.wrong_language).
 In ollama mode both routes are drafted by the local model, so a run costs nothing. --before swaps in
 v1's draft prompt and "HELP ARTICLES:" label (from git, V1_COMMIT) for the before/after comparison.
 Writes eval/results/<out>.csv and .md. eval/gate.py reads the "drafts" metrics from it.
@@ -41,7 +42,7 @@ from app.config import get_settings
 from app.llm.prompts import prompt_id
 from app.main import app
 from app.pipeline.holding import holding_reply
-from app.pipeline.language import confident_language
+from app.pipeline.language import confident_language, wrong_language
 from app.pipeline.meta import mentions_own_inputs
 from scripts import eval_db
 
@@ -91,7 +92,7 @@ def score(case: dict, stored: dict) -> dict:
         "meta_talk": yn(bool(patterns)) if from_model else "",
         "meta_patterns": " ; ".join(patterns),
         "reply_language": reply_language or "",
-        "wrong_language": yn(bool(language and reply_language and reply_language != language)) if from_model else "",
+        "wrong_language": yn(wrong_language(draft, language, titles)) if from_model else "",
         "holding_ok": (yn(stored["escalation_reason"] == "no_articles" and draft == holding_reply(language)
                           and not any(c["step"] == "draft" for c in stored["calls"]))
                        if case["kind"] == "empty_kb" else ""),

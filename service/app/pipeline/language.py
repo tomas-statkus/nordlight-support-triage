@@ -68,3 +68,38 @@ def confident_language(text: str, titles: Iterable[str] = ()) -> str | None:
     if not values or values[0].value < MIN_CONFIDENCE:
         return None
     return LANGUAGES.get(values[0].language)
+
+
+# Sentence level (Part M decision): a reply can mix languages. Part M's run 2 answered es02 "No,
+# Taskwire works in English and Lithuanian. Si necesitas ayuda en otro idioma, …": as a whole it reads
+# as Spanish, the question's language, so it passed and would have been shown. Each full sentence is
+# now checked too. Measured on every reply in answers_v1/v2 and drafts_v1/v2 (local and
+# cloud): this flags only the English replies to Spanish questions, and none of the Lithuanian
+# drafts that quote English UI labels ("My Account > Orders > Return item").
+SENTENCE_MIN_WORDS = 5  # after removing protected terms
+SENTENCE_MIN_CONFIDENCE = 0.8  # the mixed es02's English sentence measured 0.90
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def other_language_sentences(text: str, language: str, titles: Iterable[str] = ()) -> list[str]:
+    """The reply's full sentences confidently in another language than `language`."""
+    titles = list(titles)
+    found = []
+    for sentence in filter(str.strip, _SENTENCE_END.split(text)):
+        rest = without_protected_terms(sentence, titles)
+        if len(_WORD.findall(rest)) < SENTENCE_MIN_WORDS:
+            continue
+        values = _detector().compute_language_confidence_values(rest)
+        if values and LANGUAGES.get(values[0].language) != language and values[0].value >= SENTENCE_MIN_CONFIDENCE:
+            found.append(sentence)
+    return found
+
+
+def wrong_language(reply: str, language: str | None, titles: Iterable[str] = ()) -> bool:
+    """Whether a reply to a question in `language` is confidently in another language, as a whole or
+    in any full sentence. False without a question language: nothing to compare with."""
+    if language is None:
+        return False
+    titles = list(titles)
+    whole = confident_language(reply, titles)
+    return (whole is not None and whole != language) or bool(other_language_sentences(reply, language, titles))

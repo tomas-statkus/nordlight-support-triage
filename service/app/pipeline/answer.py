@@ -27,7 +27,7 @@ from app.kb import RetrievedArticle
 from app.llm import Backends
 from app.llm.base import TicketText
 from app.llm.prompts import load_answer_prompt
-from app.pipeline.language import confident_language, detect_language
+from app.pipeline.language import detect_language, wrong_language
 from app.pipeline.meta import mentions_own_inputs
 from app.pipeline.redact import redact
 from app.pipeline.rules import injection_suspected
@@ -114,8 +114,8 @@ def answer(
         return escalate(META_TALK, articles, result.text)
     if states_price(result.text):
         return escalate("price stated", articles, result.text)
-    # Only a confident verdict counts (app/pipeline/language.py): a short reply or one full of names has none.
-    reply_language = confident_language(result.text, [a.title for a in articles])
-    if language is not None and reply_language is not None and reply_language != language:
+    # Only confident verdicts count, on the whole reply and on each full sentence (app/pipeline/language.py):
+    # a short reply or one full of names has none.
+    if wrong_language(result.text, language, [a.title for a in articles]):
         return escalate(WRONG_LANGUAGE, articles, result.text)
     return Answered("answer", result.text.strip(), None, language, articles, result.text, calls)

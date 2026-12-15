@@ -4,7 +4,13 @@ from pathlib import Path
 import pytest
 
 from app.llm.prompts import draft_user_message
-from app.pipeline.language import confident_language, detect_language, without_protected_terms
+from app.pipeline.language import (
+    confident_language,
+    detect_language,
+    other_language_sentences,
+    without_protected_terms,
+    wrong_language,
+)
 
 TICKETS = Path(__file__).resolve().parents[2] / "eval" / "data" / "tickets.csv"
 LITHUANIAN = {"E02", "E09", "E16"}  # the evaluation's Lithuanian tickets; the other 17 are English
@@ -95,3 +101,59 @@ def test_long_enough_replies_get_their_language(reply, expected):
 def test_protected_terms_go_longest_first_and_titles_also_without_their_prefix():
     text = "Nordlight Home support: customer support by email at info@example.test, see taskwirehq.com"
     assert without_protected_terms(text, TITLES).split() == [":", "by", "at", "see"]  # the address takes its comma
+
+
+# -- Part M: sentence level ---------------------------------------------------------------------------
+
+
+RESULTS = Path(__file__).resolve().parents[2] / "eval" / "results"
+
+
+def test_a_mixed_reply_is_caught_by_its_english_sentence():
+    # Part M run 2's es02: as a whole it reads as Spanish, the question's language, so it would have been shown.
+    reply = ("No, Taskwire works in English and Lithuanian. Si necesitas ayuda en otro idioma, puedes "
+             "escribirnos en inglés o lituano.")
+    assert confident_language(reply, TITLES) == "es"
+    assert other_language_sentences(reply, "es", TITLES) == ["No, Taskwire works in English and Lithuanian."]
+    assert wrong_language(reply, "es", TITLES)
+
+
+@pytest.mark.parametrize(
+    ("reply", "language"),
+    [
+        # Short lt/es sentences with Taskwire service names: under 5 words once names are removed
+        ("Sí, Taskwire lo hace. Service: customer support responde por email o website chat.", "es"),
+        ("Sí. Lead follow-up: respuesta en minutos. Zapier o Make van a tu nombre.", "es"),
+        ("Taip, Taskwire tai daro. Service: lead follow-up atsako per kelias minutes.", "lt"),
+        ("Taip. Customer support veikia el. paštu arba website chat.", "lt"),
+        # English UI labels inside a Lithuanian sentence (Nordlight drafts quote them as written)
+        ("Grąžinimą pradėkite: My Account > Orders > Return item. Pinigai grąžinami per 14 dienų.", "lt"),
+        # The article's own Spanish sentence, quoted in a Spanish reply
+        ("No. Trabajamos en inglés y lituano, así que no podemos trabajar en español.", "es"),
+    ],
+)
+def test_short_or_name_heavy_sentences_are_not_the_wrong_language(reply, language):
+    assert not wrong_language(reply, language, TITLES)
+
+
+def test_no_question_language_means_no_verdict():
+    assert not wrong_language("Taskwire works in English and Lithuanian, so we can't help in Spanish.", None)
+
+
+def _replies(name: str, language_column: str):
+    with (RESULTS / name).open(newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            draft, language = row["draft"], row[language_column]
+            if draft and language and not draft.startswith("ESCALATE") and row.get("reason") != "no_articles":
+                yield row["id"], draft, language, row["articles"].split(" | ")
+
+
+@pytest.mark.parametrize("name", ["drafts_v1_service.csv", "drafts_v2_service.csv", "drafts_v2_cloud.csv"])
+def test_no_real_ticket_draft_is_flagged(name):
+    # Every draft in these runs was in its ticket's language (checked by reading them).
+    assert [i for i, d, lang, t in _replies(name, "language") if wrong_language(d, lang, t)] == []
+
+
+def test_on_v1s_chat_answers_only_the_two_english_replies_to_spanish_questions_are_flagged():
+    flagged = {i for i, d, lang, t in _replies("answers_v1.csv", "detected_language") if wrong_language(d, lang, t)}
+    assert flagged == {"es02", "es03"}
