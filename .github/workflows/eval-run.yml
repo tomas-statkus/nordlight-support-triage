@@ -109,6 +109,11 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}  # only the steps that call the API get it
         run: python -m scripts.pipeline_parity --backend anthropic --out gate_classify --no-md --overwrite
+      - name: Drafts (26 tickets with drafting on, Haiku; checked in code for meta-talk and language)
+        working-directory: service
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}  # only the steps that call the API get it
+        run: python -m scripts.draft_check --backend anthropic --out drafts_gate --no-md --overwrite
       - name: Retrieval (bge-m3, en / lt / es)
         working-directory: service
         run: python -m scripts.retrieval_parity
@@ -133,5 +138,6 @@ jobs:
           path: |
             eval/results/gate_classify.csv
             eval/results/answers_gate.csv
+            eval/results/drafts_gate.csv
             eval/results/retrieval_results_service_*.csv
           if-no-files-found: warn
