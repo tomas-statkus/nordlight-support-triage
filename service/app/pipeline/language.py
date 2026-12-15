@@ -39,7 +39,7 @@ MIN_CONFIDENCE = 0.9  # lingua's value for the top language, of the three
 PROTECTED_TERMS = (
     "Taskwire", "Tomas Statkus", "Nordlight Home support", "Nordlight Home klientų aptarnavimas",
     "Atención al cliente de Nordlight Home", "Nordlight Home", "Nordlight", "Zapier", "Make",
-    "CRM", "Slack", "WhatsApp", "Cal.com", "Formspree", "Cloudflare", "VDAI", "GDPR", "FAQ", "email",
+    "CRM", "Slack", "WhatsApp", "Cal.com", "Formspree", "Cloudflare", "Microsoft Azure", "Azure", "Anthropic", "VDAI", "GDPR", "FAQ", "email",
     "e-mail", "website chat",
 )
 _ADDRESS = re.compile(r"\S+@\S+|https?://\S+|\b[\w-]+(?:\.[\w-]+)+(?:/\S*)?")  # emails, URLs, domains

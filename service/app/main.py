@@ -25,7 +25,7 @@ from fastapi.templating import Jinja2Templates
 from psycopg_pool import ConnectionPool
 from pydantic import ValidationError
 
-from app import db, log, notify, tickets
+from app import db, log, notify, retention, tickets
 from app.auth import SECURITY_HEADERS, Reviewer, check_csrf, csrf_token
 from app.channels import chat
 from app.config import Settings, get_settings
@@ -71,6 +71,7 @@ async def lifespan(api: FastAPI) -> AsyncIterator[None]:
         logger.info("Migrations: %d applied %s", len(applied), applied)
         api.state.pool = db.make_pool(url)
         api.state.pool.open()
+        retention.purge_if_due(api.state.pool)  # Part M2: a daily wake-up (retention.yml) lands here
     try:
         api.state.backends = make_backends(settings, api.state.prompts)
     except BackendNotConfigured as error:
@@ -166,7 +167,14 @@ def database_status(settings: Settings) -> ComponentStatus:
 def health(request: Request, settings: SettingsDep) -> Health:
     """Status of the app, the database and the model backend. Always 200: a liveness
     probe must not restart the app because a dependency is down; the body says which.
-    Public, and it says nothing about tickets."""
+    Public, and it says nothing about tickets.
+
+    Part M2: also runs the chat retention purge, at most once an hour (app/retention.py). The readiness
+    probe calls this every 10 s while a replica runs, so a running api purges hourly; a scaled-to-zero
+    one is woken daily by .github/workflows/retention.yml, and start-up purges."""
+    pool = getattr(request.app.state, "pool", None)
+    if pool is not None:
+        retention.purge_if_due(pool)
     backends = getattr(request.app.state, "backends", None)
     return Health(
         app="ok",

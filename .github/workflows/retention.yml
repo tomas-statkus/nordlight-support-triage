@@ -1,0 +1,36 @@
+# Chat retention (Part M2): wakes the api once a day so its retention purge runs (app/retention.py).
+#
+# The privacy notice promises chat messages are deleted within 30 days and chat inquiries within 12
+# months. The api purges at start-up and hourly while running, but it scales to zero: with nobody
+# chatting it may not run for days. GET /health starts it, and start-up purges. No secret, no Azure
+# login: /health is public. Free (a few seconds of runner time; the api's wake-up is in the free grant).
+# If this fails, GitHub emails the repo owner: the promise is at risk until it passes again.
+name: Chat retention
+
+on:
+  schedule:
+    - cron: "17 3 * * *"  # 03:17 UTC daily, off the hour (scheduled runs are delayed at :00)
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      API: https://api.redhill-6f88cf7b.northeurope.azurecontainerapps.io
+    steps:
+      - name: Wake the api (its start-up purges expired chat data)
+        # A cold start takes over a minute (README, Part L); retry while it comes up.
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if body="$(curl -sS --fail --max-time 180 "$API/health")"; then
+              echo "Health: $body"
+              jq -e '.database == "ok"' <<< "$body" > /dev/null && exit 0
+              echo "::warning::database not ok: the purge may have failed"
+            fi
+            sleep 30
+          done
+          echo "::error::the api didn't report a healthy database: the chat retention purge may not have run"
+          exit 1

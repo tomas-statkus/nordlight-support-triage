@@ -50,7 +50,13 @@ US and UK first, then Lithuania and the rest of Europe. Fully remote.
 
 ## Privacy
 - Controller: Tomas Statkus, trading as Taskwire, Kaunas.
-- Processors: Cloudflare (hosting), the taskwirehq.com email provider, Formspree (contact form), Cal.com (booking).
+- Processors: Cloudflare (hosting), the taskwirehq.com email provider, Formspree (contact form and chat follow-up notices), Cal.com (booking), Microsoft Azure (the website chat's server and database, in the EU), Anthropic (writes the website chat's answers).
 - Inquiries that don't become clients are deleted within 12 months.
 - The site has no analytics and no tracking cookies.
+
+## Website chat (Part M2, 15 Dec 2026)
+- The chat on taskwirehq.com answers questions about Taskwire from these facts; anything else goes to Tomas, who replies within 1 business day if you leave your email.
+- Chat messages are kept for 30 days, with email addresses, card and bank account numbers, and Lithuanian phone numbers and personal codes removed.
+- A question the chat passes to Tomas is kept as an inquiry (deleted within 12 months), with the email you leave.
+- The chat uses no cookies.
 - Complaints can go to VDAI, Lithuania's data protection authority (vdai.lrv.lt).
