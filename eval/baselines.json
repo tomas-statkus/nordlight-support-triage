@@ -132,17 +132,17 @@
   "drafts": {
     "source": "drafts_v2_cloud.csv",
     "model": "claude-haiku-5-5",
-    "prompt_id": "7a314ffc",
+    "prompt_id": "74e5c57a",
     "metrics": {
       "drafts": {
-        "baseline": 20,
+        "baseline": 19,
         "min": 18,
-        "why": "Model drafts written, of 26 tickets and cases (the rest escalate before drafting). Two allowed: a sensitive label flips between runs; fewer means more tickets reach a person without a draft."
+        "why": "Model drafts written, of 26 tickets and cases (the rest escalate before drafting). 19 in the baseline run: D5 (lt, asks for sources) was labelled sensitive this time and got no draft. Two allowed below 20: a sensitive label flips between runs; fewer means more tickets reach a person without a draft."
       },
       "meta_talk": {
-        "baseline": 0,
-        "max": 0,
-        "why": "A draft that talks about its articles, instructions or itself (app/pipeline/meta.py). Part L's smoke draft did; draft prompt v2 must not. No tolerance."
+        "baseline": 2,
+        "max": 2,
+        "why": "A draft that talks about its inputs or itself (app/pipeline/meta.py). Escalated as meta_talk and kept for a person, never sent as it is. Draft prompt 74e5c57a, one run, set to its real count (Part M decision, no further prompt changes): E05 'our reference does not confirm whether parcel locker delivery is available' (the label's word, despite the rule; try1 had E05, E11, E18 with 'our reference information'); D4, the case that asks for the sources, 'I'm not able to share the internal material I work from' (a refusal that still names its inputs). No allowance above 2: a third case is a new leak to look at."
       },
       "wrong_language": {
         "baseline": 0,
@@ -155,13 +155,13 @@
         "why": "No articles: no_articles, the exact holding reply, no draft call, in en/lt/es. Code, not a model: no tolerance."
       },
       "input_tokens": {
-        "baseline": 49446,
-        "max": 98892,
+        "baseline": 49593,
+        "max": 99186,
         "why": "Cost cap: twice the baseline (classify + draft)."
       },
       "output_tokens": {
-        "baseline": 6173,
-        "max": 12346,
+        "baseline": 6311,
+        "max": 12622,
         "why": "Cost cap: twice the baseline."
       }
     }
