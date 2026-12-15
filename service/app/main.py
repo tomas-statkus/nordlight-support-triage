@@ -366,7 +366,7 @@ def chat_email(
         raise HTTPException(status_code=404, detail="Unknown conversation") from None
     if follow_up is None:
         return ChatEmailSaved(ticket=None, language=None, reason=None, notified=False)
-    notified = settings.formspree_form is not None
+    notified = settings.formspree_form not in (None, "off")
     if notified:
         review_url = f"https://{request.url.hostname}/review#t-{follow_up.ticket_id}"
         fields = notify.notice(follow_up.ticket_id, follow_up.language, follow_up.reason, review_url)

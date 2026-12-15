@@ -155,7 +155,8 @@ def test_empty_blank_or_long_messages_are_refused(pool, drafts, message):
     send(message, status=422)
 
 
-def test_the_email_is_attached_to_the_conversations_ticket(pool, drafts):
+def test_the_email_is_attached_to_the_conversations_ticket(pool, drafts, app_settings):
+    app_settings["formspree_form"] = "off"
     drafts.append("ESCALATE: asks for a price")
     conversation = send("How much would it cost?")["conversation_id"]
 
@@ -163,7 +164,7 @@ def test_the_email_is_attached_to_the_conversations_ticket(pool, drafts):
     assert response.status_code == 200
     [(ticket_id, email)] = rows(pool, "SELECT id, customer_email FROM tickets")
     assert email == "visitor@example.com"
-    # No FORMSPREE_FORM here: the api sends nothing and gives the widget what its notice may say.
+    # FORMSPREE_FORM=off: the api sends nothing and gives the widget what its notice may say.
     assert response.json() == {"ticket": str(ticket_id), "language": "en",
                                "reason": "model escalated: asks for a price", "notified": False}
 

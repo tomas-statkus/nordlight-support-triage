@@ -48,6 +48,7 @@ def test_empty_values_count_as_unset(monkeypatch):
     values = settings.model_dump()
     assert values.pop("expose_docs") is True  # the settings with a default
     assert values.pop("chat_daily_cap_eur") == 2.0
+    assert values.pop("formspree_form") == "mvkrregv"
     assert all(value is None for value in values.values())
 
 
