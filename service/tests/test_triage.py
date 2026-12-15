@@ -4,11 +4,13 @@ import dataclasses
 import json
 
 import httpx
+import pytest
 
 from app.kb import RetrievedArticle
 from app.llm import Backends
 from app.llm.ollama_backend import OllamaBackend, OllamaEmbedder
 from app.llm.prompts import load_prompts
+from app.pipeline.holding import holding_reply
 from app.pipeline.triage import context_of, process
 from app.schemas import Ticket
 from tests.fakes import ARTICLES, FakeBackend, FakeEmbedder, FakeRetrieve, backends, failed, labels_json
@@ -145,6 +147,40 @@ def test_failed_retrieval_escalates_and_drafts_nothing():
         result = run(b, retrieve)
         assert (result.status, result.escalation_reason, result.articles) == ("escalated", "retrieval failed", [])
         assert b.classifier.drafted == []
+
+
+class NeverDrafts(FakeBackend):
+    """A drafter that fails the test if it is called. pytest.fail raises a BaseException, so
+    ModelBackend.draft's `except Exception` can't turn it into a quiet failed draft."""
+
+    def _draft_raw(self, ticket, context, system):
+        pytest.fail("the drafter was called with no articles")
+
+
+@pytest.mark.parametrize(
+    ("message", "language", "opening"),
+    [
+        ("The curtains are unused. How do I send them back?", "en", "Thank you for your message."),
+        ("Užuolaidos nenaudotos. Kaip jas grąžinti?", "lt", "Dėkojame už jūsų žinutę."),
+        ("Las cortinas no se han usado. ¿Cómo las devuelvo?", "es", "Gracias por tu mensaje."),
+        ("30101 ???", None, "Thank you for your message."),  # nothing to detect: English
+    ],
+)
+def test_no_articles_escalates_with_the_holding_reply_and_never_drafts(message, language, opening):
+    classifier = NeverDrafts("qwen-fake")
+    b = backends(classifier=classifier, cloud=NeverDrafts("claude-fake"))
+    result = run(b, FakeRetrieve(articles=[]), TICKET.model_copy(update={"message": message}))
+
+    assert result.language == language
+    assert (result.route, result.status, result.escalation_reason) == ("local", "escalated", "no_articles")
+    assert result.draft == holding_reply(language)
+    assert result.draft.startswith(opening) and result.draft.endswith("\n\nNordlight Home support")
+    assert result.draft_model is None
+    assert [c.step for c in result.calls] == ["classify", "embed"]  # no draft call, no tokens
+
+
+def test_the_holding_reply_is_the_same_every_time():
+    assert holding_reply("lt") == holding_reply("lt") and holding_reply("xx") == holding_reply("en")
 
 
 def test_a_lithuanian_ticket_asks_for_a_lithuanian_draft():

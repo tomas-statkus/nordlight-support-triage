@@ -63,7 +63,7 @@ def test_a_failed_draft_escalates():
 
 def test_failed_retrieval_or_no_articles_escalates():
     assert run(retrieve=Retrieve(error=OSError("db down")))[0].reason == "retrieval failed"
-    assert run(retrieve=Retrieve(articles=[]))[0].reason == "no articles found"
+    assert run(retrieve=Retrieve(articles=[]))[0].reason == "no_articles"
 
 
 def test_retrieval_searches_the_named_collection_with_the_redacted_question():

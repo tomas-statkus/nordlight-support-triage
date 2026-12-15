@@ -28,7 +28,7 @@ from app.llm.prompts import load_answer_prompt
 from app.pipeline.language import detect_language
 from app.pipeline.redact import redact
 from app.pipeline.rules import injection_suspected
-from app.pipeline.triage import TOP_K, Call, context_of, draft_failure_reason
+from app.pipeline.triage import NO_ARTICLES, TOP_K, Call, context_of, draft_failure_reason
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +93,7 @@ def answer(
         logger.warning("retrieval failed: %s", type(error).__name__)
         return escalate("retrieval failed")
     if not articles:
-        return escalate("no articles found")
+        return escalate(NO_ARTICLES)
 
     drafter = backends.cloud or backends.local
     if backends.no_drafts_reason is not None:
