@@ -63,6 +63,7 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual(caught_by("possible prompt injection"), "rule")
         self.assertEqual(caught_by("model escalated: price"), "model")
         self.assertEqual(caught_by("price stated"), "price check")
+        self.assertEqual(caught_by("not_covered"), "relevance")
         self.assertEqual(caught_by("draft failed: timeout"), "failure")
         self.assertEqual(caught_by(None), "")
 

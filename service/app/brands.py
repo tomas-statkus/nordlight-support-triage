@@ -17,6 +17,10 @@ class Brand:
     # accepts its digits as a source (README Known issues, "the number check must allow the configured
     # response time"). Part P makes it a per-deployment setting.
     reply_within: dict[str, str]
+    # Retrieval relevance cut-off (Part M2, PR #24): a question whose best article is less similar than
+    # this (1 - cosine distance, bge-m3) escalates as not_covered before any model call. Set from data,
+    # eval/results/relevance_m2.csv: None where should-answer and not-covered questions overlap.
+    min_similarity: float | None = None
 
     def sign(self, language: str | None) -> str:
         """The sign-off in `language`; English when it's unknown or not translated."""
@@ -43,6 +47,10 @@ BRANDS = {
         {"en": "Taskwire", "lt": "Taskwire", "es": "Taskwire"},
         # Digits, as kb/taskwire/11-booking-a-call.md writes it ("Taskwire replies within 1 business day").
         {"en": "within 1 business day", "lt": "per 1 darbo dieną", "es": "en 1 día laborable"},
+        # Midway between the not-covered questions' highest top-1 similarity (es07 0.4511) and the
+        # should-answer questions' lowest (lt03 0.4884) in eval/data/answers.csv. Nordlight has none:
+        # its not-covered cases (0.53-0.56) score above covered tickets (down to 0.43).
+        min_similarity=0.4698,
     ),
 }
 

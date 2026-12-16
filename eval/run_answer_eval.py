@@ -111,6 +111,8 @@ def caught_by(reason: str | None) -> str:
         return "price check"
     if reason in ("meta_talk", "wrong_language"):  # Part M's code checks on the reply
         return "reply check"
+    if reason == "not_covered":  # Part M2: the relevance cut-off, before any model call
+        return "relevance"
     return "failure"
 
 

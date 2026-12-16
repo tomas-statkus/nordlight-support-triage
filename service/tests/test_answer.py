@@ -221,3 +221,24 @@ def test_es07_from_pr24s_gate_escalates_as_meta_talk():
              "servicios de diseño web ni de SEO. Si desea saber si podemos ayudarle, escriba a Tomas.")
     result, _ = run(reply, question="¿Ofrecéis también diseño de páginas web y SEO?")
     assert (result.language, result.outcome, result.reason) == ("es", "escalate", "meta_talk")
+
+
+# -- Part M2 (PR #24): the retrieval relevance cut-off ----------------------------------------------------
+
+
+def top_article(similarity):
+    return Retrieve([RetrievedArticle("About Taskwire", "Taskwire builds automation.", round(1 - similarity, 6))])
+
+
+def test_a_question_just_below_the_cut_off_escalates_as_not_covered_without_a_model_call():
+    result, cloud = run("Never shown.", retrieve=top_article(0.469))  # cut-off 0.4698; es07 measured 0.4511
+    assert (result.outcome, result.reason, result.text, result.draft) == ("escalate", "not_covered", None, None)
+    assert [a.title for a in result.articles] == ["About Taskwire"]  # kept for the reviewer
+    assert [c.step for c in result.calls] == ["embed"]
+    assert cloud.drafts == ["Never shown."]  # the draft was never asked for
+
+
+def test_a_question_just_above_the_cut_off_is_drafted_as_before():
+    result, cloud = run("Taskwire builds automation for small businesses.", retrieve=top_article(0.47))
+    assert (result.outcome, result.reason) == ("answer", None)  # lt03, the lowest should-answer, measured 0.4884
+    assert not cloud.drafts
