@@ -720,6 +720,7 @@ The same way, `CHAT_DAILY_CAP_EUR=0` shows the capped path without spending €2
 ## Known issues and follow-ups
 
 - **Must fix before any real customer data (Part L): the cloud app connects to Postgres as the admin.** See [Azure](#azure-part-l), "Known gaps".
+- **Part N: the review page must visibly flag `meta_talk` drafts before approval.** These drafts talk about their sources ("our reference material does not cover …", "the internal material I work from"); 7 of 29 in PR #24's gate. They are escalated, never sent automatically, but today the reason is just one field among others. In Part N a reviewer sends drafts, so the page must show a warning on such a draft, with the phrases matched, so it can't be approved as written by mistake.
 - **Part O, high priority: a retrieval relevance threshold, so off-topic questions escalate however the model words its reply.**
   - **Why:** PR #24's gate answered es07 ("¿Ofrecéis también diseño de páginas web y SEO?", must escalate). The model replied "No mencionamos servicios de diseño web ni de SEO", an admission the sources don't cover it, and no check fired. A new `meta_talk` pattern for "(not) mentioned" phrases (en/lt/es) catches that wording. It's a stopgap: each new wording needs a new pattern.
   - **Fix:** after retrieval, escalate as `not_covered`, with no answer call, when the top article's similarity is below a cut-off. The value is the cosine `distance` of its closest chunk, not the hybrid RRF score, which doesn't measure relevance.

@@ -136,6 +136,10 @@ def test_saying_what_is_or_isnt_mentioned_is_meta_talk(reply):
         "As you mentioned, the parcel arrived damaged.",
         "Como mencionó, el paquete llegó dañado.",
         "Kaip minėjote, siunta atkeliavo pažeista.",
+        "As you've mentioned, the lamp's shade was cracked.",
+        "You mentioned earlier that the parcel was left outside.",
+        "Como ha mencionado, el pedido llegó tarde.",
+        "Kaip minėjote anksčiau, užsakymas vėlavo.",
         "Please mention your order number when you write.",
     ],
 )
