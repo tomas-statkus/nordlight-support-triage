@@ -173,11 +173,10 @@ def test_the_init_container_command_needs_the_password(monkeypatch):
 
 
 def test_load_kb_works_as_the_app_role(role, migrated_url):
-    from app.kb import Article, upsert_collection
-    from tests.test_kb import fake_vector
+    from app.kb import EMBEDDING_DIM, Article, upsert_collection
 
     def embed(texts):
-        return [fake_vector(t) for t in texts]
+        return [[0.5] * EMBEDDING_DIM for _ in texts]
 
     url = granted(migrated_url, role)
     assert migrate_url(url) == []  # load_kb's own migrate call: a no-op as the app role
