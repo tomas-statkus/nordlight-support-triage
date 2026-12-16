@@ -20,6 +20,9 @@ jobs:
     services:
       db:
         image: pgvector/pgvector:pg16
+        credentials:  # Docker Hub, read-only token: anonymous pulls got 429 (16 Dec 2026). Fork PRs get no secrets, so they pull anonymously
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
         env:
           POSTGRES_USER: nordlight
           POSTGRES_PASSWORD: ci-only  # a throwaway database in the runner, not a secret
@@ -60,6 +63,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - name: Log in to Docker Hub (read-only token; anonymous pulls got 429. Skipped on fork PRs, which get no secrets)
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - uses: docker/setup-buildx-action@v4
       - name: Build the image (repo root is the context; .dockerignore is an allowlist)
         uses: docker/build-push-action@v7
