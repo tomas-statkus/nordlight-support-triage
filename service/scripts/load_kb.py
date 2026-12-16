@@ -3,7 +3,10 @@ are embedded, and articles whose file is gone are deleted.
 
     cd service && python -m scripts.load_kb [--collection nordlight]
 
-Needs DATABASE_URL, OLLAMA_URL and OLLAMA_EMBED_MODEL. Runs pending migrations first.
+Needs DATABASE_URL, OLLAMA_URL and OLLAMA_EMBED_MODEL. Runs pending migrations first: locally, as the
+admin, that migrates a fresh database. In Azure the job connects as the api's role (nordlight_app,
+DML only): with nothing pending that is a no-op, and with something pending it fails before touching
+the KB (the api's init container migrates; tests/test_roles.py).
 """
 
 import argparse

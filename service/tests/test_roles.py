@@ -63,24 +63,30 @@ def test_the_app_role_has_dml_on_every_app_table_and_can_insert_through_an_ident
         assert conn.execute("SELECT count(*) FROM chat_turns").fetchone()[0] == 0  # cascaded
 
 
-@pytest.mark.parametrize(
-    "statement",
-    [
-        "CREATE TABLE intruder (id int)",
-        "DROP TABLE tickets",
-        "ALTER TABLE tickets ADD COLUMN intruder int",
-        "TRUNCATE tickets",
-        "CREATE INDEX intruder ON tickets (created_at)",
-        "INSERT INTO schema_migrations (version, name, checksum) VALUES (99, '099_x.sql', 'x')",
-        "DELETE FROM schema_migrations",
-        "CREATE EXTENSION IF NOT EXISTS pg_trgm",
-        "CREATE ROLE intruder",
-    ],
-)
-def test_the_app_role_cannot_change_the_schema_or_the_migration_record(role, migrated_url, statement):
-    url = granted(migrated_url, role)
-    with as_role(url) as conn, pytest.raises(psycopg.errors.InsufficientPrivilege):
-        conn.execute(statement)
+FORBIDDEN = [
+    "CREATE TABLE intruder (id int)",
+    "DROP TABLE tickets",
+    "ALTER TABLE tickets ADD COLUMN intruder int",
+    "TRUNCATE tickets",
+    "CREATE INDEX intruder ON tickets (created_at)",
+    "INSERT INTO schema_migrations (version, name, checksum) VALUES (99, '099_x.sql', 'x')",
+    "DELETE FROM schema_migrations",
+    "CREATE EXTENSION IF NOT EXISTS pg_trgm",
+    "CREATE ROLE intruder",
+]
+
+
+def test_the_app_role_cannot_change_the_schema_or_the_migration_record(role, migrated_url):
+    # One database for all statements (each in its own transaction), so the suite stays under 10 s.
+    with as_role(granted(migrated_url, role)) as conn:
+        refused = []
+        for statement in FORBIDDEN:
+            try:
+                with conn.transaction():
+                    conn.execute(statement)
+            except psycopg.errors.InsufficientPrivilege:
+                refused.append(statement)
+    assert refused == FORBIDDEN
 
 
 def test_the_app_role_can_read_the_migration_record(role, migrated_url):
@@ -161,3 +167,21 @@ def test_the_init_container_command_needs_the_password(monkeypatch):
             runner.main(["--app-role"])
     finally:
         get_settings.cache_clear()
+
+
+# -- load-kb runs as the app role in Azure (infra/modules/apps.bicep: database-url) ------------------------
+
+
+def test_load_kb_works_as_the_app_role(role, migrated_url):
+    from app.kb import Article, upsert_collection
+    from tests.test_kb import fake_vector
+
+    def embed(texts):
+        return [fake_vector(t) for t in texts]
+
+    url = granted(migrated_url, role)
+    assert migrate_url(url) == []  # load_kb's own migrate call: a no-op as the app role
+    with connect(url) as conn:  # with the pgvector type registered, as load_kb connects
+        first = upsert_collection(conn, "taskwire", [Article("01-a.md", "Alpha", "alpha")], embed, "fake-model")
+        changed = upsert_collection(conn, "taskwire", [Article("02-b.md", "Beta", "beta")], embed, "fake-model")
+    assert (first.added, changed.added, changed.deleted) == (1, 1, 1)  # insert, and delete with its chunks
