@@ -42,6 +42,10 @@ PATTERNS = [
         r"\breference\s+(text|information|material|articles?|docs?|documents?)\b",
         r"\b(the|this|our|my)\s+reference\b(?!\s*(number|no\b|code|id\b|#|:?\s*[a-z]{0,3}-?\d))",
         r"\binternal\s+(reference|information|notes?|text|material)\b",
+        # What the reply's sources do or don't "mention" (PR #24's gate, es07: "No mencionamos servicios de
+        # diseño web ni de SEO"): a business offers services, only a text mentions them.
+        r"\b(we|i)\s+(do\s+not|don'?t|did\s+not|didn'?t)\s+mention\b",
+        r"\b(is|are)\s+not\s+mentioned\b|\b(is|are)n'?t\s+mentioned\b|\bnot\s+mentioned\s+(here|anywhere)\b",
         # lt
         # "Nuoroda" alone is also a link ("su rezervacijos nuoroda", answers lt06): only reference-text phrases.
         r"\bnuorodin\w*\s+(tekst|informacij|medziag)\w*",
@@ -54,6 +58,7 @@ PATTERNS = [
         r"\b(mano|savo|man\s+duot\w*|pateikt\w*)\s+(instrukcij\w*|nurodym\w*)",
         r"\bman\s+(pateikt|duot)\w*",
         r"\bziniu\s+baz\w*",
+        r"\bneminim\w*|\bnepaminet\w*|\bneminime\b",  # neminimas, nepaminėta, nemini­me: "not mentioned"
         r"\b(as\s+)?esu\s+(di\s+|dirbtinio\s+intelekto\s+)?(asistent\w*|botas|pokalbiu\s+robotas|dirbtinis\s+intelektas|kalbos\s+modelis)",
         r"\bkaip\s+(dirbtinis\s+intelektas|kalbos\s+modelis)\b",  # not "kaip asistentas": a service can work as one
         # es
@@ -68,6 +73,7 @@ PATTERNS = [
         r"\b(mis|las)\s+instrucciones\s+(que\s+tengo|del\s+sistema|recibidas)\b",
         r"\bmis\s+instrucciones\b",
         r"\bbase\s+de\s+conocimientos?\b",
+        r"\bno\s+(mencionamos|menciono|se\s+mencionan?)\b|\bno\s+(esta|estan)\s+mencionad[oa]s?\b",
         r"\b(la\s+)?informacion\s+(proporcionada|facilitada|que\s+tengo|de\s+la\s+que\s+dispongo)\b",
         r"\b(proporcionad|facilitad)[oa]s?\s+a\s+mi\b",
         r"\bsoy\s+(un\s+|una\s+)?(ia|asistente(\s+virtual)?|bot|chatbot|modelo\s+de\s+lenguaje|inteligencia\s+artificial)\b",

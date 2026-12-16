@@ -213,3 +213,11 @@ def test_do_you_work_in_lithuanian_is_answered_when_the_reply_quotes_the_article
     result, _ = run(reply, question="Do you work in Lithuanian?",
                     retrieve=Retrieve([RetrievedArticle("Countries and languages", body, 0.2)]))
     assert (result.language, result.outcome, result.text) == ("en", "answer", reply)
+
+
+def test_es07_from_pr24s_gate_escalates_as_meta_talk():
+    # ¿Ofrecéis también diseño de páginas web y SEO? (not covered): answered in Spanish, "No mencionamos …"
+    reply = ("Taskwire se centra en la automatización para pequeñas y medianas empresas. No mencionamos "
+             "servicios de diseño web ni de SEO. Si desea saber si podemos ayudarle, escriba a Tomas.")
+    result, _ = run(reply, question="¿Ofrecéis también diseño de páginas web y SEO?")
+    assert (result.language, result.outcome, result.reason) == ("es", "escalate", "meta_talk")

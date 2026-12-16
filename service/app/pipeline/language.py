@@ -93,6 +93,11 @@ def _normal(sentence: str) -> str:
     return " ".join(sentence.split()).strip(_QUOTE_MARKS).casefold()
 
 
+# Higher than a reply sentence's 0.8: excusing a sentence must be surer than flagging one. Measured on
+# kb/taskwire: the real quotes 0.99 (es) and 1.0 (lt); "… is run by … in Kaunas, Lithuania." 0.87 lt.
+QUOTE_MIN_CONFIDENCE = 0.95
+
+
 def foreign_quotes(sources: Iterable[str]) -> set[str]:
     """Sentences of each source in another language than the source as a whole, normalised."""
     quotes = set()
@@ -101,8 +106,15 @@ def foreign_quotes(sources: Iterable[str]) -> set[str]:
         if main is None:
             continue
         for sentence in filter(str.strip, _SENTENCE_END.split(source)):
-            values = _detector().compute_language_confidence_values(sentence)
-            if values and LANGUAGES.get(values[0].language) not in (None, main):
+            # The same bar as a reply sentence: names removed, enough words, a confident verdict. Without
+            # it "Taskwire is run by Tomas Statkus in Kaunas, Lithuania." read as foreign and an English
+            # reply sentence copied from it would have been excused.
+            rest = without_protected_terms(sentence)
+            if len(_WORD.findall(rest)) < SENTENCE_MIN_WORDS:
+                continue
+            values = _detector().compute_language_confidence_values(rest)
+            if (values and values[0].value >= QUOTE_MIN_CONFIDENCE
+                    and LANGUAGES.get(values[0].language) not in (None, main)):
                 quotes.add(_normal(sentence))
     return quotes
 
