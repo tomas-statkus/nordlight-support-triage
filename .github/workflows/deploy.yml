@@ -153,7 +153,8 @@ jobs:
         # new one is ready. Done means the latest *ready* revision runs the target image and has 100%
         # of the traffic. The latest revision failing (provisioning, or runningState Failed, e.g. the
         # init container's migrations) stops the wait at once; Degraded stops it after 3 polls in a row.
-        # Tested with fixtures only (infra/tests/test_deploy_lib.sh), not with a live failing revision.
+        # An init container restarting twice (init_state) stops it too. Tested with fixtures only
+        # (infra/tests/test_deploy_lib.sh; the replica fixtures copy the live API's shape), not live.
         run: |
           source infra/deploy_lib.sh
           degraded=0
@@ -166,6 +167,12 @@ jobs:
             echo "latest $latest: $state"
             if [ "$verdict" = 1 ]; then
               echo "::error::Revision $latest failed: $state. The previous revision keeps serving; see its system logs (init container 'migrate')"
+              exit 1
+            fi
+            # A looping init container leaves the revision Activating and Healthy: look at its replicas.
+            az rest --method get --url "$APP_ID/revisions/$latest/replicas?api-version=$API_VERSION" > replicas.json
+            if ! init="$(init_state replicas.json)"; then
+              echo "::error::Revision $latest: $init. The previous revision keeps serving if it had traffic; see the 'migrate' container's console log"
               exit 1
             fi
             if [ "$verdict" = 2 ]; then degraded=$((degraded + 1)); else degraded=0; fi

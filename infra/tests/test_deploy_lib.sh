@@ -93,4 +93,22 @@ else
   echo "FAIL failure message: $message"; failures=$((failures + 1))
 fi
 
+
+expect_init() {  # expect_init <want-status> <description> <fixture>
+  local want="$1" what="$2" got
+  init_state "$FIXTURES/$3" > /dev/null 2>&1
+  got=$?
+  if [ "$got" = "$want" ]; then echo "ok   $what"; else echo "FAIL $what: status $got, want $want"; failures=$((failures + 1)); fi
+}
+expect_init 0 "init container finished (exit 0): keep waiting"      replicas_init_done.json
+expect_init 0 "one init restart is allowed (a brief DB outage)"      replicas_init_restarted_once.json
+expect_init 1 "an init restart loop stops the wait"                  replicas_init_looping.json
+expect_init 0 "no replicas yet: keep waiting"                        replicas_none.json
+message="$(init_state "$FIXTURES/replicas_init_looping.json" 2>&1)"
+if [[ "$message" == *"migrate"* && "$message" == *"exit code: 1"* ]]; then
+  echo "ok   the loop message names the container and its exit code"
+else
+  echo "FAIL loop message: $message"; failures=$((failures + 1))
+fi
+
 [ "$failures" = 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }

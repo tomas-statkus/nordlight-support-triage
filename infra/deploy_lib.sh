@@ -97,3 +97,22 @@ revision_state() {
   [ "$running" = "Degraded" ] && return 2
   return 0
 }
+
+# init_state <replicas.json>
+#
+# For deploy.yml's wait, alongside revision_state: returns 1 when an init container of any replica of
+# the latest revision has restarted twice or more (a restart loop), printing its state; else 0. Needed
+# because a looping init container leaves the revision "Activating" and "Healthy" (seen live, 16 Dec
+# 2026: the app role's ALTER refused on every start), which revision_state can't tell from a slow start.
+# One restart is allowed: a brief database outage at start-up shouldn't fail a deploy.
+init_state() {
+  local looping
+  looping="$(jq -c '[.value[]?.properties as $p | ($p.initContainers // [])[]
+                    | select((.restartCount // 0) >= 2)
+                    | {name, restartCount, runningState, runningStateDetails}]' "$1")"
+  if [ "$looping" != "[]" ]; then
+    echo "init container restarting: $looping"
+    return 1
+  fi
+  return 0
+}

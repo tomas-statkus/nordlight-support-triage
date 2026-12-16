@@ -1,0 +1,28 @@
+{
+ "value": [
+  {
+   "name": "api--0000016-69bcc5f4-aaaaa",
+   "properties": {
+    "runningState": "NotRunning",
+    "initContainers": [
+     {
+      "name": "migrate",
+      "ready": false,
+      "restartCount": 4,
+      "runningState": "Waiting",
+      "runningStateDetails": "Container was terminated with reason: ProcessExited, exit code: 1.",
+      "started": false
+     }
+    ],
+    "containers": [
+     {
+      "name": "api",
+      "ready": false,
+      "restartCount": 0,
+      "runningState": "Waiting"
+     }
+    ]
+   }
+  }
+ ]
+}
