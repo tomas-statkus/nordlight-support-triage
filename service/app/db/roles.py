@@ -28,13 +28,15 @@ def ensure_app_role(conn: psycopg.Connection, password: str, role: str = APP_ROL
     name = sql.Identifier(role)
     # The password goes in as a literal: CREATE/ALTER ROLE take no bind parameters. The server logs no
     # statements (log_statement = none, pgaudit.log = none on the Azure server, checked 15 Dec 2026).
+    # The attributes are set at creation only. Azure's admin is not a superuser, and Postgres 16 refuses it
+    # any ALTER ROLE that names SUPERUSER (even NOSUPERUSER, unchanged), so a later run sets only LOGIN and
+    # the password, which the admin may change on a role it created (test_roles.py, as_azure_admin).
     exists = conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone()
-    verb = "ALTER" if exists else "CREATE"
-    conn.execute(
-        sql.SQL(verb + " ROLE {} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD {}").format(
-            name, sql.Literal(password)
-        )
+    statement = (
+        "ALTER ROLE {} WITH LOGIN PASSWORD {}" if exists
+        else "CREATE ROLE {} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD {}"
     )
+    conn.execute(sql.SQL(statement).format(name, sql.Literal(password)))
     database = sql.Identifier(conn.info.dbname)
     for statement in (
         "GRANT CONNECT ON DATABASE {db} TO {role}",

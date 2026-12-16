@@ -184,3 +184,43 @@ def test_load_kb_works_as_the_app_role(role, migrated_url):
         first = upsert_collection(conn, "taskwire", [Article("01-a.md", "Alpha", "alpha")], embed, "fake-model")
         changed = upsert_collection(conn, "taskwire", [Article("02-b.md", "Beta", "beta")], embed, "fake-model")
     assert (first.added, changed.added, changed.deleted) == (1, 1, 1)  # insert, and delete with its chunks
+
+
+# -- As on Azure: the admin is not a superuser (azure_pg_admin has CREATEROLE, owns the database) --------
+
+
+@pytest.fixture
+def as_azure_admin(admin_url: str, role: str) -> Iterator[str]:
+    """A database owned by a CREATEROLE, non-superuser admin, migrated by it: the URL to connect as it.
+    `role` is requested first, so the app role is dropped after this fixture's teardown."""
+    suffix = uuid.uuid4().hex[:8]
+    admin_role, database = f"azure_like_admin_{suffix}", f"nordlight_test_az_{suffix}"
+    with psycopg.connect(admin_url, autocommit=True) as su:
+        su.execute(sql.SQL("CREATE ROLE {} WITH LOGIN CREATEROLE NOSUPERUSER PASSWORD {}").format(
+            sql.Identifier(admin_role), sql.Literal(PASSWORD)))
+        su.execute(sql.SQL("CREATE DATABASE {} OWNER {}").format(sql.Identifier(database), sql.Identifier(admin_role)))
+    with psycopg.connect(make_conninfo(admin_url, dbname=database), autocommit=True) as su:
+        su.execute("CREATE EXTENSION IF NOT EXISTS vector")  # on Azure: allow-listed in azure.extensions
+    url = make_conninfo(admin_url, dbname=database, user=admin_role, password=PASSWORD)
+    try:
+        migrate_url(url)
+        yield url
+    finally:
+        with psycopg.connect(admin_url, autocommit=True) as su:
+            su.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(database)))
+            su.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role)))
+            su.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(admin_role)))
+
+
+def test_a_non_superuser_admin_can_run_it_on_every_start(role, as_azure_admin):
+    # The init container runs on every replica start: the second run is an ALTER (16 Dec 2026, live:
+    # "permission denied to alter role" when that ALTER named NOSUPERUSER).
+    with connect(as_azure_admin, vector=False, autocommit=True) as admin:
+        assert not admin.execute("SELECT rolsuper FROM pg_roles WHERE rolname = current_user").fetchone()[0]
+        ensure_app_role(admin, PASSWORD, role)
+        ensure_app_role(admin, PASSWORD + "-rotated", role)
+    app_url = make_conninfo(as_azure_admin, user=role, password=PASSWORD + "-rotated")
+    assert migrate_url(app_url) == []
+    with as_role(app_url) as conn:
+        assert conn.execute("SELECT has_table_privilege('tickets', 'INSERT'), has_schema_privilege('public', 'CREATE')").fetchone() == (True, False)
+        assert conn.execute("SELECT rolsuper, rolcreaterole, rolcreatedb FROM pg_roles WHERE rolname = current_user").fetchone() == (False, False, False)
