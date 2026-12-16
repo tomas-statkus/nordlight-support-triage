@@ -10,7 +10,12 @@ param embedImage string
 // One value for the app and the job, written in the same deployment as the server's password, so a
 // rotation can never leave them out of step (built in main.bicep; a @secure() param, not a var).
 @secure()
-param databaseUrl string
+param databaseUrl string  // the app role (nordlight_app): the api's container and load-kb
+// The admin, for migrations: only the api's init container references it.
+@secure()
+param migrationDatabaseUrl string
+@secure()
+param appDbPassword string
 @secure()
 param anthropicApiKey string
 @secure()
@@ -83,6 +88,8 @@ var embedUrl = 'https://${embed.properties.configuration.ingress.fqdn}'
 var secrets = [
   { name: 'anthropic-api-key', value: anthropicApiKey }
   { name: 'database-url', value: databaseUrl }
+  { name: 'migration-database-url', value: migrationDatabaseUrl }
+  { name: 'app-db-password', value: appDbPassword }
   { name: 'review-password', value: reviewPassword }
   // Part N adds the email webhook secret and SMTP password, with the code that reads them.
 ]
@@ -99,6 +106,22 @@ resource api 'Microsoft.App/containerApps@2025-01-01' = {
       secrets: secrets
     }
     template: {
+      // Runs before every replica of every revision: migrations as the admin, then the app role
+      // (service/app/db/roles.py). The admin URL is in this container's environment only. Same image
+      // as the api (deploy.yml changes both), so migrations always match the code. A failure here stops
+      // the revision; the previous one keeps serving, and deploy.yml fails (Failed/Degraded).
+      initContainers: [
+        {
+          name: 'migrate'
+          image: apiImage
+          command: ['python', '-m', 'app.db.migrate', '--app-role']
+          resources: { cpu: json('0.25'), memory: '0.5Gi' }
+          env: [
+            { name: 'DATABASE_URL', secretRef: 'migration-database-url' }
+            { name: 'APP_DB_PASSWORD', secretRef: 'app-db-password' }
+          ]
+        }
+      ]
       containers: [
         {
           name: 'api'

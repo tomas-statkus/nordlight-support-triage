@@ -1,0 +1,8 @@
+{
+ "name": "api--0000013",
+ "properties": {
+  "provisioningState": "Provisioned",
+  "runningState": "Degraded",
+  "runningStateDetails": "1/1 replicas not ready"
+ }
+}

@@ -23,6 +23,10 @@ param reviewPassword string
 // this deployment, and rotationId makes api start a revision that reads the new one.
 @secure()
 param pgAdminPassword string = '${toUpper(uniqueString(newGuid()))}${uniqueString(newGuid())}7${uniqueString(newGuid())}'
+// The api's own role (nordlight_app, DML only; service/app/db/roles.py), generated the same way and
+// never output. The init container sets it on every deploy, so it rotates with the admin's.
+@secure()
+param pgAppPassword string = '${toUpper(uniqueString(newGuid()))}${uniqueString(newGuid())}7${uniqueString(newGuid())}'
 param rotationId string = newGuid()
 
 // Postgres availability zone ('' = Azure picks). deploy.sh's optional third argument.
@@ -30,6 +34,7 @@ param rotationId string = newGuid()
 param postgresZone string = ''
 
 var adminLogin = 'nordlightadmin'
+var appLogin = 'nordlight_app'  // service/app/db/roles.py APP_ROLE
 
 module network 'modules/network.bicep' = {
   name: 'network'
@@ -63,7 +68,10 @@ module apps 'modules/apps.bicep' = {
     // default store (/usr/lib/psycopg-openssl) doesn't exist in the image, so it trusted nothing and
     // the first cloud start failed with "certificate verify failed". ci.yml checks this path holds
     // DigiCert Global Root G2 (Azure Postgres's root).
-    databaseUrl: 'postgresql://${adminLogin}:${pgAdminPassword}@${postgres.outputs.host}:5432/${postgres.outputs.databaseName}?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt'
+    // The api and load-kb connect as the app role; only the api's init container gets the admin.
+    databaseUrl: 'postgresql://${appLogin}:${pgAppPassword}@${postgres.outputs.host}:5432/${postgres.outputs.databaseName}?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt'
+    migrationDatabaseUrl: 'postgresql://${adminLogin}:${pgAdminPassword}@${postgres.outputs.host}:5432/${postgres.outputs.databaseName}?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt'
+    appDbPassword: pgAppPassword
     anthropicApiKey: anthropicApiKey
     reviewPassword: reviewPassword
     anthropicModel: anthropicModel

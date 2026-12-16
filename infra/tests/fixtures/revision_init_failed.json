@@ -1,0 +1,8 @@
+{
+ "name": "api--0000013",
+ "properties": {
+  "provisioningState": "Provisioned",
+  "runningState": "Failed",
+  "runningStateDetails": "Init container 'migrate' exited with code 1"
+ }
+}

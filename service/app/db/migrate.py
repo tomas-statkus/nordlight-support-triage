@@ -5,9 +5,12 @@ edited since, nothing runs: schema changes go in a new numbered file. An advisor
 second replica starting at the same time wait instead of applying the same file twice.
 
     cd service && python -m app.db.migrate
+    cd service && python -m app.db.migrate --app-role   # in Azure's init container: then the api's role
 """
 
+import argparse
 import hashlib
+import os
 import re
 import sys
 from dataclasses import dataclass
@@ -17,6 +20,7 @@ import psycopg
 
 from app.config import get_settings
 from app.db import connect
+from app.db.roles import APP_ROLE, ensure_app_role
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "migrations"
 FILE_NAME = re.compile(r"^(\d{3})_[a-z0-9_]+\.sql$")
@@ -85,7 +89,11 @@ def migrate(conn: psycopg.Connection, directory: Path = MIGRATIONS_DIR) -> list[
     found = discover(directory)
     conn.execute("SELECT pg_advisory_lock(%s)", (LOCK_KEY,))
     try:
-        conn.execute(CREATE_TABLE)
+        # Checked first: CREATE TABLE IF NOT EXISTS needs CREATE on the schema even when the table
+        # exists, and the api's app role has none (tests/test_roles.py). The app role then starts
+        # when nothing is pending, and fails on anything pending, as it should.
+        if conn.execute("SELECT to_regclass('schema_migrations')").fetchone()[0] is None:
+            conn.execute(CREATE_TABLE)
         rows = conn.execute("SELECT version, name, checksum FROM schema_migrations").fetchall()
         todo = pending(found, {version: (name, checksum) for version, name, checksum in rows})
         for migration in todo:
@@ -105,15 +113,28 @@ def migrate_url(url: str) -> list[str]:
         return migrate(conn)
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Apply pending migrations (DATABASE_URL must be the admin).")
+    parser.add_argument(
+        "--app-role", action="store_true",
+        help=f"then create or update the api's role {APP_ROLE} with APP_DB_PASSWORD (the api revision's init container)",
+    )
+    args = parser.parse_args(argv)
     url = get_settings().database_url
     if url is None:
         sys.exit("DATABASE_URL is not set")
+    password = os.environ.get("APP_DB_PASSWORD", "")
+    if args.app_role and not password:
+        sys.exit("--app-role needs APP_DB_PASSWORD")
     try:
         applied = migrate_url(url.get_secret_value())
     except MigrationError as error:
         sys.exit(f"Migration failed: {error}")
     print(f"{len(applied)} applied" + (f": {', '.join(applied)}" if applied else ""))
+    if args.app_role:
+        with connect(url.get_secret_value(), vector=False, autocommit=True) as conn:
+            ensure_app_role(conn, password)
+        print(f"app role {APP_ROLE} ensured")
 
 
 if __name__ == "__main__":
