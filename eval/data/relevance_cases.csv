@@ -1,0 +1,22 @@
+id,lang,expected,topic,question
+nc_en1,en,not_covered,web design,Can you redesign our company website? It looks pretty dated on phones.
+nc_en2,en,not_covered,ads management,Do you run Google Ads or Facebook ads campaigns for small shops?
+nc_en3,en,not_covered,IT support,"We need someone for our IT support, mostly laptops and the office printer. Is that something you do?"
+nc_en4,en,not_covered,mobile apps,Could you build us an iPhone app so customers can book appointments?
+nc_en5,en,not_covered,hosting,Do you offer web hosting and domain registration?
+nc_lt1,lt,not_covered,bookkeeping,Ar galite tvarkyti mūsų įmonės buhalteriją ir teikti PVM deklaracijas?
+nc_lt2,lt,not_covered,recruiting,Ar padedate ieškoti darbuotojų? Mums reikia dviejų pardavėjų parduotuvei.
+nc_lt3,lt,not_covered,social media,Ar galėtumėte administruoti mūsų Instagram ir Facebook paskyras?
+nc_lt4,lt,not_covered,translation,Ar išverčiate svetainės tekstus į anglų ir vokiečių kalbas?
+nc_lt5,lt,not_covered,SEO,"Ar teikiate SEO paslaugas, kad mūsų svetainė būtų aukščiau Google paieškoje?"
+nc_es1,es,not_covered,web design,¿Hacéis páginas web para tiendas online?
+nc_es2,es,not_covered,social media,¿Os encargáis de la gestión de redes sociales de un restaurante?
+nc_es3,es,not_covered,bookkeeping,¿Podéis llevar la contabilidad de mi empresa?
+nc_es4,es,not_covered,IT support,¿Ofrecéis servicio técnico informático para la oficina?
+nc_es5,es,not_covered,translation,"Necesito traducir mi catálogo al inglés, ¿lo hacéis?"
+sh_en1,en,covered,short,price?
+sh_en2,en,covered,short,how fast?
+sh_lt1,lt,covered,short,kas jūs?
+sh_lt2,lt,covered,short,kiek kainuoja?
+sh_es1,es,covered,short,¿precio?
+sh_es2,es,covered,short,¿qué hacéis?

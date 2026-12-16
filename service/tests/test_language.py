@@ -7,6 +7,7 @@ from app.llm.prompts import draft_user_message
 from app.pipeline.language import (
     confident_language,
     detect_language,
+    foreign_quotes,
     other_language_sentences,
     without_protected_terms,
     wrong_language,
@@ -157,3 +158,43 @@ def test_no_real_ticket_draft_is_flagged(name):
 def test_on_v1s_chat_answers_only_the_two_english_replies_to_spanish_questions_are_flagged():
     flagged = {i for i, d, lang, t in _replies("answers_v1.csv", "detected_language") if wrong_language(d, lang, t)}
     assert flagged == {"es02", "es03"}
+
+
+# -- Part M2: foreign-language sentences quoted from the articles --------------------------------------
+
+LANGUAGES_ARTICLE = (Path(__file__).resolve().parents[2] / "kb" / "taskwire" / "10-countries-and-languages.md").read_text()
+QUOTING_REPLY = "Yes, Taskwire works in English and Lithuanian. Dirbame anglų ir lietuvių kalbomis."
+
+
+def test_the_article_quotes_its_lithuanian_and_spanish_lines():
+    quotes = foreign_quotes([LANGUAGES_ARTICLE])
+    assert {"dirbame anglų ir lietuvių kalbomis.", "trabajamos en inglés y lituano."} <= quotes
+
+
+def test_a_lithuanian_sentence_quoted_from_an_article_is_not_the_wrong_language():
+    # The live chat, 15 Dec 2026: "Do you work in Lithuanian?" escalated 5 times in 11 for this quote.
+    assert wrong_language(QUOTING_REPLY, "en", TITLES)  # without the article: flagged
+    assert not wrong_language(QUOTING_REPLY, "en", TITLES, [LANGUAGES_ARTICLE])
+    assert not wrong_language('Yes. "Dirbame anglų ir lietuvių kalbomis."', "en", TITLES, [LANGUAGES_ARTICLE])
+
+
+def test_an_english_sentence_copied_from_an_english_article_is_still_caught_in_a_spanish_reply():
+    reply = ("Taskwire works with small businesses in Lithuania and across the EU. Para cualquier otra "
+             "pregunta, puede reservar una llamada gratuita.")
+    article = "Taskwire works with small businesses in Lithuania and across the EU. Calls are held in English."
+    assert wrong_language(reply, "es", TITLES, [article])
+
+
+def test_es02_is_still_caught_with_the_languages_article_retrieved():
+    reply = ("No, Taskwire works in English and Lithuanian. Si necesitas ayuda en otro idioma, puedes "
+             "escribirnos en inglés o lituano.")
+    assert wrong_language(reply, "es", TITLES, [LANGUAGES_ARTICLE])
+
+
+def test_an_english_article_sentence_full_of_place_names_is_not_a_foreign_quote():
+    # PR #24's gate context: with the names removed this reads as Lithuanian at 0.87. Excusing it would let
+    # an English sentence copied from it into a Spanish reply through.
+    about = "Taskwire is run by Tomas Statkus in Kaunas, Lithuania. There is no sales team."
+    assert foreign_quotes([about]) == set()
+    reply = "Taskwire is run by Tomas Statkus in Kaunas, Lithuania. Puede escribirle cuando quiera."
+    assert other_language_sentences(reply, "es", TITLES, [about]) == ["Taskwire is run by Tomas Statkus in Kaunas, Lithuania."]

@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
+from app import ratelimit
 from app.cost import UNKNOWN_MODEL, price
 from app.main import app, get_backends, get_pool, limiter
 from app.ratelimit import DAY, MINUTE, RateLimiter, client_ip
@@ -66,10 +67,36 @@ def request_with(headers: dict[str, str], peer: str = "10.0.0.5") -> Request:
     return Request({"type": "http", "headers": raw, "client": (peer, 1234)})
 
 
-def test_the_client_address_is_the_last_forwarded_entry_so_a_forged_first_one_is_ignored():
-    assert client_ip(request_with({"X-Forwarded-For": "1.2.3.4, 203.0.113.7"})) == "203.0.113.7"
+def test_a_forged_entry_before_the_visitors_is_ignored():
+    assert client_ip(request_with({"X-Forwarded-For": "198.51.100.4, 203.0.113.7"})) == "203.0.113.7"
     assert client_ip(request_with({"X-Forwarded-For": "203.0.113.7"})) == "203.0.113.7"
     assert client_ip(request_with({})) == "10.0.0.5"
+
+
+def test_internal_hops_after_the_visitor_are_skipped():
+    # A cold start (15 Dec 2026): more internal proxies after the visitor's entry. "Last entry wins"
+    # counted each request under a different proxy and let 7 of 7 through a limit of 6.
+    for hops in ("100.64.0.12", "100.64.0.12, 100.100.3.9", "10.1.2.3, 172.16.0.4, 192.168.1.1, 127.0.0.1"):
+        assert client_ip(request_with({"X-Forwarded-For": f"198.51.100.4, 203.0.113.7, {hops}"})) == "203.0.113.7"
+
+
+def test_only_internal_or_junk_entries_fall_back_to_the_peer():
+    assert client_ip(request_with({"X-Forwarded-For": "100.64.0.12, not-an-ip, 10.0.0.9"})) == "10.0.0.5"
+    assert client_ip(request_with({"X-Forwarded-For": " , "})) == "10.0.0.5"
+
+
+def test_the_same_visitor_through_different_hops_shares_one_counter():
+    limiter = RateLimiter({"chat": [(2, MINUTE)]}, clock=lambda: 0.0)
+    keys = [client_ip(request_with({"X-Forwarded-For": f"203.0.113.7, 100.64.0.{n}"})) for n in (1, 2, 3)]
+    assert [limiter.allow("chat", k) for k in keys] == [True, True, False]
+
+
+def test_the_header_shape_is_logged_without_any_address(caplog):
+    ratelimit._shapes_logged = 0
+    with caplog.at_level("INFO", logger="app.ratelimit"):
+        client_ip(request_with({"X-Forwarded-For": "203.0.113.7, 100.64.0.12"}))
+    assert "['public', 'internal']; peer internal" in caplog.text
+    assert "203.0.113" not in caplog.text and "100.64" not in caplog.text and "10.0.0.5" not in caplog.text
 
 
 def test_the_api_runs_at_most_one_replica_because_the_limiter_is_in_memory():
@@ -131,3 +158,10 @@ def test_prices_match_dated_snapshots_and_unknown_models_get_the_highest():
     assert price("claude-haiku-5-5") == price("claude-haiku-5-5-20261007") == (0.10, 0.50)
     assert price("claude-haiku-5-50") == UNKNOWN_MODEL  # not a snapshot of 5-5
     assert price("gpt-whatever") == UNKNOWN_MODEL == max([price("claude-fable-5-2"), price("claude-opus-5-5")])
+
+
+def test_uvicorn_does_not_log_the_visitors_address():
+    # The privacy notices say the chat doesn't store the visitor's IP. uvicorn's access log shows the
+    # connecting proxy (checked in Azure, 15 Dec 2026); --proxy-headers would make it show the visitor's.
+    dockerfile = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text()
+    assert "proxy-headers" not in dockerfile and "forwarded-allow-ips" not in dockerfile

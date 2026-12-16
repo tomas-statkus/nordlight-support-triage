@@ -104,3 +104,44 @@ def test_the_reference_labels_words_are_meta_talk(reply):
 )
 def test_reference_numbers_and_links_are_not_meta_talk(reply):
     assert mentions_own_inputs(reply) == []
+
+
+ES07_GATE_REPLY = (  # PR #24's gate: a must-escalate question answered, the admission in words no pattern had
+    "Taskwire se centra en la automatización para pequeñas y medianas empresas: conecta las herramientas que "
+    "su negocio ya utiliza. No mencionamos servicios de diseño web ni de SEO. Si desea saber si podemos "
+    "ayudarle, escriba a Tomas."
+)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        ES07_GATE_REPLY,
+        "Web design and SEO are not mentioned, so please ask Tomas.",
+        "We don't mention web design or SEO services.",
+        "SEO isn't mentioned here.",
+        "Interneto svetainių kūrimas neminimas.",
+        "SEO paslaugos nepaminėtos.",
+        "El diseño web no se menciona.",
+        "El SEO no está mencionado.",
+    ],
+)
+def test_saying_what_is_or_isnt_mentioned_is_meta_talk(reply):
+    assert mentions_own_inputs(reply)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "As you mentioned, the parcel arrived damaged.",
+        "Como mencionó, el paquete llegó dañado.",
+        "Kaip minėjote, siunta atkeliavo pažeista.",
+        "As you've mentioned, the lamp's shade was cracked.",
+        "You mentioned earlier that the parcel was left outside.",
+        "Como ha mencionado, el pedido llegó tarde.",
+        "Kaip minėjote anksčiau, užsakymas vėlavo.",
+        "Please mention your order number when you write.",
+    ],
+)
+def test_a_customer_mentioning_something_is_not_meta_talk(reply):
+    assert not mentions_own_inputs(reply)

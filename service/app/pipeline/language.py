@@ -81,11 +81,55 @@ SENTENCE_MIN_CONFIDENCE = 0.8  # the mixed es02's English sentence measured 0.90
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
 
 
-def other_language_sentences(text: str, language: str, titles: Iterable[str] = ()) -> list[str]:
-    """The reply's full sentences confidently in another language than `language`."""
+# Quotes (Part M2): the chat's "Do you work in Lithuanian?" was escalated 5 times in 11 because the
+# reply quoted kb/taskwire/10's "Dirbame anglų ir lietuvių kalbomis." A reply sentence is excused
+# when it appears verbatim in a retrieved article AND is in another language than that article: the
+# source itself switches language there. An English sentence copied from an English article into a
+# Spanish reply (es02's failure) is still caught.
+_QUOTE_MARKS = " \t\"'“”„«»()[]"
+
+
+def _normal(sentence: str) -> str:
+    return " ".join(sentence.split()).strip(_QUOTE_MARKS).casefold()
+
+
+# Higher than a reply sentence's 0.8: excusing a sentence must be surer than flagging one. Measured on
+# kb/taskwire: the real quotes 0.99 (es) and 1.0 (lt); "… is run by … in Kaunas, Lithuania." 0.87 lt.
+QUOTE_MIN_CONFIDENCE = 0.95
+
+
+def foreign_quotes(sources: Iterable[str]) -> set[str]:
+    """Sentences of each source in another language than the source as a whole, normalised."""
+    quotes = set()
+    for source in sources:
+        main = detect_language(source)
+        if main is None:
+            continue
+        for sentence in filter(str.strip, _SENTENCE_END.split(source)):
+            # The same bar as a reply sentence: names removed, enough words, a confident verdict. Without
+            # it "Taskwire is run by Tomas Statkus in Kaunas, Lithuania." read as foreign and an English
+            # reply sentence copied from it would have been excused.
+            rest = without_protected_terms(sentence)
+            if len(_WORD.findall(rest)) < SENTENCE_MIN_WORDS:
+                continue
+            values = _detector().compute_language_confidence_values(rest)
+            if (values and values[0].value >= QUOTE_MIN_CONFIDENCE
+                    and LANGUAGES.get(values[0].language) not in (None, main)):
+                quotes.add(_normal(sentence))
+    return quotes
+
+
+def other_language_sentences(
+    text: str, language: str, titles: Iterable[str] = (), sources: Iterable[str] = ()
+) -> list[str]:
+    """The reply's full sentences confidently in another language than `language`, except foreign-language
+    sentences quoted verbatim from `sources` (the retrieved articles)."""
     titles = list(titles)
+    quotes = foreign_quotes(sources)
     found = []
     for sentence in filter(str.strip, _SENTENCE_END.split(text)):
+        if quotes and _normal(sentence) in quotes:
+            continue
         rest = without_protected_terms(sentence, titles)
         if len(_WORD.findall(rest)) < SENTENCE_MIN_WORDS:
             continue
@@ -95,11 +139,19 @@ def other_language_sentences(text: str, language: str, titles: Iterable[str] = (
     return found
 
 
-def wrong_language(reply: str, language: str | None, titles: Iterable[str] = ()) -> bool:
+def wrong_language(
+    reply: str, language: str | None, titles: Iterable[str] = (), sources: Iterable[str] = ()
+) -> bool:
     """Whether a reply to a question in `language` is confidently in another language, as a whole or
-    in any full sentence. False without a question language: nothing to compare with."""
+    in any full sentence (foreign quotes from `sources` excused). False without a question language."""
     if language is None:
         return False
-    titles = list(titles)
-    whole = confident_language(reply, titles)
-    return (whole is not None and whole != language) or bool(other_language_sentences(reply, language, titles))
+    titles, sources = list(titles), list(sources)
+    quotes = foreign_quotes(sources)
+    # Excused quotes are left out of the whole-reply verdict too: in a short reply, one Lithuanian
+    # sentence outweighs the English around it.
+    unquoted = " ".join(s for s in _SENTENCE_END.split(reply) if s.strip() and _normal(s) not in quotes)
+    whole = confident_language(unquoted, titles)
+    return (whole is not None and whole != language) or bool(
+        other_language_sentences(reply, language, titles, sources)
+    )

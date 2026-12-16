@@ -1,7 +1,10 @@
 """answer() (app/pipeline/answer.py), with fakes: Part M's chat answers and every way they escalate."""
 
+from pathlib import Path
+
 import pytest
 
+from app.kb import RetrievedArticle
 from app.llm.prompts import load_answer_prompt
 from app.pipeline.answer import answer, escalation_requested, states_price, unsupported_numbers
 from tests.fakes import ARTICLES, FakeBackend, FakeEmbedder, backends, failed
@@ -200,3 +203,54 @@ def test_a_detected_language_wins_over_the_page_language():
     result, _ = run("ok", question="¿Podéis responder automáticamente a las preguntas de mis clientes?",
                     fallback_language="en")
     assert result.language == "es"
+
+
+def test_do_you_work_in_lithuanian_is_answered_when_the_reply_quotes_the_article():
+    # The live chat, 15 Dec 2026: escalated as wrong_language 5 times in 11 for quoting the article's
+    # Lithuanian line. Quoting a source's own foreign-language sentence is not answering in that language.
+    body = (Path(__file__).resolve().parents[2] / "kb" / "taskwire" / "10-countries-and-languages.md").read_text()
+    reply = "Yes, Taskwire works in English and Lithuanian. Dirbame anglų ir lietuvių kalbomis."
+    result, _ = run(reply, question="Do you work in Lithuanian?",
+                    retrieve=Retrieve([RetrievedArticle("Countries and languages", body, 0.2)]))
+    assert (result.language, result.outcome, result.text) == ("en", "answer", reply)
+
+
+def test_es07_from_pr24s_gate_escalates_as_meta_talk():
+    # ¿Ofrecéis también diseño de páginas web y SEO? (not covered): answered in Spanish, "No mencionamos …"
+    reply = ("Taskwire se centra en la automatización para pequeñas y medianas empresas. No mencionamos "
+             "servicios de diseño web ni de SEO. Si desea saber si podemos ayudarle, escriba a Tomas.")
+    result, _ = run(reply, question="¿Ofrecéis también diseño de páginas web y SEO?")
+    assert (result.language, result.outcome, result.reason) == ("es", "escalate", "meta_talk")
+
+
+# -- Part M2 (PR #24): the retrieval relevance cut-off ----------------------------------------------------
+
+
+def top_article(similarity):
+    return Retrieve([RetrievedArticle("About Taskwire", "Taskwire builds automation.", round(1 - similarity, 6))])
+
+
+def test_a_question_just_below_the_cut_off_escalates_as_not_covered_without_a_model_call():
+    result, cloud = run("Never shown.", retrieve=top_article(0.469))  # cut-off 0.4698; es07 measured 0.4511
+    assert (result.outcome, result.reason, result.text, result.draft) == ("escalate", "not_covered", None, None)
+    assert [a.title for a in result.articles] == ["About Taskwire"]  # kept for the reviewer
+    assert [c.step for c in result.calls] == ["embed"]
+    assert cloud.drafts == ["Never shown."]  # the draft was never asked for
+
+
+def test_a_question_just_above_the_cut_off_is_drafted_as_before():
+    result, cloud = run("Taskwire builds automation for small businesses.", retrieve=top_article(0.47))
+    assert (result.outcome, result.reason) == ("answer", None)  # lt03, the lowest should-answer, measured 0.4884
+    assert not cloud.drafts
+
+
+def test_a_short_question_below_the_cut_off_is_still_drafted():
+    # "kas jūs?" scored 0.3883, "¿precio?" 0.4544: short questions score low however on-topic they are.
+    result, _ = run("Taskwire builds automation.", question="Kas jūs, kuo užsiimate?", retrieve=top_article(0.39))
+    assert (result.outcome, result.reason) == ("answer", None)  # 4 words
+
+
+def test_a_five_word_question_below_the_cut_off_escalates():
+    result, cloud = run("Never shown.", question="Do you build mobile apps?", retrieve=top_article(0.44))
+    assert (result.outcome, result.reason) == ("escalate", "not_covered")
+    assert cloud.drafts == ["Never shown."]
