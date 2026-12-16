@@ -8,7 +8,6 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
-from app import ratelimit
 from app.cost import UNKNOWN_MODEL, price
 from app.main import app, get_backends, get_pool, limiter
 from app.ratelimit import DAY, MINUTE, RateLimiter, client_ip
@@ -89,14 +88,6 @@ def test_the_same_visitor_through_different_hops_shares_one_counter():
     limiter = RateLimiter({"chat": [(2, MINUTE)]}, clock=lambda: 0.0)
     keys = [client_ip(request_with({"X-Forwarded-For": f"203.0.113.7, 100.64.0.{n}"})) for n in (1, 2, 3)]
     assert [limiter.allow("chat", k) for k in keys] == [True, True, False]
-
-
-def test_the_header_shape_is_logged_without_any_address(caplog):
-    ratelimit._shapes_logged = 0
-    with caplog.at_level("INFO", logger="app.ratelimit"):
-        client_ip(request_with({"X-Forwarded-For": "203.0.113.7, 100.64.0.12"}))
-    assert "['public', 'internal']; peer internal" in caplog.text
-    assert "203.0.113" not in caplog.text and "100.64" not in caplog.text and "10.0.0.5" not in caplog.text
 
 
 def test_the_api_runs_at_most_one_replica_because_the_limiter_is_in_memory():

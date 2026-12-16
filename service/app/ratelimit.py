@@ -13,15 +13,12 @@ recently used dropped first, so a flood of addresses can't grow memory without b
 """
 
 import ipaddress
-import logging
 import threading
 import time
 from collections import OrderedDict, deque
 from collections.abc import Callable
 
 from fastapi import Request
-
-log = logging.getLogger(__name__)
 
 MINUTE, HOUR, DAY = 60.0, 3600.0, 86400.0
 MAX_KEYS = 10_000
@@ -94,27 +91,12 @@ def client_ip(request: Request) -> str:
     anything to the left may have been forged by the client. Container Apps appends the visitor's
     address when the api is warm, but a cold start passes requests through more internal hops: with
     "last entry wins", 7 simultaneous /chat/warm from cold all passed a limit of 6 (15 Dec 2026),
-    each counted under a different internal address. Without a public entry (tests, local runs):
-    the socket's peer."""
+    each counted under a different internal address. Confirmed live on 16 Dec 2026: from cold, every
+    request arrived as [forged, visitor, internal hop] and 7 simultaneous requests were limited at the 7th.
+    Without a public entry (tests, local runs): the socket's peer."""
     entries = [e.strip() for e in request.headers.get("x-forwarded-for", "").split(",") if e.strip()]
     peer = request.client.host if request.client else "unknown"
-    _log_shape(entries, peer)
     for entry in reversed(entries):
         if not _internal(entry):
             return entry
     return peer
-
-
-# The header's shape (never an address) for the first requests after start, to confirm in the Azure
-# logs which hop added what. Remove once confirmed.
-SHAPE_LOGS = 30
-_shapes_logged = 0
-
-
-def _log_shape(entries: list[str], peer: str) -> None:
-    global _shapes_logged  # Python: rebinding a module-level name needs `global`
-    if _shapes_logged >= SHAPE_LOGS:
-        return
-    _shapes_logged += 1
-    kinds = ["internal" if _internal(e) else "public" for e in entries]
-    log.info("x-forwarded-for shape: %s; peer %s", kinds or "absent", "internal" if _internal(peer) else "public")
