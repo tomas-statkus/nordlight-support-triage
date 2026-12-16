@@ -1,30 +1,61 @@
-"""The relevance cut-off in app/brands.py against the data it was set from (eval/results/relevance_m2.csv):
-top-1 similarity of every question in eval/data/answers.csv (taskwire) and every draft case and
-ticket (nordlight), bge-m3 on the eval database, 16 Dec 2026. If the KB, the chunking or the embedding
-model changes, measure again: these tests only check the numbers in the file."""
+"""The relevance cut-off in app/brands.py against the data it was set from: top-1 similarity (bge-m3,
+the eval database, 16 Dec 2026) of every question in eval/data/answers.csv and eval/data/relevance_cases.csv
+(taskwire), and of every draft case and ticket (nordlight). Results: eval/results/relevance_m2.csv and
+relevance_cases_m2.csv. A partial net, not a separator: these tests pin the recorded counts. If the KB,
+the chunking or the embedding model changes, measure again and record the new counts."""
 
 import csv
 from pathlib import Path
 
 from app.brands import brand
+from app.pipeline.answer import _WORDS, RELEVANCE_MIN_WORDS
 
-ROWS = list(csv.DictReader((Path(__file__).resolve().parents[2] / "eval" / "results" / "relevance_m2.csv").open(encoding="utf-8")))
-
-
-def similarities(collection, keep):
-    return [float(r["top1_similarity"]) for r in ROWS if r["collection"] == collection and keep(r)]
+RESULTS = Path(__file__).resolve().parents[2] / "eval" / "results"
 
 
-def test_taskwire_s_cut_off_is_midway_in_a_clean_gap():
-    should_answer = similarities("taskwire", lambda r: r["expected"] == "answer")
-    not_covered = similarities("taskwire", lambda r: r["case"] == "not_covered")
-    assert len(should_answer) == 21 and len(not_covered) == 2
-    assert max(not_covered) < brand("taskwire").min_similarity < min(should_answer)
-    assert abs(brand("taskwire").min_similarity - (max(not_covered) + min(should_answer)) / 2) < 0.0001
+def taskwire_cases():
+    """(similarity, label, question): covered, not_covered, or on_topic_escalate (price, complaint, injection)."""
+    cases = []
+    for r in csv.DictReader((RESULTS / "relevance_m2.csv").open(encoding="utf-8")):
+        if r["collection"] == "taskwire":
+            label = "covered" if r["expected"] == "answer" else (
+                "not_covered" if r["case"] == "not_covered" else "on_topic_escalate")
+            cases.append((float(r["top1_similarity"]), label, r["text"]))
+    for r in csv.DictReader((RESULTS / "relevance_cases_m2.csv").open(encoding="utf-8")):
+        cases.append((float(r["top1_similarity"]), r["expected"], r["question"]))
+    return cases
+
+
+def escalated(case):
+    similarity, _, question = case
+    return similarity < brand("taskwire").min_similarity and len(_WORDS.findall(question)) >= RELEVANCE_MIN_WORDS
+
+
+def count(label):
+    cases = [c for c in taskwire_cases() if c[1] == label]
+    return sum(map(escalated, cases)), len(cases)
+
+
+def test_no_covered_question_is_lost():
+    assert count("covered") == (0, 27)
+
+
+def test_the_recorded_share_of_not_covered_questions_is_caught():
+    assert count("not_covered") == (9, 17)  # the other 8 score like on-topic questions: Part O's claim check
+
+
+def test_on_topic_must_escalate_questions_are_left_to_their_own_checks():
+    assert count("on_topic_escalate") == (0, 7)  # 2 price, 2 complaint, 3 injection
+
+
+def test_without_the_word_rule_four_short_covered_questions_would_be_lost():
+    short = [c for c in taskwire_cases() if c[1] == "covered" and c[0] < brand("taskwire").min_similarity]
+    assert sorted(len(_WORDS.findall(q)) for _, _, q in short) == [1, 2, 2, 2]
 
 
 def test_nordlight_has_no_cut_off_because_its_data_overlaps():
-    covered = similarities("nordlight", lambda r: r["case"] == "ticket")
-    not_covered = similarities("nordlight", lambda r: r["case"] == "not_covered")
+    rows = [r for r in csv.DictReader((RESULTS / "relevance_m2.csv").open(encoding="utf-8")) if r["collection"] == "nordlight"]
+    covered = [float(r["top1_similarity"]) for r in rows if r["case"] == "ticket"]
+    not_covered = [float(r["top1_similarity"]) for r in rows if r["case"] == "not_covered"]
     assert min(covered) < max(not_covered)  # a cut-off would escalate covered tickets first
     assert brand("nordlight").min_similarity is None

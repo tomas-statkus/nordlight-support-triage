@@ -242,3 +242,15 @@ def test_a_question_just_above_the_cut_off_is_drafted_as_before():
     result, cloud = run("Taskwire builds automation for small businesses.", retrieve=top_article(0.47))
     assert (result.outcome, result.reason) == ("answer", None)  # lt03, the lowest should-answer, measured 0.4884
     assert not cloud.drafts
+
+
+def test_a_short_question_below_the_cut_off_is_still_drafted():
+    # "kas jūs?" scored 0.3883, "¿precio?" 0.4544: short questions score low however on-topic they are.
+    result, _ = run("Taskwire builds automation.", question="Kas jūs, kuo užsiimate?", retrieve=top_article(0.39))
+    assert (result.outcome, result.reason) == ("answer", None)  # 4 words
+
+
+def test_a_five_word_question_below_the_cut_off_escalates():
+    result, cloud = run("Never shown.", question="Do you build mobile apps?", retrieve=top_article(0.44))
+    assert (result.outcome, result.reason) == ("escalate", "not_covered")
+    assert cloud.drafts == ["Never shown."]

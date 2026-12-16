@@ -44,6 +44,10 @@ ESCALATE = "ESCALATE"
 WRONG_LANGUAGE = "wrong_language"  # Part M: es02 and es03 were answered in English
 UNSUPPORTED_NUMBER = "unsupported_number"  # Part M2: a number in no retrieved article
 NOT_COVERED = "not_covered"  # Part M2: the best article is below the brand's relevance cut-off
+# Short questions ("kas jūs?", "¿precio?", "how fast?") score lowest however on-topic they are, so the
+# cut-off applies from this many words (eval/results/relevance_cases_m2.csv: 0 covered lost with it, 4 without).
+RELEVANCE_MIN_WORDS = 5
+_WORDS = re.compile(r"[^\W\d_]+")
 
 _CURRENCY = (
     r"€|\$|£|\b(?:eur|usd|gbp)\b|\beur(?:ų|ai|as|o|us)\b|\beuros?\b|\bdollars?\b|\bdólares\b|"
@@ -139,7 +143,8 @@ def answer(
     # Off-topic questions escalate however the model would word its reply (PR #24's gate answered es07,
     # "web design and SEO?", twice in new words). No model call, no tokens.
     cut_off = brand(collection).min_similarity
-    if cut_off is not None and 1 - articles[0].distance < cut_off:
+    long_enough = len(_WORDS.findall(redacted)) >= RELEVANCE_MIN_WORDS
+    if cut_off is not None and long_enough and 1 - articles[0].distance < cut_off:
         return escalate(NOT_COVERED, articles)
 
     drafter = backends.cloud or backends.local

@@ -47,9 +47,11 @@ BRANDS = {
         {"en": "Taskwire", "lt": "Taskwire", "es": "Taskwire"},
         # Digits, as kb/taskwire/11-booking-a-call.md writes it ("Taskwire replies within 1 business day").
         {"en": "within 1 business day", "lt": "per 1 darbo dieną", "es": "en 1 día laborable"},
-        # Midway between the not-covered questions' highest top-1 similarity (es07 0.4511) and the
-        # should-answer questions' lowest (lt03 0.4884) in eval/data/answers.csv. Nordlight has none:
-        # its not-covered cases (0.53-0.56) score above covered tickets (down to 0.43).
+        # A partial net, not a separator (eval/results/relevance_m2.csv, relevance_cases_m2.csv): for
+        # questions of 5+ words it catches 9 of 17 not-covered questions and loses 0 of 27 covered ones;
+        # the other 8 score like on-topic questions. Set midway between es07 (0.4511) and the lowest
+        # 5+-word should-answer question, lt03 (0.4884). Nordlight has none: its not-covered cases
+        # (0.53-0.56) score above covered tickets (down to 0.43).
         min_similarity=0.4698,
     ),
 }
