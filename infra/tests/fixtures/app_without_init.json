@@ -1,0 +1,24 @@
+{
+ "properties": {
+  "template": {
+   "revisionSuffix": "",
+   "containers": [
+    {
+     "name": "api",
+     "image": "ghcr.io/x/nordlight-api:old",
+     "env": [
+      {
+       "name": "DATABASE_URL",
+       "secretRef": "database-url"
+      }
+     ],
+     "probes": null
+    }
+   ],
+   "scale": {
+    "minReplicas": 0,
+    "maxReplicas": 1
+   }
+  }
+ }
+}

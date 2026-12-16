@@ -57,4 +57,40 @@ expect_oidc 1 "a prefix GitHub's merely starts with is refused"    "repo:example
 expect_oidc 1 "empty bicepparam prefix is refused"                 ""           "$IMMUTABLE"
 expect_oidc 0 "GitHub prefix unreadable (no gh): warn and go on"   "$IMMUTABLE" ""
 
+
+# -- deploy.yml: the image patch and the revision verdict, on JSON fixtures (no Azure) ---------------------
+# The runningStateDetails texts in the fixtures are illustrative; the functions read only the states.
+FIXTURES="$(dirname "$0")/fixtures"
+NEW="ghcr.io/x/nordlight-api:new"
+
+check() {  # check <description> <command...>: passes when the command succeeds
+  local what="$1"; shift
+  if "$@" > /dev/null 2>&1; then echo "ok   $what"; else echo "FAIL $what"; failures=$((failures + 1)); fi
+}
+patched="$(template_patch "$FIXTURES/app_with_init.json" "$NEW")"
+check "patch sets the api container's image" jq -e --arg i "$NEW" '.properties.template.containers[0].image == $i' <<< "$patched"
+check "patch sets the init container's image too" jq -e --arg i "$NEW" '.properties.template.initContainers | all(.image == $i) and length == 1' <<< "$patched"
+check "patch keeps secretRefs and drops revisionSuffix and nulls" jq -e '(.properties.template.initContainers[0].env[0].secretRef == "migration-database-url") and (.properties.template | has("revisionSuffix") | not) and (.properties.template.containers[0] | has("probes") | not)' <<< "$patched"
+patched="$(template_patch "$FIXTURES/app_without_init.json" "$NEW")"
+check "an app without init containers gets none" jq -e --arg i "$NEW" '(.properties.template.containers[0].image == $i) and (.properties.template | has("initContainers") | not)' <<< "$patched"
+
+expect_state() {  # expect_state <want-status> <description> <fixture>
+  local want="$1" what="$2" got
+  revision_state "$FIXTURES/$3" > /dev/null 2>&1
+  got=$?
+  if [ "$got" = "$want" ]; then echo "ok   $what"; else echo "FAIL $what: status $got, want $want"; failures=$((failures + 1)); fi
+}
+expect_state 0 "a running revision: keep waiting for traffic"        revision_running.json
+expect_state 0 "an activating revision: keep waiting"                revision_activating.json
+expect_state 0 "a revision with no state yet: keep waiting"          revision_no_state.json
+expect_state 1 "an init container failure stops the wait"            revision_init_failed.json
+expect_state 1 "a failed provisioning stops the wait"                revision_provisioning_failed.json
+expect_state 2 "a degraded revision is reported to the caller"       revision_degraded.json
+message="$(revision_state "$FIXTURES/revision_init_failed.json" 2>&1)"
+if [[ "$message" == *"running Failed"* && "$message" == *"migrate"* ]]; then
+  echo "ok   the failure message names the state and its details"
+else
+  echo "FAIL failure message: $message"; failures=$((failures + 1))
+fi
+
 [ "$failures" = 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }

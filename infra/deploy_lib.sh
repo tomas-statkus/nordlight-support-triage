@@ -61,3 +61,39 @@ oidc_subject_guard() {
   } >&2
   return 1
 }
+
+# template_patch <app.json> <image>
+#
+# deploy.yml's JSON merge PATCH body for a new api image: properties.template only (env names and
+# secretRefs, never secret values), revisionSuffix dropped (a reused suffix is a conflict) and null
+# fields dropped (Azure fills its defaults). The image goes to the api container and to every init
+# container (the migration runner), so migrations always match the code. An app without init
+# containers (before infra/deploy.sh adds them) gets only the api container's image.
+template_patch() {
+  jq --arg image "$2" '{properties: {template: (
+    .properties.template
+    | del(.revisionSuffix)
+    | .containers[0].image = $image
+    | if ((.initContainers // []) | length) > 0 then .initContainers |= map(.image = $image) else . end
+    | walk(if type == "object" then with_entries(select(.value != null)) else . end)
+  )}}' "$1"
+}
+
+# revision_state <revision.json>
+#
+# For deploy.yml's wait: prints the revision's states and returns 0 (keep waiting), 1 (failed: stop
+# now) or 2 (degraded: the caller stops after it holds for several polls). A failing init container
+# (a migration error, a refused role) leaves provisioning "Provisioned" and shows in runningState, so
+# the wait no longer runs into its 10-minute timeout with a generic message.
+revision_state() {
+  local provisioning running
+  provisioning="$(jq -r '.properties.provisioningState // "unknown"' "$1")"
+  running="$(jq -r '.properties.runningState // "unknown"' "$1")"
+  echo "provisioning $provisioning, running $running$(jq -r '.properties.runningStateDetails // empty | " (\(.))"' "$1")"
+  if [ "$provisioning" = "Failed" ] || [ "$running" = "Failed" ]; then
+    jq -c '{provisioningError: .properties.provisioningError, runningStateDetails: .properties.runningStateDetails}' "$1"
+    return 1
+  fi
+  [ "$running" = "Degraded" ] && return 2
+  return 0
+}

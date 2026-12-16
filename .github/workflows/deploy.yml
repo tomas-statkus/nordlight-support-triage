@@ -102,6 +102,9 @@ jobs:
             echo "::error::image_tag must be a commit SHA (7-40 hex characters) or main"
             exit 1
           fi
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: infra  # infra/deploy_lib.sh: template_patch and revision_state, tested in CI
       - uses: azure/login@v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -129,19 +132,13 @@ jobs:
       - name: Change the image
         # A JSON merge PATCH of properties.template only: it carries env names and secretRefs, never
         # secret values, so the role needs no listSecrets (az containerapp update may ask for it).
-        # revisionSuffix is dropped (a reused suffix is a "revision already exists" conflict) and so
-        # are null fields, so Azure fills its own defaults rather than reading back explicit nulls.
+        # The api container and the init container (the migration runner) get the same image
+        # (infra/deploy_lib.sh template_patch, tested in infra/tests/test_deploy_lib.sh).
         run: |
+          source infra/deploy_lib.sh
           az rest --method get --url "$APP_ID?api-version=$API_VERSION" > app.json
           previous="$(jq -r '.properties.template.containers[0].image' app.json)"
-          jq --arg image "$IMAGE:$TAG" -f /dev/stdin app.json > patch.json <<'JQ'
-          {properties: {template: (
-            .properties.template
-            | del(.revisionSuffix)
-            | .containers[0].image = $image
-            | walk(if type == "object" then with_entries(select(.value != null)) else . end)
-          )}}
-          JQ
+          template_patch app.json "$IMAGE:$TAG" > patch.json
           az rest --method patch --url "$APP_ID?api-version=$API_VERSION" --body @patch.json > /dev/null
           rm app.json patch.json
           {
@@ -154,16 +151,26 @@ jobs:
       - name: Wait until the new revision serves all traffic
         # /health alone proves nothing: in single-revision mode the old revision answers ok until the
         # new one is ready. Done means the latest *ready* revision runs the target image and has 100%
-        # of the traffic. A failed provisioning of the latest revision stops the wait at once.
+        # of the traffic. The latest revision failing (provisioning, or runningState Failed, e.g. the
+        # init container's migrations) stops the wait at once; Degraded stops it after 3 polls in a row.
+        # Tested with fixtures only (infra/tests/test_deploy_lib.sh), not with a live failing revision.
         run: |
+          source infra/deploy_lib.sh
+          degraded=0
           for _ in $(seq 60); do
             az rest --method get --url "$APP_ID?api-version=$API_VERSION" > app.json
             latest="$(jq -r '.properties.latestRevisionName' app.json)"
             ready="$(jq -r '.properties.latestReadyRevisionName' app.json)"
             az rest --method get --url "$APP_ID/revisions/$latest?api-version=$API_VERSION" > latest.json
-            if [ "$(jq -r '.properties.provisioningState' latest.json)" = "Failed" ]; then
-              echo "::error::Revision $latest failed to provision: $(jq -c '.properties.provisioningError // .properties.runningState' latest.json)"
+            verdict=0; state="$(revision_state latest.json)" || verdict=$?  # the step runs with bash -e
+            echo "latest $latest: $state"
+            if [ "$verdict" = 1 ]; then
+              echo "::error::Revision $latest failed: $state. The previous revision keeps serving; see its system logs (init container 'migrate')"
               exit 1
+            fi
+            if [ "$verdict" = 2 ]; then degraded=$((degraded + 1)); else degraded=0; fi
+            if [ "$degraded" -ge 3 ]; then
+              echo "::error::Revision $latest degraded for 3 polls: $state"; exit 1
             fi
             az rest --method get --url "$APP_ID/revisions/$ready?api-version=$API_VERSION" > ready.json
             image="$(jq -r '.properties.template.containers[0].image' ready.json)"

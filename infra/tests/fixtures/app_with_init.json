@@ -1,0 +1,42 @@
+{
+ "properties": {
+  "template": {
+   "revisionSuffix": "",
+   "containers": [
+    {
+     "name": "api",
+     "image": "ghcr.io/x/nordlight-api:old",
+     "env": [
+      {
+       "name": "DATABASE_URL",
+       "secretRef": "database-url"
+      }
+     ],
+     "probes": null
+    }
+   ],
+   "initContainers": [
+    {
+     "name": "migrate",
+     "image": "ghcr.io/x/nordlight-api:old",
+     "command": [
+      "python",
+      "-m",
+      "app.db.migrate",
+      "--app-role"
+     ],
+     "env": [
+      {
+       "name": "DATABASE_URL",
+       "secretRef": "migration-database-url"
+      }
+     ]
+    }
+   ],
+   "scale": {
+    "minReplicas": 0,
+    "maxReplicas": 1
+   }
+  }
+ }
+}
