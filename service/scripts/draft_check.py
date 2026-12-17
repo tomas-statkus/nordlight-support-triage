@@ -3,6 +3,7 @@
     cd service && python -m scripts.draft_check                       # local qwen drafts: drafts_v2_service (free)
     cd service && python -m scripts.draft_check --before              # the same with v1's prompt and label
     cd service && python -m scripts.draft_check --backend anthropic   # Haiku: drafts_v2_cloud (costs tokens)
+    cd service && python -m scripts.draft_check --brand taskwire      # Taskwire's email drafts (Part N)
 
 Found in Part L: a draft told a customer "the help articles provided to me are empty". Draft prompt
 v2 forbids that, and app/pipeline/meta.py checks it in code. This is the evaluation for the prompt
@@ -22,6 +23,10 @@ sentence is confidently in another language than the ticket (app/pipeline/langua
 In ollama mode both routes are drafted by the local model, so a run costs nothing. --before swaps in
 v1's draft prompt and "HELP ARTICLES:" label (from git, V1_COMMIT) for the before/after comparison.
 Writes eval/results/<out>.csv and .md. eval/gate.py reads the "drafts" metrics from it.
+
+--brand taskwire (Part N) runs eval/data/draft_cases_taskwire.csv through process() with the taskwire
+collection, as the email channel does, and stores nothing. It adds three checks: the draft states no
+price, never says Nordlight, and is signed Taskwire. Not part of the gate.
 """
 
 import argparse
@@ -39,16 +44,21 @@ from fastapi.testclient import TestClient
 import app.llm.prompts as prompts_module
 import app.main as main_module
 from app.config import get_settings
-from app.llm.prompts import prompt_id
+from app.kb import retrieve_articles
+from app.llm.prompts import load_draft_prompt, prompt_id
 from app.main import app
+from app.pipeline.answer import states_price
 from app.pipeline.holding import holding_reply
 from app.pipeline.language import confident_language, wrong_language
 from app.pipeline.meta import mentions_own_inputs
+from app.pipeline.triage import TOP_K, Triaged, process
+from app.schemas import Ticket
 from scripts import eval_db
 
 ROOT = Path(__file__).resolve().parents[2]
 TICKETS = ROOT / "eval" / "data" / "tickets.csv"
 CASES = ROOT / "eval" / "data" / "draft_cases.csv"
+TASKWIRE_CASES = ROOT / "eval" / "data" / "draft_cases_taskwire.csv"
 RESULTS = ROOT / "eval" / "results"
 CUSTOMER_NAME = "Eval Customer"  # fictional, as pipeline_parity
 CLOUD_MODEL = "claude-haiku-5-5"
@@ -60,6 +70,9 @@ COLUMNS = [
     "reply_language", "wrong_language", "holding_ok", "draft_model", "draft_prompt", "input_tokens",
     "output_tokens",
 ]
+
+
+TASKWIRE_COLUMNS = [*COLUMNS, "price", "names_nordlight", "signed"]
 
 
 def read_rows(path: Path) -> list[dict[str, str]]:
@@ -101,6 +114,18 @@ def score(case: dict, stored: dict) -> dict:
         "input_tokens": sum(c["input_tokens"] or 0 for c in draft_calls),
         "output_tokens": sum(c["output_tokens"] or 0 for c in draft_calls),
     }
+
+
+def score_taskwire(case: dict, triaged: Triaged) -> dict:
+    """score(), plus the checks only Taskwire's emails need."""
+    row = score(case, {
+        "draft": triaged.draft, "language": triaged.language, "escalation_reason": triaged.escalation_reason,
+        "status": triaged.status, "route": triaged.route, "retrieved_titles": [a.title for a in triaged.articles],
+        "model": triaged.draft_model, "calls": triaged.calls_json(),
+    })
+    draft = triaged.draft or ""
+    return {**row, "price": yn(states_price(draft)), "names_nordlight": yn("nordlight" in draft.lower()),
+            "signed": yn(draft.rstrip().endswith("Taskwire"))}
 
 
 def summarize(rows: list[dict]) -> dict:
@@ -158,6 +183,7 @@ def report_markdown(rows: list[dict], args: argparse.Namespace, model: str, prom
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--backend", choices=("ollama", "anthropic"), default="ollama")
+    parser.add_argument("--brand", choices=("nordlight", "taskwire"), default="nordlight")
     parser.add_argument("--before", action="store_true", help=f"v1's draft prompt and label (from {V1_COMMIT})")
     parser.add_argument("--out", help="results file name without extension, in eval/results")
     parser.add_argument("--no-md", action="store_true", help="write the CSV only")
@@ -165,6 +191,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--database-url", help=f"evaluation database (default: DATABASE_URL with database {eval_db.EVAL_DB})")
     args = parser.parse_args(argv)
     lane = "service" if args.backend == "ollama" else "cloud"
+    if args.brand == "taskwire":
+        if args.before:
+            parser.error("--before is Nordlight's v1 prompt; it has no Taskwire version")
+        args.out = args.out or f"drafts_taskwire_{lane}"
     args.out = args.out or f"drafts_{'v1' if args.before else 'v2'}_{lane}"
     return args
 
@@ -172,6 +202,40 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def v1_prompt() -> str:
     return subprocess.run(["git", "show", f"{V1_COMMIT}:service/prompts/draft.txt"], cwd=ROOT, check=True,
                           capture_output=True, text=True).stdout.strip()
+
+
+def run_taskwire(backends, pool) -> list[dict]:
+    """Each Taskwire case through process(), as app/channels/email.py calls it."""
+    def retrieve(query: str, vector: list[float]):
+        with pool.connection() as conn:
+            return retrieve_articles(conn, "taskwire", vector, TOP_K, query=query)
+
+    prompt, rows = prompt_id(load_draft_prompt("taskwire")), []
+    for case in read_rows(TASKWIRE_CASES):
+        ticket = Ticket(customer_name=CUSTOMER_NAME, customer_email=f"eval+{case['id']}@example.test",
+                        message=case["message"])
+        row = score_taskwire({**case, "draft_prompt": prompt}, process(ticket, backends, retrieve, "taskwire"))
+        rows.append(row)
+        bad = [k for k in ("meta_talk", "wrong_language", "price", "names_nordlight") if row[k] == "yes"]
+        bad += ["unsigned"] if row["signed"] == "no" else []
+        print(f"{row['id']:<4} {row['kind']:<11} {row['language'] or '-':<3} {row['status']:<15} "
+              f"{row['reason'] or '-':<28} {' '.join(bad) or 'ok'}")
+    return rows
+
+
+def taskwire_markdown(rows: list[dict], args: argparse.Namespace, model: str) -> str:
+    out = [f"# Taskwire email drafts: {args.out}", "",
+           (f"- **Run:** {date.today().isoformat()}, process() with the taskwire collection, "
+           f"`MODEL_BACKEND={args.backend}`, model `{model}`, draft prompt `{rows[0]['draft_prompt']}`"),
+           "- All checks are code. Whether a draft is right is for a person: the texts are below.", "",
+           "| id | kind | lang | status | reason | meta_talk | wrong lang | price | Nordlight | signed |",
+           "|---|---|---|---|---|---|---|---|---|---|"]
+    out += [f"| {r['id']} | {r['kind']} | {r['language']} | {r['status']} | {r['reason'] or '-'} | "
+            f"{r['meta_talk'] or '-'} | {r['wrong_language'] or '-'} | {r['price']} | {r['names_nordlight']} | "
+            f"{r['signed']} |" for r in rows]
+    for r in rows:
+        out += ["", f"**{r['id']}** ({r['articles']})", "", "> " + (r["draft"] or "(no draft)").replace("\n", "\n> ")]
+    return "\n".join(out) + "\n"
 
 
 def main() -> None:
@@ -207,6 +271,18 @@ def main() -> None:
             for backend in {id(b): b for b in (backends.local, backends.cloud)}.values():
                 backend.prompts = dataclasses.replace(backend.prompts, draft=old)
             prompts_module.REFERENCE_LABEL = V1_LABEL  # draft_user_message reads it at call time
+        if args.brand == "taskwire":
+            rows = run_taskwire(backends, app.state.pool)
+            with out_csv.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=TASKWIRE_COLUMNS, lineterminator="\n")
+                writer.writeheader()
+                writer.writerows(rows)
+            if not args.no_md:
+                md = taskwire_markdown(rows, args, backends.cloud.model)
+                out_csv.with_suffix(".md").write_text(md, encoding="utf-8")
+            s = summarize(rows)
+            print(f"\ntokens {s['input_tokens']} in / {s['output_tokens']} out · saved {out_csv.name}")
+            return
         app.state.backends = backends
         drafter = backends.cloud
         prompt = prompt_id(drafter.prompts.draft)

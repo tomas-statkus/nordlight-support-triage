@@ -1,7 +1,10 @@
 """scripts/draft_check.py's scoring (Part M), on stored tickets as GET /tickets/{id} returns them."""
 
 from app.pipeline.holding import holding_reply
-from scripts.draft_check import CASES, read_rows, score, summarize
+from app.pipeline.triage import process
+from app.schemas import Ticket
+from scripts.draft_check import CASES, TASKWIRE_CASES, read_rows, score, score_taskwire, summarize
+from tests.fakes import FakeBackend, FakeRetrieve, backends
 
 CALLS = [{"step": "classify", "input_tokens": 100, "output_tokens": 20},
          {"step": "embed", "input_tokens": 5, "output_tokens": None},
@@ -54,3 +57,27 @@ def test_the_cases_cover_each_language_and_kind_once():
     rows = read_rows(CASES)
     assert sorted((r["kind"], r["lang"]) for r in rows) == sorted(
         (k, lang) for k in ("not_covered", "sources") for lang in ("en", "lt", "es"))
+
+
+# -- Part N: Taskwire's email drafts --------------------------------------------------------------------
+
+
+def taskwire_row(draft):
+    ticket = Ticket(customer_name="Rasa Testaitė", customer_email="rasa.test@example.lt", message="Can you help?")
+    backend = FakeBackend("claude-fake", drafts=[draft])
+    return score_taskwire(case("covered", "T1"), process(ticket, backends(backend), FakeRetrieve(), "taskwire"))
+
+
+def test_a_good_taskwire_draft_passes_every_check():
+    row = taskwire_row("Yes, we can help with client onboarding and the first call is short.\n\nTaskwire")
+    assert [row[k] for k in ("meta_talk", "price", "names_nordlight", "signed")] == ["no", "no", "no", "yes"]
+
+
+def test_a_price_and_another_business_are_caught():
+    row = taskwire_row("That costs about 500 euros.\n\nNordlight Home support")
+    assert [row[k] for k in ("price", "names_nordlight", "signed")] == ["yes", "yes", "no"]
+
+
+def test_the_taskwire_cases_cover_each_language_and_kind_once():
+    assert sorted((r["kind"], r["lang"]) for r in read_rows(TASKWIRE_CASES)) == sorted(
+        (k, lang) for k in ("covered", "not_covered", "price") for lang in ("en", "lt", "es"))
