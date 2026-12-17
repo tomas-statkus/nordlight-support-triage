@@ -58,6 +58,14 @@ jobs:
       - name: Evaluation tests (prompt hash, scoring, the gate's baseline)
         run: pytest eval/tests -q
 
+  email-worker:
+    # Part N: the Email Worker's own tests, including the signature it shares with the api (vector.json).
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: node --test infra/email-worker/test.mjs  # the runner's own Node; no dependencies to install
+
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 15
