@@ -62,6 +62,24 @@ oidc_subject_guard() {
   return 1
 }
 
+# email_secrets_guard <resend-key> <hmac-secret>
+#
+# Catches a paste into the wrong prompt before anything is deployed: a Resend key starts with re_, and
+# the shared secret is hex from `openssl rand -hex 32` (the api refuses to start with fewer than 32
+# characters). Says what is wrong, never the value. Returns 0 to go on, 1 to stop.
+email_secrets_guard() {
+  local resend="$1" hmac="$2"
+  case "$resend" in
+    re_?*) ;;
+    *) echo "RESEND_API_KEY must start with re_" >&2; return 1 ;;
+  esac
+  if ! [[ "$hmac" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "INBOUND_HMAC_SECRET must be 64 hex characters (openssl rand -hex 32)" >&2
+    return 1
+  fi
+  return 0
+}
+
 # template_patch <app.json> <image>
 #
 # deploy.yml's JSON merge PATCH body for a new api image: properties.template only (env names and

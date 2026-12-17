@@ -16,6 +16,10 @@ param anthropicModel string = 'claude-haiku-5-5'
 param anthropicApiKey string
 @secure()
 param reviewPassword string
+@secure()
+param resendApiKey string
+@secure()
+param inboundHmacSecret string
 
 // Generated here and never output: it exists only in the server and in Container Apps secrets.
 // Upper + lower + digits (Azure's complexity rule) and URL-safe (DATABASE_URL isn't escaped).
@@ -74,6 +78,8 @@ module apps 'modules/apps.bicep' = {
     appDbPassword: pgAppPassword
     anthropicApiKey: anthropicApiKey
     reviewPassword: reviewPassword
+    resendApiKey: resendApiKey
+    inboundHmacSecret: inboundHmacSecret
     anthropicModel: anthropicModel
     rotationId: rotationId
   }

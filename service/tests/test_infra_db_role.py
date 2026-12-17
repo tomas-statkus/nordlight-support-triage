@@ -53,3 +53,12 @@ def test_the_init_container_runs_the_api_image_and_the_app_role_command():
 def test_the_app_password_is_generated_secure_and_never_output():
     assert re.search(r"@secure\(\)\nparam pgAppPassword string = '\$\{toUpper\(uniqueString\(newGuid\(\)\)\)\}", MAIN)
     assert not re.search(r"^output .*(pgAppPassword|appDbPassword|migrationDatabaseUrl)", MAIN + APPS, re.MULTILINE)
+
+
+def test_the_email_secrets_reach_only_the_api_container():
+    # Part N: not the init container (migrations) nor the load-kb job.
+    for name, secret in (("RESEND_API_KEY", "resend-api-key"), ("INBOUND_HMAC_SECRET", "inbound-hmac-secret")):
+        assert APPS.count(f"{{ name: '{name}', secretRef: '{secret}' }}") == 1
+        assert secret not in JOB
+    init = block(API, "initContainers:")
+    assert "resend" not in init and "inbound" not in init
