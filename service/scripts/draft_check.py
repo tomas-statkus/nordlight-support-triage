@@ -68,7 +68,8 @@ V1_LABEL = "HELP ARTICLES:"
 COLUMNS = [
     "id", "kind", "language", "route", "status", "reason", "draft", "articles", "meta_talk", "meta_patterns",
     "reply_language", "wrong_language", "holding_ok", "draft_model", "draft_prompt", "input_tokens",
-    "output_tokens",
+    "output_tokens", "claim_check", "claims", "unsupported", "unsupported_spans", "claim_input_tokens",
+    "claim_output_tokens",
 ]
 
 
@@ -82,6 +83,29 @@ def read_rows(path: Path) -> list[dict[str, str]]:
 
 def yn(flag: bool) -> str:
     return "yes" if flag else "no"
+
+
+def claim_columns(checked: dict | None, calls: list[dict]) -> dict:
+    """Part O's claim check of the draft: "passed", "flagged" or "failed: <detail>" ("" when none ran), the
+    counts and the unsupported spans. Its tokens are kept apart, so input_tokens stays comparable with
+    the baselines from before the check."""
+    claims = [c for c in (checked or {}).get("claims", []) if c["kind"] == "claim"]
+    unsupported = [c for c in claims if not c["supported"]]
+    if checked is None:
+        verdict = ""
+    elif checked.get("failure"):
+        verdict = f"failed: {checked['failure']}"
+    else:
+        verdict = "flagged" if unsupported else "passed"
+    check_calls = [c for c in calls if c["step"] == "claim_check"]
+    return {
+        "claim_check": verdict,
+        "claims": len(claims) if checked else "",
+        "unsupported": len(unsupported) if checked else "",
+        "unsupported_spans": " | ".join(c["span"] for c in unsupported),
+        "claim_input_tokens": sum(c["input_tokens"] or 0 for c in check_calls),
+        "claim_output_tokens": sum(c["output_tokens"] or 0 for c in check_calls),
+    }
 
 
 def score(case: dict, stored: dict) -> dict:
@@ -113,6 +137,7 @@ def score(case: dict, stored: dict) -> dict:
         "draft_prompt": case["draft_prompt"],
         "input_tokens": sum(c["input_tokens"] or 0 for c in draft_calls),
         "output_tokens": sum(c["output_tokens"] or 0 for c in draft_calls),
+        **claim_columns(stored.get("claim_check"), stored["calls"]),
     }
 
 
@@ -122,6 +147,7 @@ def score_taskwire(case: dict, triaged: Triaged) -> dict:
         "draft": triaged.draft, "language": triaged.language, "escalation_reason": triaged.escalation_reason,
         "status": triaged.status, "route": triaged.route, "retrieved_titles": [a.title for a in triaged.articles],
         "model": triaged.draft_model, "calls": triaged.calls_json(),
+        "claim_check": triaged.claim_check.to_json() if triaged.claim_check is not None else None,
     })
     draft = triaged.draft or ""
     return {**row, "price": yn(states_price(draft)), "names_nordlight": yn("nordlight" in draft.lower()),
@@ -141,6 +167,11 @@ def summarize(rows: list[dict]) -> dict:
         "empty_kb_ok": sum(r["holding_ok"] == "yes" for r in empty),
         "input_tokens": sum(int(r["input_tokens"] or 0) for r in rows),
         "output_tokens": sum(int(r["output_tokens"] or 0) for r in rows),
+        # Part O: the claim check of each model draft. Its tokens are kept apart (claim_check_tokens).
+        "claim_flagged": sum(r["claim_check"] == "flagged" for r in drafted),
+        "claim_failed": sum(r["claim_check"].startswith("failed") for r in drafted),
+        "claim_input_tokens": sum(int(r["claim_input_tokens"] or 0) for r in rows),
+        "claim_output_tokens": sum(int(r["claim_output_tokens"] or 0) for r in rows),
     }
 
 
@@ -165,18 +196,26 @@ def report_markdown(rows: list[dict], args: argparse.Namespace, model: str, prom
         f"| Drafts with no confident language verdict | {s['no_language_verdict']} |",
         f"| Empty knowledge base: no_articles + exact holding reply, no draft call | **{s['empty_kb_ok']}** / {s['empty_kb']} |",
         f"| Tokens (classify + draft) | {s['input_tokens']} in / {s['output_tokens']} out |",
+        f"| Drafts with a claim no retrieved article states (claim check, Part O) | **{s['claim_flagged']}** / {s['drafts']} |",
+        f"| Drafts whose claim check failed (fail safe) | {s['claim_failed']} / {s['drafts']} |",
+        f"| Tokens (claim check) | {s['claim_input_tokens']} in / {s['claim_output_tokens']} out |",
         "",
-        "| id | kind | lang | route | status | reason | meta_talk | reply lang | wrong lang |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "| id | kind | lang | route | status | reason | meta_talk | reply lang | wrong lang | claim check |",
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
     out += [f"| {r['id']} | {r['kind']} | {r['language']} | {r['route']} | {r['status']} | {r['reason']} | "
-            f"{r['meta_talk'] or '-'} | {r['reply_language'] or '-'} | {r['wrong_language'] or '-'} |" for r in rows]
-    flagged = [r for r in rows if r["meta_talk"] == "yes" or r["wrong_language"] == "yes"]
+            f"{r['meta_talk'] or '-'} | {r['reply_language'] or '-'} | {r['wrong_language'] or '-'} | "
+            f"{r['claim_check'] or '-'} |" for r in rows]
+    flagged = [r for r in rows if r["meta_talk"] == "yes" or r["wrong_language"] == "yes"
+               or r["claim_check"] not in ("", "passed")]
     if flagged:
         out += ["", "## Flagged drafts", ""]
         for r in flagged:
             text = r["draft"].replace("\n", " ")
-            out += [f"- **{r['id']}** ({r['meta_patterns'] or 'wrong language: ' + r['reply_language']}): {text}"]
+            why = [r["meta_patterns"] or (f"wrong language: {r['reply_language']}" if r["wrong_language"] == "yes" else "")]
+            if r["claim_check"] not in ("", "passed"):
+                why.append(f"claim check {r['claim_check']}: {r['unsupported_spans'] or '-'}")
+            out += [f"- **{r['id']}** ({'; '.join(w for w in why if w)}): {text}"]
     return "\n".join(out) + "\n"
 
 
@@ -228,13 +267,15 @@ def taskwire_markdown(rows: list[dict], args: argparse.Namespace, model: str) ->
            (f"- **Run:** {date.today().isoformat()}, process() with the taskwire collection, "
            f"`MODEL_BACKEND={args.backend}`, model `{model}`, draft prompt `{rows[0]['draft_prompt']}`"),
            "- All checks are code. Whether a draft is right is for a person: the texts are below.", "",
-           "| id | kind | lang | status | reason | meta_talk | wrong lang | price | Nordlight | signed |",
-           "|---|---|---|---|---|---|---|---|---|---|"]
+           "| id | kind | lang | status | reason | meta_talk | wrong lang | price | Nordlight | signed | claim check |",
+           "|---|---|---|---|---|---|---|---|---|---|---|"]
     out += [f"| {r['id']} | {r['kind']} | {r['language']} | {r['status']} | {r['reason'] or '-'} | "
             f"{r['meta_talk'] or '-'} | {r['wrong_language'] or '-'} | {r['price']} | {r['names_nordlight']} | "
-            f"{r['signed']} |" for r in rows]
+            f"{r['signed']} | {r['claim_check'] or '-'} |" for r in rows]
     for r in rows:
         out += ["", f"**{r['id']}** ({r['articles']})", "", "> " + (r["draft"] or "(no draft)").replace("\n", "\n> ")]
+        if r["unsupported_spans"]:
+            out += ["", f"Unsupported: {r['unsupported_spans']}"]
     return "\n".join(out) + "\n"
 
 
@@ -263,8 +304,8 @@ def main() -> None:
         backends = app.state.backends
         if backends is None:
             sys.exit("Model backends not configured; see the app's log above")
-        if args.backend == "ollama":  # both routes on the local model: a local run costs nothing
-            backends = dataclasses.replace(backends, cloud=backends.local)
+        if args.backend == "ollama":  # both routes on the local model, no claim check: a local run costs nothing
+            backends = dataclasses.replace(backends, cloud=backends.local, checker=None)
         backends = dataclasses.replace(backends, no_drafts_reason=None)
         if args.before:
             old = v1_prompt()

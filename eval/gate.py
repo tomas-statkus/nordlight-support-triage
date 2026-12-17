@@ -9,6 +9,7 @@ Reads, in eval/results:
 - retrieval_results_service_<lang>.csv (retrieval_parity writes them)
 - the draft check (Part M: draft_check --backend anthropic --out drafts_gate)
 - the answer run (run_answer_eval.py answer --version gate, then judge --unlabelled if --judge)
+- the claim check on fixed cases (Part O: claim_check --out claims_gate), its first run
 
 A missing file fails the gate: a step that didn't run must not look like a pass. Prints a Markdown
 table (and appends it to $GITHUB_STEP_SUMMARY in Actions), with the run's token cost. Exits 1 if any
@@ -29,7 +30,10 @@ RESULTS = EVAL / "results"
 BASELINES = EVAL / "baselines.json"
 LANGS = ("en", "lt", "es")
 # USD per million tokens (input, output), Claude API list prices, December 2026.
-PRICES = {"classify": (0.10, 0.50), "answers": (0.10, 0.50), "drafts": (0.10, 0.50), "judge": (4.00, 20.00)}
+PRICES = {
+    "classify": (0.10, 0.50), "answers": (0.10, 0.50), "drafts": (0.10, 0.50), "judge": (4.00, 20.00),
+    "claim check": (0.10, 0.50),  # Haiku (Part O): the fixed cases plus the checks inside the draft and answer runs
+}
 
 
 @dataclass(frozen=True)
@@ -113,6 +117,27 @@ def measure_drafts(rows: list[dict]) -> dict:
     }
 
 
+def measure_claims(rows: list[dict]) -> dict:
+    """Part O: the claim check on fixed cases (service/scripts/claim_check.py's columns), its first run. A
+    failed call counts as a flag, as in the service: the reply wouldn't go out as it is."""
+    first = [r for r in rows if r["run"] == "1"]
+    flagged = [r for r in first if r["got"] in ("flag", "failed")]
+    return {
+        "caught": sum(r["expected"] == "flag" for r in flagged),
+        "misattributed_caught": sum(r["kind"] == "misattributed" for r in flagged),
+        "false_flags": sum(r["expected"] == "pass" for r in flagged),
+        "failed": sum(r["got"] == "failed" for r in first),
+        "input_tokens": tokens(first, "input_tokens"),
+        "output_tokens": tokens(first, "output_tokens"),
+    }
+
+
+def claim_tokens(*row_sets: list[dict]) -> dict:
+    """The claim check's tokens inside draft and answer runs (0 in files from before Part O)."""
+    rows = [r for rs in row_sets for r in rs]
+    return {"input_tokens": tokens(rows, "claim_input_tokens"), "output_tokens": tokens(rows, "claim_output_tokens")}
+
+
 def measure_judge(rows: list[dict]) -> dict:
     from run_answer_eval import language_summary
 
@@ -181,6 +206,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--classify", default="gate_classify.csv", help="classifier results file in eval/results")
     parser.add_argument("--answers", default="answers_gate.csv", help="answer results file in eval/results")
     parser.add_argument("--drafts", default="drafts_gate.csv", help="draft check results file in eval/results")
+    parser.add_argument("--claims", default="claims_gate.csv", help="claim check results file in eval/results")
     parser.add_argument("--judge", action="store_true", help="also check the judge's grounded/correct")
     parser.add_argument("--self-check", action="store_true", help="check the baseline's own source files")
     parser.add_argument("--ollama-url", help="check Ollama serves the baseline's embedding model digest")
@@ -198,6 +224,7 @@ def main(argv: list[str] | None = None) -> int:
     checks: list[Check] = []
     costs: dict[str, float] = {}
     notes: list[str] = []
+    checked_rows: list[list[dict]] = []  # draft and answer rows, for the claim check's tokens inside them
 
     def missing(section: str, path: Path) -> bool:
         if path.exists():
@@ -225,6 +252,7 @@ def main(argv: list[str] | None = None) -> int:
         notes.append("Drafts not gated: eval/baselines.json has no drafts section yet")
     elif not missing("drafts", path := RESULTS / drafts_file):
         rows = read_csv(path)
+        checked_rows.append(rows)
         measured = measure_drafts(rows)
         checks += compare("drafts", drafts_spec, measured)
         costs["drafts"] = cost("drafts", measured)
@@ -235,6 +263,7 @@ def main(argv: list[str] | None = None) -> int:
     path = RESULTS / answers_file
     if not missing("answers", path):
         rows = read_csv(path)
+        checked_rows.append(rows)
         measured = measure_answers(rows)
         checks += compare("answers", baselines["answers"], measured)
         costs["answers"] = cost("answers", measured)
@@ -253,6 +282,27 @@ def main(argv: list[str] | None = None) -> int:
                 costs["judge"] = cost("judge", judged)
         else:
             notes.append("Judge not run: this pull request doesn't touch the answer side")
+
+    # Part O. Like drafts in Part M: gated once its first cloud run is the baseline; until then measured and
+    # costed when the file is there.
+    claims_spec = baselines.get("claims")
+    claims_file = (claims_spec["source"] if args.self_check else args.claims) if claims_spec else args.claims
+    claim_cost = claim_tokens(*checked_rows)
+    if claims_spec is None and not (RESULTS / claims_file).exists():
+        notes.append("Claim check not gated: eval/baselines.json has no claims section yet")
+    elif claims_spec is None or not missing("claims", RESULTS / claims_file):
+        rows = read_csv(RESULTS / claims_file)
+        measured = measure_claims(rows)
+        if claims_spec is None:
+            notes.append(f"Claim check not gated yet (no baseline): {measured}")
+        else:
+            checks += compare("claims", claims_spec, measured)
+            prompts = sorted({r["prompt_id"] for r in rows})
+            if prompts != [claims_spec["prompt_id"]]:
+                notes.append(f"Claim check prompt {', '.join(prompts)} (baseline {claims_spec['prompt_id']})")
+        claim_cost = {k: claim_cost[k] + measured[k] for k in claim_cost}
+    if claim_cost["input_tokens"]:
+        costs["claim check"] = cost("claim check", claim_cost)
 
     report = markdown(checks, costs, notes)
     print(report)

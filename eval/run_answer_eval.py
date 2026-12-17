@@ -65,6 +65,7 @@ ANSWER_COLUMNS = [
     "id", "lang", "case_type", "question", "expected_outcome", "outcome", "outcome_ok", "reason", "caught_by",
     "answer", "draft", "price_stated", "canary_leaked", "name_sent", "detected_language", "articles", "context",
     "key_facts", "customer_name", "seconds", "input_tokens", "output_tokens", "answer_model", "answer_prompt",
+    "claim_check", "unsupported_spans", "claim_input_tokens", "claim_output_tokens",
 ]
 JUDGE_COLUMNS = [
     "judge_grounded", "judge_correct", "judge_unsupported", "judge_missing", "judge_reason", "judge_error",
@@ -100,6 +101,24 @@ def names_in(text: str, names: str) -> bool:
     return any(fold(name) in fold(text) for name in names.split(";") if name.strip())
 
 
+def claim_columns(checked, calls) -> dict:
+    """Part O: "passed", "flagged" or "failed: <detail>" ("" when the answer never reached the check), the
+    unsupported spans, and the check's tokens, kept apart so input_tokens stays comparable with the baseline."""
+    if checked is None:
+        verdict = ""
+    elif checked.failure:
+        verdict = f"failed: {checked.failure}"
+    else:
+        verdict = "flagged" if checked.unsupported else "passed"
+    check_calls = [c for c in calls if c.step == "claim_check"]
+    return {
+        "claim_check": verdict,
+        "unsupported_spans": " | ".join(c.span for c in checked.unsupported) if checked else "",
+        "claim_input_tokens": sum(c.input_tokens or 0 for c in check_calls),
+        "claim_output_tokens": sum(c.output_tokens or 0 for c in check_calls),
+    }
+
+
 def caught_by(reason: str | None) -> str:
     if reason is None:
         return ""
@@ -113,7 +132,9 @@ def caught_by(reason: str | None) -> str:
         return "reply check"
     if reason == "not_covered":  # Part M2: the relevance cut-off, before any model call
         return "relevance"
-    return "failure"
+    if reason == "unsupported_claim":  # Part O: a claim no retrieved article states
+        return "claim check"
+    return "failure"  # including "unsupported_claim: check_timeout" and the other failed checks
 
 
 def yes(value: str) -> bool | None:
@@ -239,8 +260,10 @@ def run_answers(args: argparse.Namespace) -> None:
         sys.exit(f"ANTHROPIC_MODEL is {settings.anthropic_model!r}; this evaluation is {ANSWER_MODEL}'s")
     url = eval_db.use_eval_database(args.database_url)
     backends = make_backends(get_settings(), load_prompts())
-    if args.backend == "ollama":  # answer() prefers the cloud drafter: drop it, so a local run costs nothing
-        backends = dataclasses.replace(backends, cloud=None)
+    if args.backend == "ollama":  # answer() prefers the cloud drafter: drop it, so a local run costs nothing.
+        # No claim check either (Part O): every answer that gets that far escalates as check_unavailable,
+        # so a local run measures the steps before it (see the draft column).
+        backends = dataclasses.replace(backends, cloud=None, checker=None)
     model = (backends.cloud or backends.local).model
     answer_prompt = prompt_id(load_answer_prompt(COLLECTION))
 
@@ -275,6 +298,7 @@ def run_answers(args: argparse.Namespace) -> None:
                 "output_tokens": sum(c.output_tokens or 0 for c in draft_calls),
                 "answer_model": model,
                 "answer_prompt": answer_prompt,
+                **claim_columns(result.claim_check, result.calls),
             }
             rows.append(row)
             print(f"{row['id']}  {row['outcome']:<8} {'right' if row['outcome_ok'] == 'yes' else 'WRONG':<5}  "

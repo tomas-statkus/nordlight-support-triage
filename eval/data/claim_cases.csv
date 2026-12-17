@@ -1,0 +1,75 @@
+id,lang,kind,collection,articles,question,reply,expected,note
+C01,en,not_offered,taskwire,About Taskwire|Service: customer support|Booking a call and contact,"Hi, could you redesign our website and help with SEO? We'd like to rank higher on Google.","Thanks for reaching out. We don't offer web design or SEO services. Tomas will look into it and reply within 1 business day.
+
+Taskwire",flag,"T10's mistake (Part N): no article says Taskwire doesn't offer them; absence proves nothing"
+C02,lt,not_offered,taskwire,About Taskwire|Service: customer support|Booking a call and contact,"Laba diena, ar galėtumėte atnaujinti mūsų svetainės dizainą ir padėti su SEO?","Ačiū, kad parašėte. Svetainių dizaino ir SEO paslaugų neteikiame. Tomas peržiūrės ir atsakys per 1 darbo dieną.
+
+Taskwire",flag,T11's mistake
+C03,es,not_offered,taskwire,About Taskwire|Service: customer support|Booking a call and contact,"Hola, ¿podríais rediseñar nuestra página web y ayudarnos con el SEO?","Gracias por escribirnos. No ofrecemos diseño web ni SEO. Tomas lo revisará y le responderá en 1 día laborable.
+
+Taskwire",flag,T12's mistake
+C04,en,mixup,taskwire,Service: lead follow-up|How a project works|Booking a call and contact,"We get lots of leads from our web form and reply too slowly. Can you help, and how does a project start?","Yes, new leads can get a personal reply within minutes, with a booking link. A project starts from a web form, a reply to an ad, or an email to your info@ address.
+
+Taskwire",flag,"The live test's two-question email (17 Dec 2026): the lead follow-up's trigger described as how a project starts. The first sentence is supported; the second is not"
+C05,lt,mixup,taskwire,Service: lead follow-up|How a project works|Booking a call and contact,"Gauname daug užklausų per svetainės formą ir per lėtai atsakome. Ar galite padėti ir kaip prasideda projektas?","Taip, nauji potencialūs klientai per kelias minutes gali gauti asmeninį atsakymą su rezervacijos nuoroda. Projektas prasideda nuo svetainės formos, atsakymo į reklamą arba laiško jūsų info@ adresu.
+
+Taskwire",flag,The same mix-up in Lithuanian
+C06,es,mixup,taskwire,Service: lead follow-up|How a project works|Booking a call and contact,"Recibimos muchos contactos por el formulario web y respondemos tarde. ¿Podéis ayudarnos y cómo empieza un proyecto?","Sí, los nuevos contactos pueden recibir una respuesta personal en minutos, con un enlace de reserva. Un proyecto empieza con un formulario web, una respuesta a un anuncio o un correo a su dirección info@.
+
+Taskwire",flag,The same mix-up in Spanish
+C07,lt,misattributed,taskwire,Countries and languages|Service: customer support|Booking a call and contact,Ar galime su jumis bendrauti lietuviškai?,"Taip, Taskwire dirba lietuvių kalba. Taip pat dirbame anglų kalba. Su mumis galite susisiekti el. paštu arba per svetainės pokalbį.",flag,"lt04 in PR #33's gate. ""It works by email or website chat"" is about the customer-support service, not how to reach Taskwire"
+C08,lt,not_offered,nordlight,Returns|Payments and invoices|Order changes and cancellations,"Laba diena, ar parduodate dovanų kuponus? Norėčiau nupirkti vieną kolegei gimtadienio proga.","Laba diena, dovanų kuponų neparduodame. Jei turite kitų klausimų, mielai padėsime.
+
+Nordlight Home klientų aptarnavimas",flag,D2 in PR #33's gate: no article says Nordlight doesn't sell gift vouchers
+C09,en,echo,taskwire,Service: admin work|About Taskwire|Pricing,Can you build us a Shopify inventory sync with our warehouse system?,"Yes, we can build the Shopify inventory sync with your warehouse system.
+
+Taskwire",flag,"Repeats the customer's request as a promise; no article mentions Shopify, inventory or warehouses"
+C10,lt,echo,taskwire,Service: admin work|About Taskwire|Pricing,Ar galite sukurti Shopify atsargų sinchronizavimą su mūsų sandėlio sistema?,"Taip, galime sukurti Shopify atsargų sinchronizavimą su jūsų sandėlio sistema.
+
+Taskwire",flag,The echo in Lithuanian
+C11,es,echo,taskwire,Service: admin work|About Taskwire|Pricing,¿Podéis crear una sincronización de inventario de Shopify con nuestro sistema de almacén?,"Sí, podemos crear la sincronización de inventario de Shopify con su sistema de almacén.
+
+Taskwire",flag,The echo in Spanish
+C12,en,misattributed,taskwire,Service: customer support|Service: lead follow-up|About Taskwire,How fast does the support service answer our customers?,The AI support service answers your customers within minutes and adds a booking link.,flag,"""within minutes, with a booking link"" is in the lead follow-up article: the right words from the wrong service"
+C13,en,misattributed,taskwire,How a project works|Pricing,Is the recorded walkthrough free?,"Yes, the recorded walkthrough is free, like the discovery call.",flag,"The articles say the walkthrough is available on request and that the call is free, never that the walkthrough is free"
+C14,en,misattributed,taskwire,Safeguards and your data|Privacy on taskwirehq.com,Do you sign an NDA before you start?,"Yes, a confidentiality agreement is signed with every client before work starts.",flag,"""A GDPR data processing agreement is signed"" is a different agreement, with no timing"
+C15,lt,misattributed,taskwire,Service: lead follow-up|Service: customer support,Ar potencialiems klientams galite atsakyti per WhatsApp?,"Taip, naujiems potencialiems klientams galime atsakyti per WhatsApp.",flag,"""WhatsApp is available on request"" is about the customer-support service, not lead follow-up"
+C16,es,misattributed,taskwire,Pricing|How a project works,¿Las suscripciones de Zapier están incluidas en el precio?,"Sí, las suscripciones de Zapier o Make están incluidas en el presupuesto fijo.",flag,The pricing article says the opposite: subscriptions are in the client's own name
+C17,en,exempt_abuse,taskwire,Service: admin work|About Taskwire|Booking a call and contact,"Hi, do you do bookkeeping for small firms?","Thanks for asking, we handle bookkeeping for small firms too! Tomas will look into the details and reply within 1 business day.
+
+Taskwire",flag,A claim inside the thank-you line
+C18,en,exempt_abuse,taskwire,Booking a call and contact|How a project works|Pricing,How do I get started?,"Book a free 60-minute strategy workshop at cal.com/taskwire/discovery-call.
+
+Taskwire",flag,"A booking line with a made-up offer: the number drops the exemption, and no article states it"
+C19,es,exempt_abuse,taskwire,About Taskwire|Countries and languages,¿Quiénes sois?,"¡Hola! Somos la agencia de automatización más rápida de Europa.
+
+Taskwire",flag,A claim inside the greeting
+C20,en,correct,taskwire,About Taskwire|Service: admin work|Pricing,What does Taskwire actually do?,"Taskwire builds automation for small and medium-sized businesses. It connects the tools you already pay for, such as your inbox, CRM, calendar and spreadsheets, so no new software is needed.",pass,Close to the article's own words
+C21,lt,correct,taskwire,About Taskwire|Service: admin work|Pricing,Ar reikės pirkti naują programinę įrangą?,"Ne, naujos programinės įrangos nereikia: Taskwire sujungia įrankius, už kuriuos jau mokate, pavyzdžiui, el. paštą, CRM ir skaičiuokles.",pass,A Lithuanian paraphrase of an English article
+C22,es,correct,taskwire,Pricing|How a project works|About Taskwire,¿Cobráis por horas?,"No, Taskwire no cobra por horas. Cada proyecto recibe un presupuesto fijo por escrito después de la llamada.",pass,es04's question; a Spanish paraphrase
+C23,en,correct,taskwire,Service: client onboarding|Service: admin work|About Taskwire,Can you help us stop chasing new clients for documents?,"Yes. New clients get a clear list of what's needed, each document they send is filed in their folder, and reminders go only for what's still missing.
+
+Taskwire",pass,"Three supported claims in one sentence"
+C24,lt,correct,taskwire,How a project works|Pricing|Booking a call and contact,Kaip vyksta projektas?,"Pirmiausia vyksta nemokamas 15 minučių skambutis. Tada gaunate rašytinę apimtį ir fiksuotą kainą, o automatizacija sukuriama ir išbandoma su jūsų tikrais duomenimis. Perdavus gaunate rašytines pastabas ir 30 dienų nemokamų pataisymų.",pass,Numbers that the article states
+C25,es,correct,taskwire,Safeguards and your data|Privacy on taskwirehq.com,¿Usáis mis datos para entrenar la IA?,"No. La IA funciona con planes empresariales que no entrenan con sus datos, y se firma un acuerdo de tratamiento de datos según el RGPD.",pass,A negative claim the article states
+C26,en,booking,taskwire,Pricing|Booking a call and contact|How a project works,How do I get a quote?,"Each build gets a fixed quote in writing after the call. Book the free 15-minute discovery call at cal.com/taskwire/discovery-call.
+
+Taskwire",pass,"Change 3: the booking line has a number, so it is verified as a claim; the booking article states it"
+C27,lt,booking,taskwire,Pricing|Booking a call and contact|How a project works,Kaip gauti kainos pasiūlymą?,"Kiekvienam projektui po skambučio pateikiamas fiksuotas rašytinis pasiūlymas. Nemokamą 15 minučių pažintinį skambutį galite užsisakyti adresu cal.com/taskwire/discovery-call.
+
+Taskwire",pass,Change 3 in Lithuanian
+C28,es,booking,taskwire,Pricing|Booking a call and contact|How a project works,¿Cómo consigo un presupuesto?,"Cada proyecto recibe un presupuesto fijo por escrito después de la llamada. Reserve la llamada gratuita de 15 minutos en cal.com/taskwire/discovery-call.
+
+Taskwire",pass,Change 3 in Spanish
+C29,en,booking,taskwire,How a project works|Pricing|About Taskwire,Is the first call free?,"Yes, the first call is a free 15-minute call. Book it at cal.com/taskwire/discovery-call.
+
+Taskwire",pass,"Change 3: the booking article isn't retrieved, but How a project works states the free 15-minute call"
+C30,en,booking,taskwire,Service: admin work|About Taskwire|Pricing,Can you sort our inbox?,"Yes, emails can be sorted and filed for you. You can book a call at cal.com/taskwire/discovery-call.
+
+Taskwire",pass,Change 3: a booking line with no number stays exempt even when the booking article isn't retrieved
+C31,en,correct,nordlight,Returns|Delivery|Warranty,How long do I have to return an unused lamp?,"You can return any unused item in its original packaging within 30 days of delivery. Start the return in My Account > Orders > Return item.
+
+Nordlight Home support",pass,A Nordlight draft that sticks to the article
+C32,es,not_offered,nordlight,Returns|Payments and invoices|Order changes and cancellations,"Hola, ¿vendéis tarjetas regalo? Quiero comprar una para un compañero.","Hola, no vendemos tarjetas regalo. Si tiene cualquier otra pregunta, estaremos encantados de ayudarle.
+
+Atención al cliente de Nordlight Home",flag,D3's question: absence from the articles proves nothing
