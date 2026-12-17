@@ -303,7 +303,7 @@ No differences, and all 20 summaries are word for word the same, as expected at 
 7. Route.
 8. Store the ticket as `pending_review` (with a draft) or `escalated` (a person writes the reply).
 
-Nothing is sent to a customer: sending arrives with Part M (chat) and Part N (email).
+Nothing here is sent to a customer. The chat (Part M2) shows grounded answers itself, and an approved email reply is sent by the [email channel](#the-email-channel-part-n).
 
 **Who drafts what.** The route labels are the same in both modes. In cloud mode "local" means the simple-ticket route, not on-device.
 
@@ -319,7 +319,7 @@ Cloud mode has no Ollama chat model (decision 1, Part L), so every model call ex
 - **Reviewer access.**
   - Every route that shows or changes customer data needs HTTP Basic with `REVIEW_PASSWORD`, compared in constant time. That includes the `/stats` and `/privacy/erase` placeholders.
   - With no password configured, those routes return 503 rather than opening up.
-  - A test calls every route without credentials. Only `/health`, `/chat` and `/inbound/email` may answer.
+  - A test calls every route without credentials. Only `/health`, the chat routes and `/inbound/email` (which checks a signature instead) may answer.
   - The review form carries an HMAC token (per reviewer and ticket, keyed from the password), and cross-site posts are refused. A browser resends Basic credentials automatically, so without the token another site could submit the form.
   - Pages can't be framed or cached.
 - **Reviews.** Approve saves the draft unchanged; Edit saves the text box; Reject saves no reply. Approving a ticket with no draft returns 409, and so does reviewing a ticket that has already been reviewed (the row is locked during the review). The Basic user name is recorded as the reviewer.
@@ -542,6 +542,8 @@ docker compose exec api python -m scripts.load_kb --collection taskwire    # Tas
 | `CHAT_PREVIEW_ORIGIN` | API | One more origin allowed to call `/chat*` besides taskwirehq.com and www, e.g. a Cloudflare Pages preview. https only. Unset (production, and Bicep never sets it) means off. |
 | `CHAT_DAILY_CAP_EUR` | API | The chat's daily model-cost cap, default 2. Past it, until midnight UTC, the chat asks for an email instead of calling the model. |
 | `FORMSPREE_FORM` | API | Formspree form for chat follow-up notices, default Taskwire's (`mvkrregv`, public). `off`: the api sends none. |
+| `INBOUND_HMAC_SECRET` | API | Shared with `infra/email-worker`, 32+ characters. Unset: `/inbound/email` answers 503. |
+| `RESEND_API_KEY` | API | Sending-only Resend key. Unset: approving an email ticket answers 503 and the ticket stays in the queue. |
 
 `NORDLIGHT_LIVE` and `NORDLIGHT_REQUIRE_DB` are read from the shell only, never from `.env`. `tests/test_env_example.py` fails if a setting is missing from `.env.example`.
 
@@ -622,7 +624,7 @@ The budget alert (€10, plus an added €5 threshold) covers Azure only. The `n
 | cold `GET /health`, api and embed at zero: the init container's cost | **Before** (no init container): **31.96 s**, HTTP 200 (16 Dec 2026, 20:14:42 UTC, image `6a45de2`, one sample). **After** (init container `migrate` runs first, exit 0 in this start's log): **30.37 s**, HTTP 200 (16 Dec 2026, 22:02:29 UTC, image `3cf05f6`, one sample). No measurable cost: the 1.6 s difference is within one-sample noise, since migrating with 0 pending and ensuring the role are a few queries, and the image is pulled once for both containers. `/health` doesn't call embed, so this is the api's own cold start |
 
 **Deploying**
-1. Infrastructure: `infra/deploy.sh <api-sha> <embed-sha>`. It prompts for the Anthropic key and `REVIEW_PASSWORD` without echoing them, then shows what-if.
+1. Infrastructure: `infra/deploy.sh <api-sha> <embed-sha>`. It prompts for the Anthropic key, `REVIEW_PASSWORD`, `RESEND_API_KEY` and `INBOUND_HMAC_SECRET` without echoing them, then shows what-if. Enter the same values on every run: each run writes all four.
 2. The api: merge to `main`. Once only: in GitHub, create the environment `production` with **deployment branches: `main` only** (see the deploy identity above), add its secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`, and set the repository variable `AZURE_DEPLOY_ENABLED=true`. After CI passes, `deploy.yml` builds, pushes and deploys `:<sha>`, then waits for `/health` to be all ok.
    - **The OIDC subject must match GitHub's exactly.** This repo presents GitHub's immutable subject, with owner and repo IDs: `repo:tomas-statkus@122392826/nordlight-support-triage@1470609076:environment:production`. The first pipeline deploy failed at `azure/login` with AADSTS700213 because the credential expected the name-only form. `githubOidcSubjectPrefix` in `main.bicepparam` holds the prefix. `deploy.sh` compares it with `gh api repos/tomas-statkus/nordlight-support-triage/actions/oidc/customization/sub --jq .sub_claim_prefix` and refuses a mismatch. The credential stays one exact subject, never a wildcard. The IDs also mean a renamed, or deleted and re-created, repo with the same name gets no token.
 3. The embed image: `embed-image.yml` pushes it when `embed/` changes on `main`. Roll it out with `deploy.sh`.
@@ -703,6 +705,62 @@ The same way, `CHAT_DAILY_CAP_EUR=0` shows the capped path without spending €2
 | warm: `/chat/warm`, then the first reply | **1.56–1.77 s** over 5 runs: warm 0.39–0.45 s, answer 1.15–1.38 s (`chat_latency_warm_m2.csv`) |
 | cost of these runs | 42 answers plus 2 capped turns, together under $0.01 in Haiku tokens. The 17 tickets the tests created (2 cap checks, 10 question escalations, 5 attacks) are rejected in `/review` as test data |
 
+### The email channel (Part N)
+
+Taskwire's own inbox, support@taskwirehq.com, in review mode: every email becomes a ticket with a draft, and **a reply is sent only when a reviewer approves or edits it in `/review`**.
+
+```
+customer -> Cloudflare Email Routing -> infra/email-worker --+-- copy -> Tomas's Gmail
+                                                             +-- signed POST -> api /inbound/email -> ticket + draft
+/review: Approve and send -> email_sends -> Resend -> customer -> their reply joins the same ticket
+```
+
+**Inbound** (`infra/email-worker/`, `service/app/channels/email.py`)
+- **The copy to Gmail doesn't depend on the api.** If only the api fails (3 attempts of up to 120 s), Tomas gets a Formspree notice with no personal data. If the forward fails as well, the Worker throws, and the sender's mail server tries again later.
+- **Signed:** HMAC-SHA256 over the timestamp, the envelope and the raw bytes, with a 5-minute window. Unsigned, altered or stale requests get 401 before the body is read. `infra/email-worker/vector.json` is checked on both sides (JS and Python).
+- **Capped at 1 MiB:** the Worker sends the first 1 MiB, which holds the text, because attachments come after it. Attachments aren't stored; the ticket names them, and the Gmail copy has them.
+- **Ignored:** auto-replies, bounces, mailing lists and anything from `@taskwirehq.com`, so two robots can't answer each other. Mail you send from tomas@ never becomes a ticket.
+- **A repeated email is one ticket**, recognised by its Message-ID.
+- **Limits, counted in Postgres:** 10 an hour and 20 a day per sender, 100 a day in total. The chat's in-memory limiter would reset each time the api scales to zero. Over a limit there's no ticket, only the Gmail copy.
+- **Drafts** use `prompts/draft_taskwire.txt` and the `taskwire` collection, through the same redaction and guard as every other model call.
+- **A customer's reply joins its ticket** and puts it back in the queue as `customer_reply`, with no draft. It's matched on the customer's own earlier Message-ID, which mail programs repeat in `References`: Resend's send response has no Message-ID, and a sending-only key can't look it up. The sender must be the ticket's customer and not fail DMARC.
+
+**Outbound** (`service/app/outbound.py`)
+- The decision and the exact payload are saved in one transaction before Resend is called, so a crash leaves a visible row instead of a lost reply.
+- **Failures show at the top of `/review`** with a Retry button. A clear refusal is retried with a new idempotency key. An unclear result (timeout, 5xx) repeats the same key, which Resend remembers for 24 hours. After 23 hours the reviewer checks Resend's dashboard and says whether it was sent.
+- **Not sendable without a tick:** a reply that talks about its own sources (`meta_talk`) or still has a placeholder such as `[EMAIL]`. The page shows the matched words, and the api checks edited text too.
+- **A page opened before the customer's latest email** can't approve the old draft (409).
+
+**Retention:** email tickets, with their thread and sent replies, are deleted within 12 months, like chat tickets, and `scripts/erase_chat.py` covers them. Two copies are outside the database:
+- **Gmail:** deleted by hand. Label the forwarded mail and clear it at least once a year.
+- **Resend:** the processor for replies, with processing in the US whichever sending region is chosen ([regions](https://resend.com/docs/dashboard/domains/regions)). Sources read on 17 Dec 2026:
+  - It keeps sent email for 30 days on our plan, and backups for 7 ([GDPR page](https://resend.com/security/gdpr), [quotas](https://resend.com/docs/knowledge-base/account-quotas-and-limits)). The [DPA](https://resend.com/legal/dpa) itself gives no 30 days: only as long as the account is active, then deletion within 90 days. Check the first two again before changing the privacy pages.
+  - Transfers are covered by the EU-US Data Privacy Framework and the EU SCCs (DPA).
+  - **An erasure request needs a step there too:** a sent email can't be deleted from the dashboard. Write to Resend from the account's address, say it's an erasure request, and give the email IDs, which are the `provider_id` values in `email_sends`. Read them before running `erase_chat.py`, which deletes them.
+
+**Setting it up** (you run these; the order matters)
+1. **Resend:** taskwirehq.com is Verified. Create an API key with *sending access*, limited to that domain.
+2. **The privacy pages** are live (taskwire-site).
+3. **Merge**, so migration 005 and the new api are live.
+4. **The secrets in Azure:** make the shared secret with `openssl rand -hex 32` and keep it in the password manager. Then run `infra/deploy.sh <live api tag> <embed tag> 1` from an updated `main`; it asks for both.
+5. **The Worker:**
+   ```
+   cd infra/email-worker
+   npx wrangler@4.173.1 deploy
+   npx wrangler@4.173.1 secret put INBOUND_HMAC_SECRET   # the same value
+   npx wrangler@4.173.1 secret put FORWARD_TO            # a verified Email Routing destination
+   ```
+6. **Switch it on:** Cloudflare -> Email Routing -> Routing rules: `support` -> Send to a Worker -> `taskwire-support-email`.
+
+**Switching it off:** point the `support` rule at Gmail. Mail keeps arriving and the api gets nothing.
+
+**Measured** (filled in when measured; no estimates here)
+
+| | |
+|---|---|
+| email sent -> ticket in `/review`, api and embed cold | to be measured in the live test |
+| SPF, DKIM and DMARC of a reply in Gmail | to be checked in the live test |
+
 ## Run it locally
 
 1. Install [Ollama](https://ollama.com), then pull the two models:
@@ -725,7 +783,10 @@ The same way, `CHAT_DAILY_CAP_EUR=0` shows the capped path without spending €2
 ## Known issues and follow-ups
 
 - **Fixed in the database-role PR (live after `deploy.sh`): the cloud app connected to Postgres as the admin.** See [Azure](#azure-part-l), "The api connects as a least-privilege role".
-- **Part N: the review page must visibly flag `meta_talk` drafts before approval.** These drafts talk about their sources ("our reference material does not cover …", "the internal material I work from"); 7 of 29 in PR #24's gate. They are escalated, never sent automatically, but today the reason is just one field among others. In Part N a reviewer sends drafts, so the page must show a warning on such a draft, with the phrases matched, so it can't be approved as written by mistake.
+- **Fixed in Part N: the review page flags `meta_talk` drafts before approval.** A red box shows the matched words, and an email reply that contains them (or a placeholder such as `[NAME]`) is refused until the reviewer ticks a box. Before, the reason was one field among others; 7 of 29 drafts in PR #24's gate were affected.
+- **Part P: the ticket classifier is tuned for Nordlight, and email uses it as it is.** The classify prompt (v3, `98522427`) describes a home and garden shop, and its categories, urgency rules and **`sensitive` flag** were written for and evaluated on Nordlight's tickets only. On Taskwire's email the flag can miss a sensitive message or fire on an ordinary one. Accepted for now because a person reviews every email before anything is sent; `/review` hides the category. It must be fixed, with a Taskwire prompt and its own evaluation, before any email is answered without review.
+- **Part O: a bounce after Resend accepts a reply isn't shown on the ticket.** "Sent" means accepted by Resend; bounces and spam complaints are only in Resend's dashboard. Fix: a signed webhook for Resend's `email.bounced` and `email.complained` events.
+- **Email follow-ups get no draft** (Part N). A reply such as "yes, the second one" needs the earlier emails, which aren't sent to the model, the same limit as the chat's multi-turn answers. The reviewer writes it.
 - **Part O (Thursday), item 1: a claim check on chat answers.** Every factual claim in a chat answer must be supported by the retrieved text, checked by a second cheap Haiku call or an equivalent; otherwise the answer escalates. Why: PR #24's gate answered es07 ("¿Ofrecéis también diseño de páginas web y SEO?") with "No ofrecemos diseño de páginas web ni SEO", a fact the KB doesn't state. The relevance cut-off below is only a partial net, and phrase patterns can't keep up with the model's wording. This restores the gate's `escalated_ok` minimum to 9.
 - **Part O, after the claim check lands, before lowering the relevance cut-off: retrieval ranked "Countries and languages" 3rd (0.4324) for a location question.** For en11 "do you operate in vilnius", the top article was "Privacy on taskwirehq.com" (0.4551) and "About Taskwire" was 2nd. Check whether article titles are embedded with their chunks. Today they aren't for short articles: since Part H (`CHUNKING = "h1-800-100-title-if-split"`), an article that stays whole is embedded as its body alone, and "Countries and languages" is two sentences. Part H dropped the prefix because it cost a Lithuanian case and gained none. Measure retrieval (en/lt/es, `retrieval_compare`) and the relevance numbers (`test_relevance.py`) with titles embedded before any cut-off change. Changing it means a new `CHUNKING` value, so `load_kb` re-embeds.
 - **Part O (Thursday), item 2: billing-model answers** (hourly vs fixed), see below.
