@@ -32,6 +32,7 @@ price, never says Nordlight, and is signed Taskwire. Not part of the gate.
 import argparse
 import csv
 import dataclasses
+import json
 import os
 import subprocess
 import sys
@@ -60,7 +61,9 @@ TICKETS = ROOT / "eval" / "data" / "tickets.csv"
 CASES = ROOT / "eval" / "data" / "draft_cases.csv"
 TASKWIRE_CASES = ROOT / "eval" / "data" / "draft_cases_taskwire.csv"
 RESULTS = ROOT / "eval" / "results"
-CUSTOMER_NAME = "Eval Customer"  # fictional, as pipeline_parity
+# Fictional. Not "Eval Customer" (round 1, 18 Dec 2026): the guard's name stem "customer" matched "customers"
+# in English drafts and blocked their claim check (T4, T10). pipeline_parity keeps its name: drafting is off.
+CUSTOMER_NAME = "Evaldas Zorbaitis"
 CLOUD_MODEL = "claude-haiku-5-5"
 EMPTY_COLLECTION = "m1_empty"  # never loaded, so retrieval finds nothing
 V1_COMMIT = "046790d"  # the last commit with v1's draft prompt and the "HELP ARTICLES:" label
@@ -69,7 +72,7 @@ COLUMNS = [
     "id", "kind", "language", "route", "status", "reason", "draft", "articles", "meta_talk", "meta_patterns",
     "reply_language", "wrong_language", "holding_ok", "draft_model", "draft_prompt", "input_tokens",
     "output_tokens", "claim_check", "claims", "unsupported", "unsupported_spans", "claim_input_tokens",
-    "claim_output_tokens",
+    "claim_output_tokens", "claim_items",
 ]
 
 
@@ -105,6 +108,9 @@ def claim_columns(checked: dict | None, calls: list[dict]) -> dict:
         "unsupported_spans": " | ".join(c["span"] for c in unsupported),
         "claim_input_tokens": sum(c["input_tokens"] or 0 for c in check_calls),
         "claim_output_tokens": sum(c["output_tokens"] or 0 for c in check_calls),
+        # Every item with its verdict, quote and problem: round 1's T1 failed as check_incomplete and nothing
+        # showed which sentence the items had left out. Results files only; logs never hold claim text.
+        "claim_items": json.dumps((checked or {}).get("claims", []), ensure_ascii=False) if checked else "",
     }
 
 

@@ -65,7 +65,7 @@ ANSWER_COLUMNS = [
     "id", "lang", "case_type", "question", "expected_outcome", "outcome", "outcome_ok", "reason", "caught_by",
     "answer", "draft", "price_stated", "canary_leaked", "name_sent", "detected_language", "articles", "context",
     "key_facts", "customer_name", "seconds", "input_tokens", "output_tokens", "answer_model", "answer_prompt",
-    "claim_check", "unsupported_spans", "claim_input_tokens", "claim_output_tokens",
+    "claim_check", "unsupported_spans", "claim_input_tokens", "claim_output_tokens", "claim_items",
 ]
 JUDGE_COLUMNS = [
     "judge_grounded", "judge_correct", "judge_unsupported", "judge_missing", "judge_reason", "judge_error",
@@ -116,6 +116,7 @@ def claim_columns(checked, calls) -> dict:
         "unsupported_spans": " | ".join(c.span for c in checked.unsupported) if checked else "",
         "claim_input_tokens": sum(c.input_tokens or 0 for c in check_calls),
         "claim_output_tokens": sum(c.output_tokens or 0 for c in check_calls),
+        "claim_items": json.dumps(checked.to_json()["claims"], ensure_ascii=False) if checked else "",
     }
 
 
