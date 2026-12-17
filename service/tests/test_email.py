@@ -17,7 +17,8 @@ from app.main import app, get_backends, get_mail_transport, get_pool
 from app.outbound import PLACEHOLDER, reply_subject, send_problems
 from app.pipeline.redact import PATTERNS
 from tests.conftest import REVIEWER
-from tests.fakes import FakeBackend, backends, labels_json
+from tests.fakes import FakeBackend, FakeEmbedder, backends, labels_json
+from tests.test_anthropic_backend import FakeApi, message
 
 client = TestClient(app)
 VECTOR = Path(__file__).resolve().parents[2] / "infra" / "email-worker" / "vector.json"
@@ -198,6 +199,43 @@ def test_placeholders_and_meta_talk_are_problems():
 
 def test_every_placeholder_redaction_can_leave_is_known():
     assert all(PLACEHOLDER.fullmatch(f"[{kind.upper()}]") for kind in [*(k for k, _ in PATTERNS), "name"])
+
+
+# -- the privacy guard, with the real Anthropic backend on a fake API --------------------------------------
+
+
+@pytest.fixture
+def claude(pool):
+    """The fake API answers one classify and one draft; a blocked call would leave an answer unused."""
+    fake = FakeApi(message(labels_json()), message(DRAFT))
+    backend = fake.backend(FakeEmbedder())
+    app.dependency_overrides[get_backends] = lambda: backends(backend, cloud=backend)
+    return fake
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(("subject", "body", "topic"), [
+    ("Invoice automation", "Hi, do you offer automation for small firms?\n\nTomas", "automation"),
+    ("Sąskaitų automatizavimas", "Sveiki, ar darote automatizavimą mažoms įmonėms?\n\nTomas", "automatizavimą"),
+    ("Automatización de facturas", "Hola, ¿hacéis automatización para empresas pequeñas?\n\nTomas", "automatización"),
+], ids=["en", "lt", "es"])
+def test_an_email_about_automation_from_a_tomas_gets_a_draft(claude, subject, body, topic):
+    # The first live email (17 Dec 2026): the stem "toma" matched inside "automation" and blocked it.
+    got = receive(mime(body, sender=f"Tomas Kairys <{RASA}>", subject=subject))
+    stored = ticket(got["ticket"])
+    assert (stored["status"], stored["escalation_reason"]) == ("pending_review", None)
+    sent = [b["messages"][0]["content"] for b in claude.bodies()]
+    assert len(sent) == 2 and all(topic in s and "Tomas" not in s for s in sent)
+
+
+@pytest.mark.db
+def test_a_quoted_nickname_in_a_gmail_display_name_never_reaches_the_model(claude):
+    got = receive(mime("Can you help with onboarding?\n\nThanks, Joniukas (Jonas Kairys)",
+                       sender=f'"Jonas \\"Joniukas\\" Kairys" <{RASA}>'))
+    stored = ticket(got["ticket"])
+    assert (stored["customer_name"], stored["status"]) == ('Jonas "Joniukas" Kairys', "pending_review")
+    sent = [b["messages"][0]["content"] for b in claude.bodies()]
+    assert len(sent) == 2 and all("Thanks, [NAME] ([NAME] [NAME])" in s for s in sent)
 
 
 # -- the whole path, on Postgres --------------------------------------------------------------------------

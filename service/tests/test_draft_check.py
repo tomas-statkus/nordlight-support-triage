@@ -79,5 +79,6 @@ def test_a_price_and_another_business_are_caught():
 
 
 def test_the_taskwire_cases_cover_each_language_and_kind_once():
+    # "custom_app" was not_covered until the KB answered it (Part N); web design and SEO are in no article.
     assert sorted((r["kind"], r["lang"]) for r in read_rows(TASKWIRE_CASES)) == sorted(
-        (k, lang) for k in ("covered", "not_covered", "price") for lang in ("en", "lt", "es"))
+        (k, lang) for k in ("covered", "custom_app", "not_covered", "price") for lang in ("en", "lt", "es"))

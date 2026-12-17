@@ -1,12 +1,12 @@
 """Ticket drafts checked in code (Part M): do they talk about their inputs, or reply in the wrong language?
 
-    cd service && python -m scripts.draft_check                       # local qwen drafts: drafts_v2_service (free)
+    cd service && python -m scripts.draft_check                       # local qwen drafts: drafts_v3_service (free)
     cd service && python -m scripts.draft_check --before              # the same with v1's prompt and label
-    cd service && python -m scripts.draft_check --backend anthropic   # Haiku: drafts_v2_cloud (costs tokens)
+    cd service && python -m scripts.draft_check --backend anthropic   # Haiku: drafts_v3_cloud (costs tokens)
     cd service && python -m scripts.draft_check --brand taskwire      # Taskwire's email drafts (Part N)
 
 Found in Part L: a draft told a customer "the help articles provided to me are empty". Draft prompt
-v2 forbids that, and app/pipeline/meta.py checks it in code. This is the evaluation for the prompt
+v2 forbids that (v3, Part N, puts the articles between <facts> tags), and app/pipeline/meta.py checks it in code. This is the evaluation for the prompt
 change. No judge: every check here is code.
 
 Through POST /tickets in-process (as pipeline_parity), drafting on, against the `nordlight_eval`
@@ -153,7 +153,7 @@ def report_markdown(rows: list[dict], args: argparse.Namespace, model: str, prom
         f"- **Run:** {date.today().isoformat()}, POST /tickets with drafting on, database `{database}`, "
         f"`MODEL_BACKEND={args.backend}`" + (" (both routes drafted by the local model)" if args.backend == "ollama" else ""),
         f"- **Drafting model:** `{model}` · **draft prompt:** `{prompt}`"
-        + (f" (v1, from {V1_COMMIT}, with the {V1_LABEL!r} label)" if args.before else " (v2)"),
+        + (f" (v1, from {V1_COMMIT}, with the {V1_LABEL!r} label)" if args.before else " (v3)"),
         f"- **Tickets:** {s['tickets']} ({', '.join(f'{k} {n}' for k, n in by_kind.items())}); drafts written: {s['drafts']}",
         ("- **Checks, all in code:** meta_talk (app/pipeline/meta.py); the reply's language only when lingua "
         "is confident (app/pipeline/language.py), so short replies get no verdict"),
@@ -195,7 +195,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         if args.before:
             parser.error("--before is Nordlight's v1 prompt; it has no Taskwire version")
         args.out = args.out or f"drafts_taskwire_{lane}"
-    args.out = args.out or f"drafts_{'v1' if args.before else 'v2'}_{lane}"
+    args.out = args.out or f"drafts_{'v1' if args.before else 'v3'}_{lane}"
     return args
 
 
@@ -270,7 +270,7 @@ def main() -> None:
             old = v1_prompt()
             for backend in {id(b): b for b in (backends.local, backends.cloud)}.values():
                 backend.prompts = dataclasses.replace(backend.prompts, draft=old)
-            prompts_module.REFERENCE_LABEL = V1_LABEL  # draft_user_message reads it at call time
+            prompts_module.FACTS_OPEN, prompts_module.FACTS_CLOSE = V1_LABEL, ""  # draft_user_message reads them at call time
         if args.brand == "taskwire":
             rows = run_taskwire(backends, app.state.pool)
             with out_csv.open("w", newline="", encoding="utf-8") as handle:

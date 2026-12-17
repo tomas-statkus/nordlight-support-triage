@@ -192,7 +192,7 @@ def test_the_draft_is_redacted_going_out_and_the_first_name_comes_back_locally()
     assert body["system"] == load_prompts().draft
     assert "output_config" not in body and "temperature" not in body
     assert body["messages"][0]["content"] == (
-        "REFERENCE (internal, never mention to the customer):\n[Payments] Duplicate charges are refunded within 5 days.\n\n"
+        "<facts>\n[Payments] Duplicate charges are refunded within 5 days.\n</facts>\n\n"
         "CUSTOMER MESSAGE (order NL-30112):\nHi, [NAME] [NAME] here ([EMAIL]). I was charged twice."
     )
     assert result.text == "Hello Ona, we're sorry. Nordlight Home support"

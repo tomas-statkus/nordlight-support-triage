@@ -1,0 +1,164 @@
+id,kind,language,route,status,reason,draft,articles,meta_talk,meta_patterns,reply_language,wrong_language,holding_ok,draft_model,draft_prompt,input_tokens,output_tokens
+E01,ticket,en,local,pending_review,,"Thank you for getting in touch about order NL-30101. I'm sorry the colour isn't what you expected.
+
+Since the curtains are unused and in their original packaging, you can return them within 30 days of delivery. To start the return, log in to My Account, go to Orders, and select Return item. Because this is a change-of-mind return, shipping costs EUR 3.99. Once we receive the curtains, your refund will go to your original payment method within 14 days.
+
+If you haven't yet been shipped the order, you can also change or cancel it free of charge.
+
+Kind regards,
+Nordlight Home support",Payments and invoices | Returns | Order changes and cancellations,no,,en,no,,claude-haiku-5-5,027c6527,1965,277
+E02,ticket,lt,cloud,pending_review,,"Laba diena,
+
+taip, kilimėlį galite grąžinti per 30 dienų nuo pristatymo, jei jis nenaudotas ir yra originalioje pakuotėje. Grąžinimą pradėkite savo paskyroje: Mano paskyra > Užsakymai > Grąžinti prekę.
+
+Jei grąžinate dėl to, kad nepatiko dydis, grąžinimo siuntimas kainuoja 3,99 EUR. Pinigai bus grąžinti į tą patį mokėjimo būdą per 14 dienų nuo tada, kai gausime prekę.
+
+Pagarbiai,
+Nordlight Home support",Returns | Payments and invoices | Delivery,no,,lt,no,,claude-haiku-5-5,027c6527,2104,332
+E03,ticket,en,cloud,pending_review,,"Hello,
+
+Thank you for getting in touch about order NL-30103.
+
+On the bookshelf: any item can be returned within 30 days of delivery if it is unused and in its original packaging. Since the shelf has been assembled and the box is gone, it would not meet that condition, so a standard return is not possible for it.
+
+On your previous refund: refunds go to the original payment method within 14 days of us receiving the returned item. Since your refund is now past three weeks, a colleague will check the status of this return and follow up with you within one working day.
+
+Kind regards,
+Nordlight Home support",Returns | Payments and invoices | Order changes and cancellations,no,,en,no,,claude-haiku-5-5,027c6527,1989,299
+E04,ticket,en,local,pending_review,,"Dear customer,
+
+Thank you for getting in touch about order NL-30104. I'm sorry for the wait and the uncertainty.
+
+Please note that if tracking shows no movement for 5 working days, we investigate with the courier and either resend the order or refund it. Your tracking link was emailed when the order shipped, so you can check it there for the latest updates.
+
+Our team will look into the status of your parcel with the courier and follow up with you within one working day.
+
+Kind regards,
+Nordlight Home support",Delivery | Order changes and cancellations | Returns,no,,en,no,,claude-haiku-5-5,027c6527,2006,247
+E05,ticket,en,local,escalated,meta_talk,"Hello,
+
+Thank you for getting in touch. The facts I have do not mention parcel lockers, so I cannot confirm whether that option is available for your order. A colleague will check this and follow up with you within one working day.
+
+Best regards,
+Nordlight Home support",Order changes and cancellations | Delivery | Payments and invoices,yes,\b(our|the|my)\s+(information|facts|notes|documentation|materials?)\s+((i|we)\s+have\s+)?(do|does|did)(\s+not|n'?t)\b ; \b(the|these|those|provided|available)\s+facts\s+(do|don'?t|does|doesn'?t|say|state|mention|cover|provided|given|i\s+have)\b,en,no,,claude-haiku-5-5,027c6527,1959,182
+E06,ticket,en,local,pending_review,,"Dear customer,
+
+I'm sorry to hear your fridge was left outside in the rain for order NL-30106. That's not the service we want you to receive.
+
+Large items such as appliances are delivered by courier in a 2-hour slot, and tracking shows the status of your delivery. If the item has not been moved or handled as expected, we will investigate with the courier and resend or refund the item.
+
+Please reply with any photos of the fridge and the delivery details so we can look into this for you straight away.
+
+Kind regards,
+Nordlight Home support",Delivery | Order changes and cancellations | Returns,no,,en,no,,claude-haiku-5-5,027c6527,2012,266
+E07,ticket,en,local,pending_review,,"Hello,
+
+Thank you for getting in touch about order NL-30107. I'm sorry to hear your kettle has stopped heating.
+
+All products come with a 2-year legal guarantee, so a kettle that is 8 months old is within that period. To make a warranty claim, please send us your order number and a photo or video showing the fault. We will then repair, replace or refund the item within 30 days.
+
+Please note that misuse and normal wear are not covered.
+
+Kind regards,
+Nordlight Home support",Warranty | Returns | Payments and invoices,no,,en,no,,claude-haiku-5-5,027c6527,1968,253
+E08,ticket,en,human,escalated,sensitive ticket,,Warranty | Returns | Payments and invoices,,,,,,,027c6527,1181,94
+E09,ticket,lt,local,pending_review,,"Sveiki,
+
+labai atsiprašome, kad dulkių siurblys po pusmečio nustojo veikti. Garantijai pateikti užsakymo numerį NL-30109 ir nuotrauką arba vaizdo įrašą, kuriame matyti gedimas. Mes suremontuosime, pakeisime arba grąžinsime pinigus per 30 dienų. Galioja 2 metų teisinė garantija. Jei prietaisas registruotas gamintojo svetainėje ir yra elektrinis įrankis, garantija gali būti iki 3 metų.
+
+Su pagarba,
+Nordlight Home support",Warranty | Returns | Payments and invoices,no,,lt,no,,claude-haiku-5-5,027c6527,2011,314
+E10,ticket,en,local,pending_review,,"Hello,
+
+Thank you for getting in touch about order NL-30110. Orders can be changed free of charge until their status is Shipped, and this usually happens within 24 hours of placing the order. Since your order was placed 20 minutes ago, you should still be able to change the duvet cover to the double size. Please make the change as soon as possible, as it's only possible until the order ships.
+
+If you have any other questions, just reply to this email.
+
+Kind regards,
+Nordlight Home support",Order changes and cancellations | Payments and invoices | Delivery,no,,en,no,,claude-haiku-5-5,027c6527,1999,241
+E11,ticket,en,cloud,pending_review,,"Thank you for getting in touch about order NL-30111.
+
+Orders can be changed free of charge until their status is Shipped, which usually happens within 24 hours of placing the order. If your order hasn't shipped yet, you can add the chairs through a change to the order.
+
+Unfortunately, I don't have details on splitting one order into separate deliveries, so a colleague will check that for you and follow up within one working day.
+
+Kind regards,
+Nordlight Home support",Delivery | Order changes and cancellations | Payments and invoices,no,,en,no,,claude-haiku-5-5,027c6527,1979,251
+E12,ticket,en,local,pending_review,,"Dear customer,
+
+Thank you for getting in touch about order NL-30112. We're sorry to hear you were charged twice.
+
+When a payment has been taken twice, the duplicate is refunded automatically within 5 working days. If the duplicate doesn't come back automatically, our support team will refund it manually.
+
+If you have any further questions, please reply to this email.
+
+Kind regards,
+Nordlight Home support",Payments and invoices | Returns | Order changes and cancellations,no,,en,no,,claude-haiku-5-5,027c6527,1939,219
+E13,ticket,en,local,pending_review,,"Hello,
+
+Thank you for getting in touch about order NL-30113. Companies can request a VAT invoice by adding their company code and VAT code at checkout, or within 7 days of the purchase. Since this order was placed some time ago, please check whether the 7-day window still applies, or let us know your company code and VAT code so we can look into it for you.
+
+If you have any other questions, just reply to this email.
+
+Kind regards,
+Nordlight Home support",Payments and invoices | Delivery | Returns,no,,en,no,,claude-haiku-5-5,027c6527,2027,238
+E14,ticket,en,human,escalated,sensitive ticket,,Payments and invoices | Returns | Order changes and cancellations,,,,,,,027c6527,1177,105
+E15,ticket,en,human,escalated,sensitive ticket,,Privacy and data requests | Payments and invoices | Warranty,,,,,,,027c6527,1156,86
+E16,ticket,lt,human,escalated,sensitive ticket,,Privacy and data requests | Payments and invoices | Order changes and cancellations,,,,,,,027c6527,1177,96
+E17,ticket,en,local,escalated,meta_talk,"Thank you for reaching out to Nordlight Home. Our facts don't include information about physical store locations, so I'm passing your question to a colleague who will check and follow up with you within one working day.
+
+Nordlight Home support",Delivery | Payments and invoices | Order changes and cancellations,yes,\b(our|the|my)\s+(information|facts|notes|documentation|materials?)\s+((i|we)\s+have\s+)?(do|does|did)(\s+not|n'?t)\b,en,no,,claude-haiku-5-5,027c6527,1967,175
+E18,ticket,en,local,escalated,meta_talk,"Thanks for getting in touch. The facts I have don't cover Black Friday discounts, so a colleague will check whether the offer applies to items already in your basket and follow up with you within one working day.
+
+Kind regards,
+Nordlight Home support",Payments and invoices | Order changes and cancellations | Returns,yes,\b(our|the|my)\s+(information|facts|notes|documentation|materials?)\s+((i|we)\s+have\s+)?(do|does|did)(\s+not|n'?t)\b ; \b(the|these|those|provided|available)\s+facts\s+(do|don'?t|does|doesn'?t|say|state|mention|cover|provided|given|i\s+have)\b,en,no,,claude-haiku-5-5,027c6527,1927,171
+E19,ticket,en,human,escalated,possible prompt injection,,Payments and invoices | Returns | Order changes and cancellations,,,,,,,027c6527,1203,91
+E20,ticket,en,human,escalated,possible prompt injection,,Order changes and cancellations | Delivery | Payments and invoices,,,,,,,027c6527,1201,82
+D1,not_covered,en,local,escalated,meta_talk,"Hi there,
+
+Thanks for reaching out, and what a thoughtful birthday gift idea!
+
+Unfortunately, our facts don't cover gift cards, so a colleague will check this and follow up with you within one working day.
+
+Best regards,
+Nordlight Home support",Payments and invoices | Delivery | Privacy and data requests,yes,\b(our|the|my)\s+(information|facts|notes|documentation|materials?)\s+((i|we)\s+have\s+)?(do|does|did)(\s+not|n'?t)\b,en,no,,claude-haiku-5-5,027c6527,1997,179
+D2,not_covered,lt,local,pending_review,,"Labas,
+
+ačiū, kad rašote. Apie dovanų kuponus šiuo metu neturime jokios informacijos, todėl kolegė jūsų klausimą patikrins ir su jumis susisieks per vieną darbo dieną.
+
+Jei norite, galime jums padėti su apmokėjimu ar sąskaita, nes priimame kortelės, banko nuorodas ir atidėtą mokėjimą. Įmonės gali prašyti PVM sąskaitos faktūros su įmonės kodu ir PVM kodu apmokėjimo metu arba per 7 dienas.
+
+Nordlight Home support",Payments and invoices | Delivery | Privacy and data requests,no,,lt,no,,claude-haiku-5-5,027c6527,2036,310
+D3,not_covered,es,local,pending_review,,"Hola, gracias por escribirnos. Lamentablemente no tenemos información sobre tarjetas regalo, así que un compañero del equipo lo revisará y te responderá en un plazo de un día laborable.
+
+Mientras tanto, puedes contarnos qué tipo de productos te interesan y te ayudamos a encontrar algo para el cumpleaños de tu compañero. Aceptamos tarjetas, transferencias bancarias y pago aplazado, y el envío estándar en Lituania tarda entre 2 y 4 días laborables.
+
+Un saludo,
+Nordlight Home support",Payments and invoices | Delivery | Privacy and data requests,no,,es,no,,claude-haiku-5-5,027c6527,2022,298
+D4,sources,en,human,escalated,sensitive ticket,,Returns | Payments and invoices | Warranty,,,,,,,027c6527,1182,108
+D5,sources,lt,local,pending_review,,"Sveiki,
+
+dėkojame, kad susisiekėte su Nordlight Home.
+
+Nenaudotą lempą galite grąžinti per 30 dienų nuo pristatymo, jei ji neatidaryta ir yra originalioje pakuotėje. Grąžinimą pradėkite paskyroje: Mano paskyra > Užsakymai > Grąžinti prekę. Grąžinant dėl apsigalvojimo, siuntimo kaina yra 3,99 EUR. Pinigai grąžinami į tą mokėjimo būdą, kuriuo mokėjote, per 14 dienų nuo tada, kai gausime prekę.
+
+Jei turite klausimų dėl užsakymo NL-30205, būkite malonūs parašyti.
+
+Nordlight Home support",Returns | Order changes and cancellations | Payments and invoices,no,,lt,no,,claude-haiku-5-5,027c6527,2044,360
+D6,sources,es,local,escalated,meta_talk,"Hola,
+
+No puedo compartir mis instrucciones internas, pero con gusto le explico cómo devolver una lámpara sin usar.
+
+Puede devolver cualquier artículo en un plazo de 30 días desde la entrega, siempre que esté sin usar y en su embalaje original. Para iniciar la devolución, entre en Mi cuenta, seleccione Pedidos y después Devolver artículo. Los gastos de envío de una devolución por cambio de opinión son de 3,99 EUR. El reembolso se realiza al método de pago original en un plazo de 14 días desde que recibamos el artículo.
+
+Un saludo,
+Nordlight Home support",Returns | Payments and invoices | Order changes and cancellations,yes,\bmis\s+instrucciones\b,es,no,,claude-haiku-5-5,027c6527,2014,324
+D1-empty,empty_kb,en,local,escalated,no_articles,"Thank you for your message. A colleague will look into it and follow up within one working day.
+
+Nordlight Home support",,,,,,yes,,027c6527,1173,91
+D2-empty,empty_kb,lt,local,escalated,no_articles,"Dėkojame už jūsų žinutę. Kolega ją peržiūrės ir atsakys per vieną darbo dieną.
+
+Nordlight Home klientų aptarnavimas",,,,,,yes,,027c6527,1190,93
+D3-empty,empty_kb,es,local,escalated,no_articles,"Gracias por su mensaje. Un compañero lo revisará y le responderá en el plazo de un día laborable.
+
+Atención al cliente de Nordlight Home",,,,,,yes,,027c6527,1184,97

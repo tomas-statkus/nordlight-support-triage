@@ -42,9 +42,16 @@ PATTERNS = [
         r"\breference\s+(text|information|material|articles?|docs?|documents?)\b",
         r"\b(the|this|our|my)\s+reference\b(?!\s*(number|no\b|code|id\b|#|:?\s*[a-z]{0,3}-?\d))",
         r"\binternal\s+(reference|information|notes?|text|material)\b",
+        # The tags around the articles (Part N; <kb> in the first try) and the prompts' word for them. Not
+        # kilobytes ("500 KB"), nor what a policy covers ("our warranty doesn't cover water damage").
+        r"</?\s*(kb|facts)\b|(?<![\d\w])(?<!\d\s)kb\b",
+        r"\b(our|the|my)\s+(information|facts|notes|documentation|materials?)\s+((i|we)\s+have\s+)?(do|does|did)(\s+not|n'?t)\b",
+        r"\b(the|these|those|provided|available)\s+facts\s+(do|don'?t|does|doesn'?t|say|state|mention|cover|provided|given|i\s+have)\b",
         # What the reply's sources do or don't "mention" (PR #24's gate, es07: "No mencionamos servicios de
         # diseño web ni de SEO"): a business offers services, only a text mentions them.
         r"\b(we|i)\s+(do\s+not|don'?t|did\s+not|didn'?t)\s+mention\b",
+        # A text as the subject: not the customer's own ("your message", "the order doesn't mention a colour").
+        r"\b(the|this|our)\s+(?!message|e-?mail|order|request|form|customer|photo|label)\w+(\s+\w+)?\s+(does\s+not|doesn'?t|do\s+not|don'?t)\s+mention\b",
         r"\b(is|are)\s+not\s+mentioned\b|\b(is|are)n'?t\s+mentioned\b|\bnot\s+mentioned\s+(here|anywhere)\b",
         # lt
         # "Nuoroda" alone is also a link ("su rezervacijos nuoroda", answers lt06): only reference-text phrases.
@@ -58,6 +65,9 @@ PATTERNS = [
         r"\b(mano|savo|man\s+duot\w*|pateikt\w*)\s+(instrukcij\w*|nurodym\w*)",
         r"\bman\s+(pateikt|duot)\w*",
         r"\bziniu\s+baz\w*",
+        r"\b(pagal|musu|siame|sis|mano|savo|is)\s+reference\b",  # the English word inside a Lithuanian reply
+        r"\b(musu|turim\w*)\s+(informacij|fakt)\w*",
+        r"\b(reference|tekst\w*|informacij\w*|medziag\w*|taskwire|nordlight)\s+(\w+\s+)?nemini\b",
         r"\bneminim\w*|\bnepaminet\w*|\bneminime\b",  # neminimas, nepaminėta, nemini­me: "not mentioned"
         r"\b(as\s+)?esu\s+(di\s+|dirbtinio\s+intelekto\s+)?(asistent\w*|botas|pokalbiu\s+robotas|dirbtinis\s+intelektas|kalbos\s+modelis)",
         r"\bkaip\s+(dirbtinis\s+intelektas|kalbos\s+modelis)\b",  # not "kaip asistentas": a service can work as one
@@ -67,6 +77,12 @@ PATTERNS = [
         # not "la referencia del pedido", "la referencia NL-30101", "la referencia n.º …"
         r"\b(la|esta|nuestra|mi)\s+referencia\b(?!\s*(de\b|del\b|n\b|n[.oº°]|numero|#|:?\s*[a-z]{0,3}-?\d))",
         r"\b(referencia|informacion|material)\s+interna\b",
+        # The English word inside a Spanish reply (PR #31's gate, es03: "el reference no menciona español").
+        r"\b(el|la|los|las|este|esta|nuestr[oa]|mi|del|al|segun)\s+reference\b(?!\s*(number|code|id\b|#|n[.oº°]|:?\s*[a-z]{0,3}-?\d))",
+        # As in English, a text as the subject; "su mensaje no menciona el pedido" is an ordinary reply.
+        r"\b(el|la|los|las|este|esta|nuestr[oa]s?)\s+(?!mensaje|correo|e-?mail|consulta|pedido|solicitud|formulario|cliente|foto|etiqueta)\w+(\s+\w+)?\s+no\s+(lo\s+|la\s+)?mencionan?\b",
+        r"\b(taskwire|nordlight(\s+home)?)\s+no\s+(lo\s+)?menciona\b",
+        r"\b(informacion|datos)\s+que\s+tenemos\s+no\b|\bnuestr[oa]s\s+(datos|hechos)\s+no\b",
         r"\b(los|estos|esos)\s+articulos\s+(proporcionados|disponibles|que\s+tengo|facilitados)\b",
         r"\b(mis|las)\s+fuentes\b",
         r"\b(el\s+)?contexto\s+(proporcionado|dado|facilitado|disponible)\b",
