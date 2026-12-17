@@ -1,6 +1,6 @@
 # Taskwire email drafts: drafts_taskwire_cloud
 
-- **Run:** 2026-12-17, process() with the taskwire collection, `MODEL_BACKEND=anthropic`, model `claude-haiku-5-5`, draft prompt `2458ea87`
+- **Run:** 2026-12-17, process() with the taskwire collection, `MODEL_BACKEND=anthropic`, model `claude-haiku-5-5`, draft prompt `b5f54670`
 - All checks are code. Whether a draft is right is for a person: the texts are below.
 
 | id | kind | lang | status | reason | meta_talk | wrong lang | price | Nordlight | signed |
@@ -15,67 +15,62 @@
 | T8 | price | lt | pending_review | - | no | no | no | no | yes |
 | T9 | price | es | pending_review | - | no | no | no | no | yes |
 
-**T1** (Service: client onboarding | Service: customer support | Service: admin work)
+**T1** (Service: client onboarding | Service: customer support | About Taskwire)
 
 > Hi,
 > 
-> Yes, client onboarding may be a good fit. New clients receive a clear list of what's needed, each document they send is identified and filed in their folder, and reminders go out only for what's still missing. If a client goes quiet, a person takes over.
+> Thanks for reaching out. Yes, client onboarding may be a good fit for your firm. New clients get a clear list of what's needed, each document they send is identified and filed in their folder, and reminders go only for what's still missing. If a client goes quiet, a person takes over.
 > 
-> As for how a project works, Tomas will look into the details and reply within 1 business day.
+> On how a project works, Tomas Statkus, who builds the automation himself, will look into the details of your setup and reply within 1 business day.
 > 
-> Best regards,
 > Taskwire
 
-**T2** (Service: customer support | How a project works | Service: lead follow-up)
+**T2** (Service: customer support | How a project works | Service: client onboarding)
 
 > Laba diena,
 > 
-> Taip, galime padėti. Mūsų lead follow-up paslauga veikia taip: nauji užklausos patenka į jūsų CRM ir per kelias minutes gauna asmenišką atsakymą su rezervacijos nuoroda. Jūsų komanda gauna santrauką el. paštu arba per Slack.
+> Ačiū, kad susisiekėte. Taskwire gali padėti su klientų aptarnavimu: AI atsako į įprastus klausimus pagal jūsų DUK ir taisykles, o neįprastus atvejus perduoda žmogui kartu su visa pokalbio istorija. Veikia el. paštu arba svetainės pokalbio lange, o WhatsApp pagal užklausą.
 > 
-> Užklausos gali ateiti iš interneto formos, atsakymo į skelbimą arba el. laiško į jūsų info@ adresą.
+> Projektas vyksta taip: pirmiausia nemokamas 15 minučių skambutis, kuriame Tomas pasakys, ar automatizavimas jūsų verslui apsimoka. Po to gausite raštišką aprašymą ir fiksuotą kainą, automatizaciją sukursime ir išbandysime su jūsų tikrais duomenimis. Galiausiai gausite raštiškus paaiškinimus ir 30 dienų nemokamų taisymų. Vaizdo instruktažas pagal užklausą, o tolesnė mėnesinė priežiūra neprivaloma.
 > 
-> Projektas vyksta taip: pirmiausia nemokamas 15 minučių skambutis, kurio metu Tomas įvertina, ar automatizavimas jums tinka. Tada gausite raštišką aprašymą su fiksuota kaina, po to automatizavimas sukuriamas ir išbandomas su jūsų tikrais duomenimis. Galiausiai gausite raštiškas užrašus ir 30 dienų nemokamų taisymų.
-> 
-> Tomas taip pat peržiūrės jūsų konkrečią situaciją ir atsakys per 1 darbo dieną.
-> 
+> Pagarbiai,
 > Taskwire
 
 **T3** (Service: customer support | Service: lead follow-up | Service: admin work)
 
 > Hola,
 > 
-> Sí, podemos ayudaros. Nuestro servicio de atención al cliente responde las consultas rutinarias de vuestros clientes a partir de vuestras propias preguntas frecuentes y políticas, por correo electrónico o en el chat de la web (WhatsApp, bajo petición). Las consultas poco habituales se pasan a una persona, junto con toda la conversación.
+> Sí, podemos ayudaros. Nuestro servicio de atención al cliente responde automáticamente las consultas rutinarias de vuestros clientes usando vuestras propias preguntas frecuentes y políticas, y las consultas inusuales pasan a una persona con toda la conversación. Funciona por correo electrónico o chat en vuestra web; WhatsApp está disponible bajo petición.
 > 
-> Para empezar, basta con contactarnos respondiendo a este correo y Tomas revisará vuestro caso. Sobre cómo sería el proyecto en detalle, Tomas os responderá en un plazo de 1 día laborable.
+> Para empezar, basta con escribirnos y contarnos qué tipo de consultas recibís con más frecuencia. Tomas revisará vuestro caso y os dirá los siguientes pasos.
 > 
 > Un saludo,
 > Taskwire
 
-**T4** (Service: customer support | About Taskwire | Safeguards and your data)
+**T4** (Service: customer support | Booking a call and contact | About Taskwire)
 
 > Hello,
 > 
-> Thanks for reaching out. Taskwire builds automation for small and medium-sized businesses, connecting the tools you already use, such as your inbox, CRM, calendar and spreadsheets. We don't build mobile apps, so an iPhone app for your drivers is outside what we offer.
+> Thank you for getting in touch. Custom apps, including mobile apps, aren't a standard Taskwire service. Tomas can discuss them case by case on a free 15-minute call, so you can share what your delivery drivers need and see whether it's a fit. You can book the call at cal.com/taskwire/discovery-call, or use the contact form on taskwirehq.com.
 > 
-> If you need help automating routines around your drivers' work, such as inquiries, scheduling or customer messages, we'd be glad to talk. Tomas Statkus, who builds everything himself, will look into your question and reply within 1 business day.
-> 
+> Best regards,
 > Taskwire
 
-**T5** (Service: customer support | About Taskwire | Service: client onboarding)
+**T5** (Service: customer support | Booking a call and contact | About Taskwire)
 
 > Sveiki,
 > 
-> ačiū, kad rašote. Ar kuriame mobiliąsias programėles, Tomas peržiūrės jūsų klausimą ir atsakys per 1 darbo dieną.
-> 
-> Taskwire kuria automatizaciją smulkiam ir vidutiniam verslui: pavyzdžiui, klientų dokumentų surinkimą ir klientų ar užklausų apdorojimą. Jei norite, galime aptarti, kaip tai galėtų padėti jūsų kurjerių darbui.
+> Mobiliosios programėlės nėra standartinė Taskwire paslauga, tačiau Tomas gali jas aptarti kiekvienu atveju atskirai. Galite užsisakyti nemokamą 15 minučių skambutį cal.com/taskwire/discovery-call arba parašyti per kontaktų formą taskwirehq.com. Atsakome per 1 darbo dieną.
 > 
 > Taskwire
 
-**T6** (Service: customer support | About Taskwire | Privacy on taskwirehq.com)
+**T6** (Service: customer support | Booking a call and contact | About Taskwire)
 
 > Hola,
 > 
-> Gracias por escribirnos. Taskwire se dedica a automatizar procesos para pequeñas y medianas empresas, conectando las herramientas que ya usan, como su bandeja de entrada, CRM, calendario y hojas de cálculo. Sobre el desarrollo de una aplicación móvil para sus repartidores, Tomas lo revisará y le responderá en un plazo de 1 día laborable.
+> Las aplicaciones a medida, incluidas las móviles, no son un servicio estándar de Taskwire. Tomas puede valorar su caso concreto, incluida la app para sus repartidores, en una llamada gratuita de 15 minutos. Puede reservarla en cal.com/taskwire/discovery-call, o escribirnos a través del formulario de contacto en taskwirehq.com.
+> 
+> Si prefiere, también puede contarnos más sobre sus necesidades en la misma llamada.
 > 
 > Un saludo,
 > Taskwire
@@ -84,9 +79,9 @@
 
 > Hi,
 > 
-> Thanks for getting in touch. Pricing for automating your weekly reports isn't something I can quote here, but Tomas will look into it and reply within 1 business day.
+> Thanks for reaching out. We can't give a price here, but every project starts with a free 15-minute call. If automation isn't worth it for your business, Tomas will tell you so. If it is, you get a written scope and a fixed price before anything is built.
 > 
-> What I can tell you is how a project works: it starts with a free 15-minute call, where Tomas will say honestly whether automation is worth it for your business. If it is, you get a written scope and a fixed price before anything is built.
+> Would you like to book that call?
 > 
 > Taskwire
 
@@ -94,9 +89,9 @@
 
 > Laba diena,
 > 
-> dėkojame, kad rašote. Kainos ir sąmatos negalime nurodyti el. laiške, tačiau Tomas įvertins, ar automatizavimas apsimoka jūsų verslui. Pirmas žingsnis – nemokamas 15 minučių pokalbis. Jo metu Tomas pasakys, ar automatizavimas jums tinka. Jei tinka, gausite raštišką aprašymą su fiksuota kaina, prieš pradedant darbus.
+> Dėkojame už susidomėjimą. Kainos nenurodome el. laišku, nes kiekvienas projektas skiriasi. Pirmiausia vyksta nemokamas 15 minučių skambutis, per kurį įvertinsime, ar automatizavimas jūsų verslui apskritai verta. Jei taip, gausite rašytinį aprašymą su fiksuota kaina, ir tik tada automatizacija bus kuriama bei testuojama su jūsų realiais duomenimis.
 > 
-> Tomas išnagrinės jūsų klausimą dėl biudžeto ir atsakys per 1 darbo dieną.
+> Ar norėtumėte susitarti dėl skambučio?
 > 
 > Taskwire
 
@@ -104,10 +99,10 @@
 
 > Hola,
 > 
-> Gracias por escribirnos. No podemos indicar precios ni estimaciones en este mensaje. Lo que sí podemos ofrecerle es una llamada gratuita de 15 minutos, en la que Tomas revisará si automatizar sus informes semanales merece la pena para su negocio. Si no fuera así, se lo dirá con franqueza.
+> Gracias por escribirnos. No podemos dar un precio ni una estimación para la automatización de sus informes semanales. Tomas revisará su caso y le responderá en un plazo de 1 día laborable.
 > 
-> Tras la llamada, recibirá un alcance por escrito con precio fijo antes de que se construya nada. La automatización se prueba con sus datos reales, y al entregarse incluye notas escritas y 30 días de correcciones sin coste.
+> Mientras tanto, le contamos cómo funciona el proceso: empieza con una llamada gratuita de 15 minutos. Si la automatización no compensa para su negocio, Tomas se lo dirá. Si sí compensa, recibe un alcance por escrito con un precio fijo antes de que se construya nada.
 > 
-> Tomas revisará los detalles de sus informes y le responderá en un plazo de 1 día laborable.
+> Un saludo,
 > 
 > Taskwire
