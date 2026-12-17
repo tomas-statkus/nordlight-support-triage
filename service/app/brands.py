@@ -2,8 +2,8 @@
 
 Each knowledge-base collection is one business. Fixed text the service writes itself (the no_articles
 holding reply) is signed by the collection's brand, never by another's: Taskwire's chat must never
-say "Nordlight". Model drafts are signed by their prompt (prompts/draft.txt for Nordlight; Taskwire's
-chat answer prompt asks for no signature). Part P makes brands per-deployment settings.
+say "Nordlight". Model drafts are signed by their prompt (prompts/draft.txt for Nordlight,
+prompts/draft_taskwire.txt for Taskwire's email; its chat answer prompt asks for no signature). Part P makes brands per-deployment settings.
 """
 
 from dataclasses import dataclass

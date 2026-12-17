@@ -9,7 +9,7 @@ import pytest
 from app.kb import RetrievedArticle
 from app.llm import Backends
 from app.llm.ollama_backend import OllamaBackend, OllamaEmbedder
-from app.llm.prompts import load_prompts
+from app.llm.prompts import load_draft_prompt, load_prompts
 from app.pipeline.holding import holding_reply
 from app.pipeline.triage import context_of, process
 from app.schemas import Ticket
@@ -267,3 +267,39 @@ def test_local_mode_drafts_simple_tickets_with_ollama_and_complex_ones_with_anth
     assert (result.route, result.draft_model, result.draft) == ("cloud", "claude-haiku-5-5", "Hello Rasa. Nordlight Home support")
     assert [str(r.url).rsplit("/", 1)[1] for r in ollama.requests] == ["chat", "embed"]
     assert len(api.requests) == 1
+
+
+# -- Part N: whose reply it is ------------------------------------------------------------------------
+
+
+def test_a_taskwire_ticket_is_drafted_with_taskwires_prompt_and_never_nordlights():
+    b = backends(FakeBackend("claude-fake", drafts=["Happy to help.\n\nTaskwire"]))
+    result = process(TICKET, b, FakeRetrieve(), "taskwire")
+
+    assert result.draft == "Happy to help.\n\nTaskwire"
+    assert b.local.systems == [load_draft_prompt("taskwire")]
+    assert "nordlight" not in b.local.systems[0].lower()
+    assert "Sign off as: Taskwire." in b.local.systems[0]
+
+
+@pytest.mark.parametrize("message", ["Hello, can you help?", "Laba diena, ar galite padėti su darbu?",
+                                     "Hola, ¿me pueden ayudar con una pregunta?"])
+def test_a_taskwire_holding_reply_is_signed_by_taskwire(message):
+    ticket = TICKET.model_copy(update={"message": message})
+    result = process(ticket, backends(), FakeRetrieve([]), "taskwire")
+
+    assert result.escalation_reason == "no_articles"
+    assert result.draft.endswith("\n\nTaskwire") and "nordlight" not in result.draft.lower()
+
+
+def test_nordlights_drafts_still_use_draft_txt():
+    b = backends()
+    run(b)
+    assert b.local.systems == [load_prompts().draft]
+
+
+def test_a_collection_without_a_draft_prompt_fails_before_any_model_call():
+    b = backends()
+    with pytest.raises(FileNotFoundError):
+        process(TICKET, b, FakeRetrieve(), "pilot-shop")
+    assert b.classifier.classified == []

@@ -31,7 +31,7 @@ from dataclasses import asdict, dataclass
 from app.kb import RetrievedArticle
 from app.llm import Backends
 from app.llm.base import CallStats, TicketText
-from app.llm.prompts import CLASSIFY_PROMPT_ID
+from app.llm.prompts import CLASSIFY_PROMPT_ID, load_draft_prompt
 from app.pipeline.guard import BLOCKED_PREFIX
 from app.pipeline.holding import holding_reply
 from app.pipeline.language import detect_language
@@ -42,8 +42,7 @@ from app.schemas import Labels, Ticket
 
 logger = logging.getLogger(__name__)
 
-KB_COLLECTION = "nordlight"  # Part P makes the collection configurable
-TICKET_BRAND = "nordlight"  # who the ticket pipeline's fixed replies are signed by (app/brands.py)
+KB_COLLECTION = "nordlight"  # POST /tickets' collection and brand; Part P makes it configurable
 TOP_K = 3
 # Part M's new reasons are snake_case codes; Part O converts the older phrases (README Known issues).
 NO_ARTICLES = "no_articles"
@@ -121,7 +120,15 @@ def context_of(articles: list[RetrievedArticle]) -> str:
     return "\n\n".join(f"[{a.title}] {a.body}" for a in articles)
 
 
-def process(ticket: Ticket, backends: Backends, retrieve: Retrieve) -> Triaged:
+def process(
+    ticket: Ticket, backends: Backends, retrieve: Retrieve, collection: str = KB_COLLECTION
+) -> Triaged:
+    """`collection` is the business the ticket was sent to (Part N): its draft prompt and the signature
+    on the fixed holding reply. The caller's `retrieve` must search the same collection. The classify
+    prompt is Nordlight's for every collection (README Known issues, Part P)."""
+    # None: the backend's own draft prompt, draft.txt. Loaded before any model call, so a collection
+    # without a prompt fails here and is never drafted as Nordlight.
+    draft_prompt = None if collection == KB_COLLECTION else load_draft_prompt(collection)
     calls: list[Call] = []
 
     # 1. Redact, and detect the language on the redacted text (a customer's name can't tip it).
@@ -159,13 +166,13 @@ def process(ticket: Ticket, backends: Backends, retrieve: Retrieve) -> Triaged:
         if articles is None:
             reason = "retrieval failed"
         elif not articles:  # Part M: nothing to answer from, so no model call; a fixed reply instead
-            reason, draft = NO_ARTICLES, holding_reply(language, TICKET_BRAND)
+            reason, draft = NO_ARTICLES, holding_reply(language, collection)
         elif backends.no_drafts_reason is not None:
             reason = backends.no_drafts_reason
         elif drafter is None:
             reason = "cloud backend not configured"
         else:
-            result = drafter.draft(text, context_of(articles))
+            result = drafter.draft(text, context_of(articles), prompt=draft_prompt)
             calls.append(Call.of("draft", result.stats))
             if result.text is None:
                 reason = draft_failure_reason(result.reason)

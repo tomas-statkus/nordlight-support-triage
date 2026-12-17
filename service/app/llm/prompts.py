@@ -50,6 +50,14 @@ def load_answer_prompt(collection: str, directory: Path = PROMPTS_DIR) -> str:
     return (directory / f"answer_{collection}.txt").read_text(encoding="utf-8").strip()
 
 
+def load_draft_prompt(collection: str, directory: Path = PROMPTS_DIR) -> str:
+    """A collection's ticket draft prompt (Part N): draft.txt is Nordlight's, the others are
+    prompts/draft_<collection>.txt. Raises FileNotFoundError for a collection without one: its replies
+    must not be written, or signed, as another business's."""
+    name = "draft.txt" if collection == "nordlight" else f"draft_{collection}.txt"
+    return (directory / name).read_text(encoding="utf-8").strip()
+
+
 def classify_user_message(order_number: str | None, message: str) -> str:
     """The user message the classifier gets: byte-for-byte what the n8n Classify node and
     eval/run_eval.py send, so labels are comparable."""
