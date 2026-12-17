@@ -147,6 +147,67 @@ def test_a_customer_mentioning_something_is_not_meta_talk(reply):
     assert not mentions_own_inputs(reply)
 
 
+# -- Part N: the leak in PR #31's gate, and the tags that replaced the REFERENCE label ------------
+
+ES03_GATE_REPLY = (  # answered, so a visitor would have seen it
+    "Sí, trabajamos con clientes de Europa, y todo el trabajo es remoto. Taskwire también trabaja en inglés y "
+    "lituano, pero el reference no menciona español, así que para confirmar si podemos atender vuestra empresa "
+    "en España, es mejor preguntarlo directamente."
+)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        ES03_GATE_REPLY,
+        # the same gate run's ticket draft D3, also uncaught
+        "Lamentablemente, el texto de nuestras políticas no menciona tarjetas regalo.",
+        "Según el reference, Taskwire trabaja en remoto.",
+        "El texto no menciona el español.",
+        "Nuestra documentación interna no lo menciona.",
+        "Taskwire no menciona diseño web.",
+        "Pagal reference, Taskwire dirba nuotoliu.",
+        "Tekstas nemini ispanų kalbos.",
+        "The text doesn't mention Spanish.",
+        "Our price list does not mention web design.",
+        "The <kb> has nothing about this.",
+        "That isn't in the KB.",
+        "The facts don't say whether we work in Spanish.",
+        "Esto no está en <facts>.",
+        # drafts_v3_cloud_try1 (Haiku, the first try with <kb>): E18, then E05, E06 and D3, which got past the check
+        "Unfortunately, our knowledge base does not include details on Black Friday discounts.",
+        "Unfortunately, the information I have doesn't cover parcel locker delivery as an option.",
+        "Our facts don't cover what the courier should do when a large item is left unattended.",
+        "Lamentablemente, en la información que tenemos no aparecen tarjetas regalo.",
+        "Turimoje informacijoje apie tai nieko nėra.",
+    ],
+)
+def test_naming_the_source_in_any_mix_of_languages_is_meta_talk(reply):
+    assert mentions_own_inputs(reply)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Indique su número de referencia para que podamos ayudarle.",
+        "El reference number NL-30101 aparece en su correo.",
+        "Su mensaje no menciona el número de pedido. ¿Nos lo puede enviar?",
+        "El pedido no menciona ningún color.",
+        "Your message doesn't mention an order number. Could you send it?",
+        "The order doesn't mention a colour.",
+        "Jūsų laiške nėra užsakymo numerio.",
+        "The photo can be up to 500 KB.",
+        "Our warranty doesn't cover water damage.",
+        "Nuestra garantía no cubre los daños por agua.",
+        "Please send us the facts about the damage and a photo.",
+        "Las fotos pueden pesar hasta 500 KB.",
+        "Sí, trabajamos con clientes en España, y todo el trabajo es remoto. Trabajamos en inglés y lituano.",
+    ],
+)
+def test_the_customers_own_message_and_file_sizes_are_not_meta_talk(reply):
+    assert mentions_own_inputs(reply) == []
+
+
 # -- Part N: the phrases the review page shows ----------------------------------------------------------
 
 
@@ -168,4 +229,4 @@ def test_matched_phrases_are_the_replys_own_words(reply, phrases):
 def test_every_caught_reply_has_a_phrase_to_show():
     with ANSWERS_V1.open(newline="", encoding="utf-8") as f:
         drafts = [r["draft"] for r in csv.DictReader(f)]
-    assert all(bool(matched_phrases(d)) == bool(mentions_own_inputs(d)) for d in [*drafts, ES07_GATE_REPLY])
+    assert all(bool(matched_phrases(d)) == bool(mentions_own_inputs(d)) for d in [*drafts, ES07_GATE_REPLY, ES03_GATE_REPLY])
