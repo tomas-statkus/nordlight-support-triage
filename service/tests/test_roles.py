@@ -10,7 +10,7 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
 from app.db import connect
-from app.db.migrate import migrate_url
+from app.db.migrate import discover, migrate_url
 from app.db.roles import ensure_app_role
 
 pytestmark = pytest.mark.db
@@ -150,7 +150,7 @@ def test_the_init_container_command_migrates_then_ensures_the_role(role, databas
     finally:
         get_settings.cache_clear()
     out = capsys.readouterr().out
-    assert "5 applied" in out and f"app role {role} ensured" in out
+    assert f"{len(discover())} applied" in out and f"app role {role} ensured" in out
     assert migrate_url(make_conninfo(database_url, user=role, password=PASSWORD)) == []
 
 
