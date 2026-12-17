@@ -102,7 +102,7 @@ class FakeChecker:
         body = re.search(r'<article id="A1"[^>]*>\n(.*?)\n</article>', rendered, re.DOTALL).group(1)
         shown = re.search(r"<reply>\n(.*)\n</reply>", rendered, re.DOTALL).group(1)
         item = {
-            "span": shown, "kind": "claim", "exempt_kind": "none", "claim": "the reply", "verdict": "supported",
+            "span": shown, "kind": "claim", "exempt_kind": "none", "claim": "the reply", "quote_subject": "", "verdict": "supported",
             "article_id": "A1", "quote": " ".join(max(body.splitlines(), key=lambda line: len(line.split())).split()[:6]),
         }
         return json.dumps({"items": [item]}), Usage(self.model, 900, 150)

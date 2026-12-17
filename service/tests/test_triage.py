@@ -215,12 +215,12 @@ def embedding():
 
 
 CHECKED = json.dumps({"items": [
-    {"span": "Hello [NAME],", "kind": "exempt", "exempt_kind": "greeting", "claim": "", "verdict": "supported",
+    {"span": "Hello [NAME],", "kind": "exempt", "exempt_kind": "greeting", "claim": "", "quote_subject": "", "verdict": "supported",
      "article_id": "", "quote": ""},
     {"span": "here's how to return them.", "kind": "claim", "exempt_kind": "none",
-     "claim": "Unused curtains can be returned.", "verdict": "supported", "article_id": "A1",
+     "claim": "Unused curtains can be returned.", "quote_subject": "", "verdict": "supported", "article_id": "A1",
      "quote": "You can return unused items within 30 days"},
-    {"span": "Nordlight Home support", "kind": "exempt", "exempt_kind": "sign_off", "claim": "", "verdict": "supported",
+    {"span": "Nordlight Home support", "kind": "exempt", "exempt_kind": "sign_off", "claim": "", "quote_subject": "", "verdict": "supported",
      "article_id": "", "quote": ""},
 ]})
 
@@ -326,7 +326,7 @@ def test_a_collection_without_a_draft_prompt_fails_before_any_model_call():
 
 def unsupported(span):
     return json.dumps({"items": [{"span": span, "kind": "claim", "exempt_kind": "none", "claim": span,
-                                  "verdict": "unsupported", "article_id": "", "quote": ""}]})
+                                  "quote_subject": "", "verdict": "unsupported", "article_id": "", "quote": ""}]})
 
 
 def test_an_unsupported_claim_escalates_and_keeps_the_draft_and_the_check():

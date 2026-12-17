@@ -261,7 +261,7 @@ def test_a_five_word_question_below_the_cut_off_escalates():
 
 UNSUPPORTED = json.dumps({"items": [{
     "span": "Unused items can be returned within 30 days.", "kind": "claim", "exempt_kind": "none",
-    "claim": "Unused items can be returned within 30 days.", "verdict": "unsupported", "article_id": "", "quote": "",
+    "claim": "Unused items can be returned within 30 days.", "quote_subject": "", "verdict": "unsupported", "article_id": "", "quote": "",
 }]})
 
 

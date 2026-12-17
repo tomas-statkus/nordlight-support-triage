@@ -39,7 +39,8 @@ TICKET = TicketText("Ona Petrauskienė", None, "How does a project start, and do
 
 def item(span, *, kind="claim", exempt_kind="none", verdict="supported", article_id="A1", quote=""):
     return Item(
-        span=span, kind=kind, exempt_kind=exempt_kind, claim=span, verdict=verdict, article_id=article_id, quote=quote
+        span=span, kind=kind, exempt_kind=exempt_kind, claim=span, verdict=verdict, article_id=article_id, quote=quote,
+        quote_subject="",
     )
 
 
@@ -315,3 +316,66 @@ def test_blocks_sending():
 
     assert [blocks_sending(s) for s in (None, {}, passed, exempt_only)] == [False, False, False, False]
     assert [blocks_sending(s) for s in (failed_check, flagged)] == [True, True]
+
+
+# -- round 2 (fixes 1, 2 and 4) ----------------------------------------------------------------------------
+
+
+def test_a_number_the_customer_gave_keeps_an_exemption():
+    """Fix 1: "Thank you for getting in touch about order NL-30101." was a false flag in 9 drafts."""
+    span = "Thank you for getting in touch about order NL-30101."
+    assert exemption_problem(span, brand("nordlight")) == "exempt_has_number"
+    assert exemption_problem(span, brand("nordlight"), {"30101"}) is None
+    # Another number in the same sentence is still a fact to check.
+    assert exemption_problem("Thanks for order NL-30101; it ships in 2 days.", brand("nordlight"), {"30101"}) == (
+        "exempt_has_number")
+
+
+def test_check_reply_allows_the_order_number_and_the_messages_numbers():
+    ticket = TicketText("Ona Petrauskienė", "NL-30101", "I ordered 3 lamps.")
+    reply = "Thank you for your message about order NL-30101 and the 3 lamps."
+    out = json.dumps({"items": [{"span": reply, "kind": "exempt", "exempt_kind": "thanks", "claim": reply,
+                                 "article_id": "", "quote": "", "quote_subject": "", "verdict": "unsupported"}]})
+    checker = FakeChecker([out])
+    result = check_reply(checker, ticket, reply, ARTICLES, "nordlight")
+    assert result.passed and result.claims[0].exemption_dropped is None
+    assert "Order: NL-30101" in checker.calls[0]["rendered"]
+
+
+def test_a_quote_from_the_standing_rules_is_verified_like_an_article():
+    """Fix 2: the brand's rules file is one more source, R1, read from the same file as the draft prompt."""
+    from app.llm.prompts import load_rules
+
+    rules = load_rules("taskwire")
+    span = "We can't give a price by email."
+    good = item(span, article_id="R1", quote="Taskwire doesn't give prices, rates or estimates in money by email")
+    invented = item(span, article_id="R1", quote="Taskwire never discusses money with anyone")
+    claims, _ = verify([good, invented], ARTICLES, span + " " + span, TASKWIRE, rules)
+    assert [c.problem for c in claims] == [None, "quote_not_found"]
+    assert claims[0].article == "Standing rules"
+    # Without the rules, R1 is no source.
+    assert verify([good], ARTICLES, span, TASKWIRE)[0][0].problem == "unknown_article"
+
+
+def test_render_sends_the_standing_rules_as_the_last_article():
+    text = render(ARTICLES, "How much?", "We can't give a price.", "Rule one.", None)
+    assert '<article id="A2" title="Lead follow-up">' in text
+    assert text.index('id="A2"') < text.index('<article id="R1" title="Standing rules">\nRule one.\n</article>')
+    assert "Order:" not in text
+
+
+def test_the_schema_asks_for_the_quote_and_its_subject_before_the_verdict():
+    """Fix 4: the model writes fields in schema order, so it names what the quote is about before deciding."""
+    from app.pipeline.claims import SCHEMA
+
+    fields = list(SCHEMA["properties"]["items"]["items"]["properties"])
+    assert fields.index("quote") < fields.index("quote_subject") < fields.index("verdict")
+    assert SCHEMA["properties"]["items"]["items"]["required"] == fields
+
+
+@pytest.mark.parametrize("kind", ["handoff", "apology"])
+def test_handoff_and_apology_are_exempt_kinds(kind):
+    span = "We can't confirm that yet; a colleague will check." if kind == "handoff" else "We're sorry to hear that."
+    claims, _ = verify([item(span, kind="exempt", exempt_kind=kind, verdict="unsupported", article_id="")],
+                       ARTICLES, span, TASKWIRE)
+    assert claims[0].kind == "exempt" and claims[0].exemption_dropped is None

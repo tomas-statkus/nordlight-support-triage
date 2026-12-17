@@ -10,7 +10,12 @@ The model's word is not enough, so code decides the final verdict (`verify`). A 
 - the quote is shorter than MIN_QUOTE_WORDS words, or isn't in that article's body after `normalise()`
   on both sides (a quote copied from the customer's message, or invented, isn't there);
 - it was called exempt, but the sentence has a number or a link the brand doesn't allow, or is longer
-  than MAX_EXEMPT_WORDS: then the exemption is dropped and the item is verified like any claim.
+  than MAX_EXEMPT_WORDS: then the exemption is dropped and the item is verified like any claim. A number
+  the customer gave (the order number, a date from their message) doesn't count.
+
+Besides the articles, the brand's standing rules (prompts/rules_<collection>.txt, the same file the draft
+prompt reads) are sent as one more source, id RULES_ID: "a colleague follows up within one working day",
+"no prices by email". A claim they state is quoted and verified like any other.
 And the check as a whole fails (`check_incomplete`) when the items' spans leave a real part of the
 reply uncovered: a model that skipped a sentence must not make it pass.
 
@@ -34,7 +39,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from app.brands import Brand, brand
 from app.kb import RetrievedArticle
 from app.llm.base import CallStats, ModelCallFailed, TicketText, Usage, call_stats
-from app.llm.prompts import PROMPTS_DIR, prompt_id
+from app.llm.prompts import PROMPTS_DIR, load_rules, prompt_id
 from app.log import log_unexpected
 from app.pipeline.guard import BLOCKED_PREFIX
 from app.pipeline.redact import redact
@@ -59,8 +64,13 @@ MAX_EXEMPT_WORDS = 25
 # Letters of the reply no item covers, beyond which the check is incomplete: some slack for punctuation,
 # list markers and a span copied with a small difference, never a whole sentence.
 MAX_UNCOVERED_LETTERS = 15
+RULES_ID, RULES_TITLE = "R1", "Standing rules"
 
-ExemptKind = Literal["none", "greeting", "thanks", "sign_off", "booking_link", "reply_promise", "question_back"]
+# handoff: "we can't confirm X; a colleague will check" (not "we aren't able to do X", a claim).
+# apology: sympathy that states nothing about the business ("We're sorry to hear that").
+ExemptKind = Literal[
+    "none", "greeting", "thanks", "apology", "sign_off", "booking_link", "reply_promise", "handoff", "question_back"
+]
 
 
 class Item(BaseModel):
@@ -72,9 +82,13 @@ class Item(BaseModel):
     kind: Literal["claim", "exempt"]
     exempt_kind: ExemptKind
     claim: str
-    verdict: Literal["supported", "unsupported"]
+    # Before the verdict on purpose: the model writes in schema order, so it names the quote and what the
+    # quote is about (with "it" resolved from the article) before it decides. Change 1's misattributed
+    # quotes passed when the verdict came first: "It starts from a web form" is about lead follow-up.
     article_id: str
     quote: str
+    quote_subject: str
+    verdict: Literal["supported", "unsupported"]
 
 
 class CheckOutput(BaseModel):
@@ -101,11 +115,12 @@ SCHEMA: dict[str, Any] = {
                     "kind": _string(("claim", "exempt")),
                     "exempt_kind": _string(ExemptKind.__args__),
                     "claim": _string(),
-                    "verdict": _string(("supported", "unsupported")),
                     "article_id": _string(),
                     "quote": _string(),
+                    "quote_subject": _string(),
+                    "verdict": _string(("supported", "unsupported")),
                 },
-                "required": ["span", "kind", "exempt_kind", "claim", "verdict", "article_id", "quote"],
+                "required": ["span", "kind", "exempt_kind", "claim", "article_id", "quote", "quote_subject", "verdict"],
                 "additionalProperties": False,
             },
         }
@@ -162,22 +177,29 @@ def normalise(text: str) -> str:
 _OUR_TAGS = re.compile(r"<\s*/?\s*(?:facts|article|customer_message|reply)\b[^>]*>", re.IGNORECASE)
 
 
-def article_ids(articles: list[RetrievedArticle]) -> dict[str, RetrievedArticle]:
-    """"A1", "A2", ... in retrieval order: short ids the model can copy without error."""
-    return {f"A{number}": article for number, article in enumerate(articles, start=1)}
+def article_ids(articles: list[RetrievedArticle], rules: str | None = None) -> dict[str, RetrievedArticle]:
+    """"A1", "A2", ... in retrieval order: short ids the model can copy without error. With `rules`, the
+    brand's standing rules come last as RULES_ID."""
+    sources = {f"A{number}": article for number, article in enumerate(articles, start=1)}
+    if rules:
+        sources[RULES_ID] = RetrievedArticle(RULES_TITLE, rules, 0.0)
+    return sources
 
 
-def render(articles: list[RetrievedArticle], message: str, reply: str) -> str:
+def render(
+    articles: list[RetrievedArticle], message: str, reply: str, rules: str | None = None, order_number: str | None = None
+) -> str:
     """The check's user content. `message` and `reply` are already redacted (by the backend). Our tags are
     removed from both, so neither can pass text off as an article; quotes are matched against the real
-    article bodies in code anyway."""
+    article bodies in code anyway. The order number is shown as the draft model saw it."""
     facts = "\n".join(
         f'<article id="{article_id}" title="{article.title.replace(chr(34), chr(39))}">\n{article.body}\n</article>'
-        for article_id, article in article_ids(articles).items()
+        for article_id, article in article_ids(articles, rules).items()
     )
+    order = f"Order: {_OUR_TAGS.sub('', order_number)}\n" if order_number else ""
     return (
         f"<facts>\n{facts}\n</facts>\n\n"
-        f"<customer_message>\n{_OUR_TAGS.sub('', message)}\n</customer_message>\n\n"
+        f"<customer_message>\n{order}{_OUR_TAGS.sub('', message)}\n</customer_message>\n\n"
         f"<reply>\n{_OUR_TAGS.sub('', reply)}\n</reply>"
     )
 
@@ -198,6 +220,7 @@ class Claim:
     quote: str
     problem: str | None = None  # model_unsupported, unknown_article, short_quote, quote_not_found
     exemption_dropped: str | None = None  # exempt_has_number, exempt_has_link, exempt_too_long
+    quote_subject: str = ""  # what the model says the quote is about (stored for review, not used in code)
 
 
 @dataclass(frozen=True)
@@ -253,16 +276,21 @@ def _bare_link(url: str) -> str:
     return url.rstrip(".,;:!?/")
 
 
-def exemption_problem(span: str, owner: Brand) -> str | None:
+def numbers_in(*texts: str | None) -> set[str]:
+    """The digit runs in `texts`: the numbers the customer gave, which an exempt sentence may repeat."""
+    return set().union(*(_DIGITS.findall(t) for t in texts if t))
+
+
+def exemption_problem(span: str, owner: Brand, customer_numbers: set[str] = frozenset()) -> str | None:
     """Why an "exempt" sentence can't be exempt, or None. Exempt sentences are short and carry no facts:
-    a number (other than the brand's reply-time promise) or a link (other than the brand's own) is a fact
-    to check, whatever the model called the sentence."""
+    a number (other than the brand's reply-time promise or one the customer gave, such as their order
+    number) or a link (other than the brand's own) is a fact to check, whatever the model called it."""
     if len(span.split()) > MAX_EXEMPT_WORDS:
         return "exempt_too_long"
     allowed_links = {_bare_link(link) for link in owner.links}
     if any(_bare_link(url) not in allowed_links for url in _URL.findall(span)):
         return "exempt_has_link"
-    allowed_numbers = set().union(*(_DIGITS.findall(p) for p in owner.reply_within.values()))
+    allowed_numbers = numbers_in(*owner.reply_within.values()) | set(customer_numbers)
     if set(_DIGITS.findall(_URL.sub(" ", span))) - allowed_numbers:
         return "exempt_has_number"
     return None
@@ -291,13 +319,20 @@ def _uncovered_letters(reply: str, spans: list[str]) -> int:
     return sum(c.isalpha() for c in rest)
 
 
-def verify(items: list[Item], articles: list[RetrievedArticle], reply: str, owner: Brand) -> tuple[list[Claim], bool]:
+def verify(
+    items: list[Item],
+    articles: list[RetrievedArticle],
+    reply: str,
+    owner: Brand,
+    rules: str | None = None,
+    customer_numbers: set[str] = frozenset(),
+) -> tuple[list[Claim], bool]:
     """Code's verdict on the model's items. Returns the claims and whether the items cover the reply.
-    `reply` is the text the model saw (redacted)."""
-    by_id = article_ids(articles)
+    `reply` is the text the model saw (redacted); `rules` the standing rules sent with the articles."""
+    by_id = article_ids(articles, rules)
     claims = []
     for item in items:
-        dropped = exemption_problem(item.span, owner) if item.kind == "exempt" else None
+        dropped = exemption_problem(item.span, owner, customer_numbers) if item.kind == "exempt" else None
         kind = "claim" if item.kind == "claim" or dropped else "exempt"
         problem = _quote_problem(item, by_id) if kind == "claim" else None
         article = by_id.get(item.article_id.strip())
@@ -310,6 +345,7 @@ def verify(items: list[Item], articles: list[RetrievedArticle], reply: str, owne
                 supported=problem is None,
                 article=article.title if article is not None and problem is None else None,
                 quote=item.quote,
+                quote_subject=item.quote_subject,
                 problem=problem,
                 exemption_dropped=dropped,
             )
@@ -352,8 +388,13 @@ def check_reply(
         return ClaimCheck([], None, "check_unavailable")
     started = time.perf_counter()
     try:
+        rules = load_rules(collection)
         raw, usage = checker.check_claims(
-            CHECK_PROMPT, ticket, reply, lambda message, redacted_reply: render(articles, message, redacted_reply), SCHEMA
+            CHECK_PROMPT,
+            ticket,
+            reply,
+            lambda message, redacted_reply: render(articles, message, redacted_reply, rules, ticket.order_number),
+            SCHEMA,
         )
     except ModelCallFailed as failure:
         return ClaimCheck([], call_stats(failure.usage, started), failure_detail(failure.reason), model=checker.model)
@@ -367,5 +408,6 @@ def check_reply(
         return ClaimCheck([], stats, "check_unparsable", model=stats.model)
     # The same redaction the backend applied, so spans are compared with the text the model saw.
     seen = redact(reply, ticket.customer_name).text
-    claims, covered = verify(output.items, articles, seen, brand(collection))
+    numbers = numbers_in(redact(ticket.message, ticket.customer_name).text, ticket.order_number)
+    claims, covered = verify(output.items, articles, seen, brand(collection), rules, numbers)
     return ClaimCheck(claims, stats, None if covered else "check_incomplete", model=stats.model)

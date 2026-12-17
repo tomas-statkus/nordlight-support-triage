@@ -32,10 +32,25 @@ class PromptChanged(RuntimeError):
     pass
 
 
+def load_rules(collection: str, directory: Path = PROMPTS_DIR) -> str:
+    """A brand's standing rules (Part O), prompts/rules_<collection>.txt: what the business does that no
+    article says, such as the follow-up promise or "no prices by email". One file for both readers: the
+    draft prompt gets them (with_rules) and the claim check quotes them like an article. Raises
+    FileNotFoundError for a collection without one."""
+    return (directory / f"rules_{collection}.txt").read_text(encoding="utf-8").strip()
+
+
+def with_rules(prompt: str, collection: str, directory: Path = PROMPTS_DIR) -> str:
+    """A draft prompt with its brand's standing rules after it, as facts the reply may state."""
+    rules = "\n".join(f"- {line}" for line in load_rules(collection, directory).splitlines() if line.strip())
+    return f"{prompt}\n\nThese standing rules are facts too, and you may state them:\n{rules}"
+
+
 def load_prompts(directory: Path = PROMPTS_DIR) -> Prompts:
-    """Reads both prompts. Raises PromptChanged if classify.txt isn't the v3 prompt."""
+    """Reads both prompts. Raises PromptChanged if classify.txt isn't the v3 prompt. The draft prompt is
+    Nordlight's, with its standing rules (with_rules)."""
     classify = (directory / "classify.txt").read_text(encoding="utf-8").strip()
-    draft = (directory / "draft.txt").read_text(encoding="utf-8").strip()
+    draft = with_rules((directory / "draft.txt").read_text(encoding="utf-8").strip(), "nordlight", directory)
     found = prompt_id(classify)
     if found != CLASSIFY_PROMPT_ID:
         raise PromptChanged(
@@ -56,7 +71,7 @@ def load_draft_prompt(collection: str, directory: Path = PROMPTS_DIR) -> str:
     prompts/draft_<collection>.txt. Raises FileNotFoundError for a collection without one: its replies
     must not be written, or signed, as another business's."""
     name = "draft.txt" if collection == "nordlight" else f"draft_{collection}.txt"
-    return (directory / name).read_text(encoding="utf-8").strip()
+    return with_rules((directory / name).read_text(encoding="utf-8").strip(), collection, directory)
 
 
 def classify_user_message(order_number: str | None, message: str) -> str:

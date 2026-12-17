@@ -191,7 +191,7 @@ def test_retrieve_articles_ranks_like_retrieve(pool):
 
 UNSUPPORTED = (
     '{"items": [{"span": "A draft. Nordlight Home support", "kind": "claim", "exempt_kind": "none", '
-    '"claim": "x", "verdict": "unsupported", "article_id": "", "quote": ""}]}'
+    '"claim": "x", "quote_subject": "", "verdict": "unsupported", "article_id": "", "quote": ""}]}'
 )
 
 

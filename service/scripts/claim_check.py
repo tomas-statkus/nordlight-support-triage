@@ -44,6 +44,9 @@ COLUMNS = [
     "unsupported_spans", "booking_items", "booking_dropped", "booking_unsupported", "model", "prompt_id",
     "input_tokens", "output_tokens", "latency_s", "items",
 ]
+# The cases round 2's pass bar is set on (18 Dec 2026): the first 32. C33 on were added with the fixes,
+# so they're reported apart and the bar stays comparable with round 1.
+ROUND_1 = {f"C{n:02d}" for n in range(1, 33)}
 # A booking line: what the model called one, or a span about the call or its link (en, lt, es).
 _BOOKING = re.compile(r"cal\.com|discovery|\bbook\b|užsisak|reserv|15[- ]minut|15 minu", re.IGNORECASE)
 
@@ -132,12 +135,22 @@ def report_markdown(rows: list[dict], model: str) -> str:
         "| Run | Caught | False flags | Misattributed caught | Failed calls | Input tokens | Output tokens |",
         "|---|---|---|---|---|---|---|",
     ]
-    for run in runs:
-        s = summarize(by_run[run])
-        lines.append(
-            f"| {run} | {s['caught']} of {s['should_flag']} | {s['false_flags']} of {s['should_pass']} | "
-            f"{s['misattributed_caught']} of {s['misattributed']} | {s['failed']} | {s['input_tokens']} | {s['output_tokens']} |"
-        )
+    def table_rows(keep) -> list[str]:
+        out = []
+        for run in runs:
+            s = summarize([r for r in by_run[run] if keep(r)])
+            out.append(
+                f"| {run} | {s['caught']} of {s['should_flag']} | {s['false_flags']} of {s['should_pass']} | "
+                f"{s['misattributed_caught']} of {s['misattributed']} | {s['failed']} | {s['input_tokens']} | "
+                f"{s['output_tokens']} |"
+            )
+        return out
+
+    lines += table_rows(lambda r: True)
+    if any(r["id"] not in ROUND_1 for r in rows) and any(r["id"] in ROUND_1 for r in rows):
+        header = lines[-len(runs) - 2:-len(runs)]
+        lines += ["", "C01-C32 only (round 1's cases, the pass bar):", "", *header, *table_rows(lambda r: r["id"] in ROUND_1)]
+        lines += ["", "C33 on only (round 2's cases):", "", *header, *table_rows(lambda r: r["id"] not in ROUND_1)]
     verdicts: dict[str, set[str]] = defaultdict(set)
     for r in rows:
         verdicts[r["id"]].add("flag" if flagged(r) else "pass")

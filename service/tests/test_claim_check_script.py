@@ -12,8 +12,13 @@ CASES = script.read_cases()
 
 
 def test_the_cases_are_complete_and_resolve_to_real_articles():
-    assert len({c["id"] for c in CASES}) == len(CASES) == 32
-    assert Counter(c["expected"] for c in CASES) == {"flag": 20, "pass": 12}
+    assert len({c["id"] for c in CASES}) == len(CASES) == 53
+    first = [c for c in CASES if c["id"] in script.ROUND_1]  # round 2's pass bar is set on these, unchanged
+    assert Counter(c["expected"] for c in first) == {"flag": 20, "pass": 12}
+    assert Counter(c["expected"] for c in CASES if c not in first) == {"flag": 11, "pass": 10}
+    # Round 2 (fix 3): rule traps where the customer's situation fails a condition, and both sides of handoff.
+    assert Counter((c["kind"], c["expected"]) for c in CASES if c["kind"] in ("apply_rule", "handoff", "not_able")) == {
+        ("apply_rule", "flag"): 4, ("apply_rule", "pass"): 2, ("handoff", "pass"): 2, ("not_able", "flag"): 2}
     assert Counter(c["kind"] for c in CASES)["misattributed"] == 6  # change 1
     assert Counter(c["kind"] for c in CASES)["booking"] == 5  # change 3
     assert {c["lang"] for c in CASES} == {"en", "lt", "es"}
@@ -24,7 +29,7 @@ def test_the_cases_are_complete_and_resolve_to_real_articles():
 
 def unsupported(span):
     return json.dumps({"items": [{"span": span, "kind": "claim", "exempt_kind": "none", "claim": span,
-                                  "verdict": "unsupported", "article_id": "", "quote": ""}]})
+                                  "quote_subject": "", "verdict": "unsupported", "article_id": "", "quote": ""}]})
 
 
 def result_for(case, checker):
@@ -60,11 +65,11 @@ def test_booking_lines_are_counted():
     span = "Book the free 15-minute discovery call at cal.com/taskwire/discovery-call."
     items = {"items": [
         {"span": "Each build gets a fixed quote in writing after the call.", "kind": "claim", "exempt_kind": "none",
-         "claim": "x", "verdict": "supported", "article_id": "A1",
+         "claim": "x", "quote_subject": "", "verdict": "supported", "article_id": "A1",
          "quote": "Each build gets a fixed quote in writing after the call"},
-        {"span": span, "kind": "exempt", "exempt_kind": "booking_link", "claim": "x", "verdict": "supported",
+        {"span": span, "kind": "exempt", "exempt_kind": "booking_link", "claim": "x", "quote_subject": "", "verdict": "supported",
          "article_id": "A2", "quote": "Book the free 15-minute discovery call"},
-        {"span": "Taskwire", "kind": "exempt", "exempt_kind": "sign_off", "claim": "", "verdict": "supported",
+        {"span": "Taskwire", "kind": "exempt", "exempt_kind": "sign_off", "claim": "", "quote_subject": "", "verdict": "supported",
          "article_id": "", "quote": ""},
     ]}
     row = script.score(1, case, result_for(case, FakeChecker([json.dumps(items)])))

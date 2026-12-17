@@ -210,8 +210,8 @@ def test_every_placeholder_redaction_can_leave_is_known():
 # check was sent, redacted, through the same guard.
 CHECK_UNSUPPORTED = json.dumps({"items": [{
     "span": "Yes, client onboarding can be automated.", "kind": "claim", "exempt_kind": "none",
-    "claim": "Taskwire can automate client onboarding.", "verdict": "unsupported", "article_id": "", "quote": "",
-}, {"span": "Taskwire", "kind": "exempt", "exempt_kind": "sign_off", "claim": "", "verdict": "supported",
+    "claim": "Taskwire can automate client onboarding.", "quote_subject": "", "verdict": "unsupported", "article_id": "", "quote": "",
+}, {"span": "Taskwire", "kind": "exempt", "exempt_kind": "sign_off", "claim": "", "quote_subject": "", "verdict": "supported",
     "article_id": "", "quote": ""}]})
 
 
@@ -238,7 +238,9 @@ def test_an_email_about_automation_from_a_tomas_gets_a_draft(claude, subject, bo
     # A draft, and its claim check: the guard blocked neither (the check calls the draft unsupported).
     assert (stored["draft"], stored["escalation_reason"]) == (DRAFT, "unsupported_claim")
     sent = [b["messages"][0]["content"] for b in claude.bodies()]
-    assert len(sent) == 3 and all(topic in s and "Tomas" not in s for s in sent)
+    # The check's standing rules (prompts/rules_taskwire.txt) name Tomas the owner, not this customer.
+    customer_parts = [re.sub(r'<article id="R1".*?</article>', "", s, flags=re.DOTALL) for s in sent]
+    assert len(sent) == 3 and all(topic in s and "Tomas" not in s for s in customer_parts)
 
 
 @pytest.mark.db
@@ -608,8 +610,8 @@ def test_form_tickets_are_still_only_stored(model, resend, pool):
 
 UNSUPPORTED_DRAFT = json.dumps({"items": [{
     "span": "Yes, client onboarding can be automated.", "kind": "claim", "exempt_kind": "none",
-    "claim": "Taskwire can automate client onboarding.", "verdict": "unsupported", "article_id": "", "quote": "",
-}, {"span": "Taskwire", "kind": "exempt", "exempt_kind": "sign_off", "claim": "", "verdict": "supported",
+    "claim": "Taskwire can automate client onboarding.", "quote_subject": "", "verdict": "unsupported", "article_id": "", "quote": "",
+}, {"span": "Taskwire", "kind": "exempt", "exempt_kind": "sign_off", "claim": "", "quote_subject": "", "verdict": "supported",
     "article_id": "", "quote": ""}]})
 
 
