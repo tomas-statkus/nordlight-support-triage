@@ -236,6 +236,23 @@ def spend(pool, output_tokens, model="claude-haiku-5-5", when="now()"):
         )
 
 
+def test_a_place_name_does_not_switch_the_reply_language(pool, drafts):
+    # Preview, 17 Dec 2026: on the English page this got the Lithuanian holding text (lingua: "vilnius"
+    # tips the whole question to Lithuanian), then the widget's English follow-up.
+    drafts.append("ESCALATE: asks about an office")
+    reply = send("do you operate in vilnius", page_language="en")
+
+    assert reply["kind"] == "escalated" and reply["reply"] == fixed_text(HOLDING, "en")
+    assert rows(pool, "SELECT language FROM chat_turns") == [("en",)]
+
+
+def test_a_lithuanian_question_on_the_english_page_is_answered_in_lithuanian(pool, drafts):
+    drafts.append("ESCALATE: asks for a price")
+    reply = send("Kiek kainuotų automatizavimas mažai įmonei?", page_language="en")
+
+    assert reply["reply"] == fixed_text(HOLDING, "lt")
+
+
 def test_past_the_cap_the_chat_asks_for_an_email_and_calls_no_model(pool, drafts):
     spend(pool, 4_000_001)  # just over $2 = €2 (a dollar counted as a euro)
     reply = send("Kiek kainuotų automatizavimas?", page_language="en")  # drafts is empty: a call would fail

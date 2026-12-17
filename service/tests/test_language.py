@@ -9,6 +9,7 @@ from app.pipeline.language import (
     detect_language,
     foreign_quotes,
     other_language_sentences,
+    question_language,
     without_protected_terms,
     wrong_language,
 )
@@ -198,3 +199,25 @@ def test_an_english_article_sentence_full_of_place_names_is_not_a_foreign_quote(
     assert foreign_quotes([about]) == set()
     reply = "Taskwire is run by Tomas Statkus in Kaunas, Lithuania. Puede escribirle cuando quiera."
     assert other_language_sentences(reply, "es", TITLES, [about]) == ["Taskwire is run by Tomas Statkus in Kaunas, Lithuania."]
+
+
+# -- the question's language in the chat (question_language) ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("question", "page", "expected"),
+    [
+        ("do you operate in vilnius", "en", "en"),  # lingua alone: Lithuanian 0.61 (preview, 17 Dec 2026)
+        ("Do you have an office in Vilnius or Kaunas?", "lt", "en"),
+        ("Ar dirbate su klientais Vilniuje?", "en", "lt"),  # a genuine Lithuanian question on the English page
+        ("Kiek kainuoja automatizavimas mažai įmonei?", "en", "lt"),
+        ("¿Trabajáis con clientes en Madrid?", "en", "es"),
+        ("labas", "en", "en"),  # one word: the page decides
+        ("hola", "lt", "lt"),
+        ("pricing?", "es", "es"),
+        ("Vilnius?", "es", "es"),  # nothing left once the place is removed
+        ("", "lt", "lt"),
+    ],
+)
+def test_the_chat_answers_in_the_questions_language_only_when_it_is_clear(question, page, expected):
+    assert question_language(question, page) == expected
