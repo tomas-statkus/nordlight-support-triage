@@ -2,12 +2,16 @@
 calls make_backend() or make_backends() and never knows which model it's talking to."""
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from app.config import Settings
 from app.llm.anthropic_backend import AnthropicBackend
 from app.llm.base import ModelBackend
 from app.llm.ollama_backend import OllamaBackend, OllamaEmbedder
 from app.llm.prompts import Prompts
+
+if TYPE_CHECKING:  # for the annotation only: app.pipeline.claims imports from app.llm
+    from app.pipeline.claims import ClaimChecker
 
 
 class BackendNotConfigured(RuntimeError):
@@ -65,6 +69,16 @@ class Backends:
     # Set only by evaluation scripts (Part G): no draft is written, and every ticket that would have
     # got one is escalated with this reason. make_backends never sets it: the app always drafts.
     no_drafts_reason: str | None = None
+    # Part O's claim check (app/pipeline/claims.py): CLAIM_CHECK_MODEL on the Anthropic API whenever a key is
+    # set, in both modes. None (no key): every model reply fails the check safe, as check_unavailable.
+    checker: "ClaimChecker | None" = None
+
+
+def _checker(settings: Settings, prompts: Prompts, embedder: OllamaEmbedder) -> AnthropicBackend | None:
+    if settings.anthropic_api_key is None:
+        return None
+    key = settings.anthropic_api_key.get_secret_value()
+    return AnthropicBackend(key, settings.claim_check_model, prompts, embedder)
 
 
 def make_backends(settings: Settings, prompts: Prompts) -> Backends:
@@ -74,8 +88,14 @@ def make_backends(settings: Settings, prompts: Prompts) -> Backends:
     embedder = _embedder(settings)
     classifier = _classifier(settings, prompts, embedder)
     if settings.model_backend == "anthropic":
-        return Backends(classifier=classifier, local=classifier, cloud=classifier, embedder=embedder)
+        return Backends(
+            classifier=classifier, local=classifier, cloud=classifier, embedder=embedder,
+            checker=_checker(settings, prompts, embedder),
+        )
     cloud = None
     if settings.anthropic_api_key is not None and settings.anthropic_model is not None:
         cloud = _anthropic(settings, prompts, embedder)
-    return Backends(classifier=classifier, local=classifier, cloud=cloud, embedder=embedder)
+    return Backends(
+        classifier=classifier, local=classifier, cloud=cloud, embedder=embedder,
+        checker=_checker(settings, prompts, embedder),
+    )

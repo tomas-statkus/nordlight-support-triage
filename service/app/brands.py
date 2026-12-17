@@ -21,6 +21,9 @@ class Brand:
     # this (1 - cosine distance, bge-m3) escalates as not_covered before any model call. Set from data,
     # eval/results/relevance_m2.csv: None where should-answer and not-covered questions overlap.
     min_similarity: float | None = None
+    # Links a reply may give in an exempt sentence (Part O's claim check, app/pipeline/claims.py): the booking
+    # page and the site, as the knowledge base writes them. Any other link in an "exempt" sentence is checked.
+    links: tuple[str, ...] = ()
 
     def sign(self, language: str | None) -> str:
         """The sign-off in `language`; English when it's unknown or not translated."""
@@ -53,6 +56,7 @@ BRANDS = {
         # 5+-word should-answer question, lt03 (0.4884). Nordlight has none: its not-covered cases
         # (0.53-0.56) score above covered tickets (down to 0.43).
         min_similarity=0.4698,
+        links=("cal.com/taskwire/discovery-call", "taskwirehq.com"),  # kb/taskwire/11-booking-a-call.md
     ),
 }
 

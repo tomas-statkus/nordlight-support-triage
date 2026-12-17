@@ -36,6 +36,12 @@ MAX_TOKENS = 4096  # case study 2: a low cap truncated output, and truncated JSO
 TIMEOUT_S = 60.0
 MAX_RETRIES = 1
 NO_THINKING = {"type": "disabled"}
+# Part O's claim check runs while a chat visitor waits: 15 s per attempt, still with the one retry.
+CHECK_TIMEOUT_S = 15.0
+
+
+def _json_output(schema: dict[str, Any]) -> dict[str, Any]:
+    return {"format": {"type": "json_schema", "schema": {**schema, "additionalProperties": False}}}
 
 
 def labels_output_format() -> dict[str, Any]:
@@ -90,8 +96,27 @@ class AnthropicBackend(ModelBackend):
         message, through the same redaction and guard as every other call. `render` gets the redacted
         message and returns the whole user content. Raises ModelCallFailed, as `_send` does."""
         message = redact(ticket.message, ticket.customer_name).text
-        output = {"format": {"type": "json_schema", "schema": {**schema, "additionalProperties": False}}}
-        return self._send(system, render(message), message, ticket, output_config=output)
+        return self._send(system, render(message), message, ticket, output_config=_json_output(schema))
+
+    def check_claims(
+        self, system: str, ticket: TicketText, reply: str, render: Callable[[str, str], str], schema: dict[str, Any]
+    ) -> tuple[str, Usage]:
+        """Part O's claim check (app/pipeline/claims.py): a structured-output call about a reply to the
+        customer. The reply is redacted too: a draft has the customer's first name put back
+        (refill_first_name), and the guard checks the name on the message and the reply, both the
+        customer's. `render(message, reply)` gets both redacted and returns the whole user content.
+        Its own timeout (CHECK_TIMEOUT_S), so a slow check can't hold a chat visitor for minutes.
+        Raises ModelCallFailed, as `_send` does."""
+        message = redact(ticket.message, ticket.customer_name).text
+        redacted_reply = redact(reply, ticket.customer_name).text
+        return self._send(
+            system,
+            render(message, redacted_reply),
+            f"{message}\n\n{redacted_reply}",
+            ticket,
+            output_config=_json_output(schema),
+            timeout=CHECK_TIMEOUT_S,
+        )
 
     def embed(self, texts: list[str]) -> Embeddings:
         """The Messages API has no embeddings. bge-m3 is used in both modes (Part A, decision 3),

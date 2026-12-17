@@ -6,6 +6,7 @@ test_anthropic_backend.py / test_ollama_backend.py when the real backend code mu
 """
 
 import json
+import re
 
 from app.kb import RetrievedArticle
 from app.llm import Backends
@@ -80,16 +81,49 @@ class FakeRetrieve:
         return self.articles
 
 
+class FakeChecker:
+    """Part O's claim checker (the ClaimChecker protocol). By default every reply passes: one claim covering
+    the whole reply, supported by the first article's opening words, so code's own verification passes too.
+    `outputs`: raw JSON strings to return, or ModelCallFailed to raise, one per call."""
+
+    def __init__(self, outputs=None, model: str = "claude-haiku-5-5"):
+        self.model = model
+        self.outputs = None if outputs is None else list(outputs)
+        self.calls: list[dict] = []
+
+    def check_claims(self, system, ticket, reply, render, schema):
+        rendered = render(ticket.message, reply)
+        self.calls.append({"system": system, "ticket": ticket, "reply": reply, "rendered": rendered})
+        if self.outputs is not None:
+            output = self.outputs.pop(0)
+            if isinstance(output, Exception):
+                raise output
+            return output, Usage(self.model, 900, 150)
+        body = re.search(r'<article id="A1"[^>]*>\n(.*?)\n</article>', rendered, re.DOTALL).group(1)
+        shown = re.search(r"<reply>\n(.*)\n</reply>", rendered, re.DOTALL).group(1)
+        item = {
+            "span": shown, "kind": "claim", "exempt_kind": "none", "claim": "the reply", "verdict": "supported",
+            "article_id": "A1", "quote": " ".join(next(line for line in body.splitlines() if len(line.split()) >= 4).split()[:6]),
+        }
+        return json.dumps({"items": [item]}), Usage(self.model, 900, 150)
+
+
 def labels_json(**overrides) -> str:
     return json.dumps({**SIMPLE, **overrides})
 
 
-def backends(classifier=None, local=None, cloud="same-as-classifier", embedder=None) -> Backends:
-    """Local mode by default: one FakeBackend classifies and drafts the local route, another the cloud one."""
+def backends(classifier=None, local=None, cloud="same-as-classifier", embedder=None, checker="passes") -> Backends:
+    """Local mode by default: one FakeBackend classifies and drafts the local route, another the cloud one.
+    The claim checker passes every reply unless a FakeChecker (or None: not configured) is given."""
     classifier = classifier or FakeBackend("qwen-fake")
     if cloud == "same-as-classifier":
         cloud = FakeBackend("claude-fake")
-    return Backends(classifier=classifier, local=local or classifier, cloud=cloud, embedder=embedder or FakeEmbedder())
+    if checker == "passes":
+        checker = FakeChecker()
+    return Backends(
+        classifier=classifier, local=local or classifier, cloud=cloud, embedder=embedder or FakeEmbedder(),
+        checker=checker,
+    )
 
 
 def failed(reason: str) -> ModelCallFailed:

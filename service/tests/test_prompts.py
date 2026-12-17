@@ -93,3 +93,13 @@ def test_the_draft_prompt_never_names_where_its_information_comes_from():
     assert "never say what is or isn't mentioned, stated or covered" in prompt
     assert "a colleague will check and follow up within one working day" in prompt
     assert "never say that information is missing" in prompt
+
+
+def test_the_claim_check_prompt_treats_the_customer_message_as_context_not_evidence():
+    """Part O: a claim that only paraphrases the customer must not pass (app/pipeline/claims.py)."""
+    from app.pipeline.claims import CHECK_PROMPT
+
+    assert "It is never evidence" in CHECK_PROMPT
+    assert "the absence of a service from the facts proves nothing" in CHECK_PROMPT
+    assert "not just share words with it" in CHECK_PROMPT
+    assert not any(word in CHECK_PROMPT.lower() for word in ("temperature", "nordlight"))

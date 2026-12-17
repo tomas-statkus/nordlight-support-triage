@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     model_backend: Literal["ollama", "anthropic"] | None = None
     anthropic_api_key: SecretStr | None = None
     anthropic_model: str | None = None
+    # Part O's claim check (app/pipeline/claims.py). A default, not a Bicep setting: the check stays Haiku
+    # whatever ANTHROPIC_MODEL drafts with, so its evaluation (eval/data/claim_cases.csv) keeps applying.
+    claim_check_model: str = "claude-haiku-5-5"
 
     ollama_url: str | None = None
     ollama_chat_model: str | None = None

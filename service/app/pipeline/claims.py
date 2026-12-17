@@ -1,0 +1,361 @@
+"""The claim check (Part O): no reply may state a fact that isn't in its retrieved articles.
+
+A second model call (prompts/claim_check.txt, Haiku by default) splits a reply into items: claims, each
+rewritten to stand alone, and exempt sentences (greeting, sign-off, booking link, reply promise, ...).
+For every claim it calls supported it must name the article and copy the passage that proves it.
+
+The model's word is not enough, so code decides the final verdict (`verify`). A claim is unsupported when:
+- the model says so;
+- its article id isn't one of the articles sent;
+- the quote is shorter than MIN_QUOTE_WORDS words, or isn't in that article's body after `normalise()`
+  on both sides (a quote copied from the customer's message, or invented, isn't there);
+- it was called exempt, but the sentence has a number or a link the brand doesn't allow, or is longer
+  than MAX_EXEMPT_WORDS: then the exemption is dropped and the item is verified like any claim.
+And the check as a whole fails (`check_incomplete`) when the items' spans leave a real part of the
+reply uncovered: a model that skipped a sentence must not make it pass.
+
+A quote that exists doesn't prove its claim on its own ("quote existence isn't entailment"): that part
+is the model's judgement, which eval/data/claim_cases.csv tests with misattributed quotes.
+
+Any failure of the call itself fails safe: the reply is treated as unsupported, with a detail that says
+why (`FAILURES`), so alerts can count timeouts apart from real findings. Nothing here logs or sends;
+callers log ids and counts only (app/log.py).
+"""
+
+import logging
+import re
+import time
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
+from typing import Any, Literal, Protocol
+
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from app.brands import Brand, brand
+from app.kb import RetrievedArticle
+from app.llm.base import CallStats, ModelCallFailed, TicketText, Usage, call_stats
+from app.llm.prompts import PROMPTS_DIR, prompt_id
+from app.log import log_unexpected
+from app.pipeline.guard import BLOCKED_PREFIX
+from app.pipeline.redact import redact
+
+logger = logging.getLogger(__name__)
+
+UNSUPPORTED_CLAIM = "unsupported_claim"
+# Why a check couldn't be done; the escalation reason is "unsupported_claim: <detail>" (fail safe).
+FAILURES = (
+    "check_timeout",  # no answer within the check's timeout, retry included
+    "check_api_error",  # unreachable, HTTP error, request rejected
+    "check_unparsable",  # refusal, cut short, or JSON that doesn't fit the schema
+    "check_unavailable",  # no checker configured (local mode without an Anthropic key)
+    "check_blocked",  # the PII guard stopped the call
+    "check_incomplete",  # the items skip part of the reply
+    "check_error",  # a bug: logged with its type and frames
+)
+CHECK_PROMPT = (PROMPTS_DIR / "claim_check.txt").read_text(encoding="utf-8").strip()
+CHECK_PROMPT_ID = prompt_id(CHECK_PROMPT)
+MIN_QUOTE_WORDS = 4
+MAX_EXEMPT_WORDS = 25
+# Letters of the reply no item covers, beyond which the check is incomplete: some slack for punctuation,
+# list markers and a span copied with a small difference, never a whole sentence.
+MAX_UNCOVERED_LETTERS = 15
+
+ExemptKind = Literal["none", "greeting", "thanks", "sign_off", "booking_link", "reply_promise", "question_back"]
+
+
+class Item(BaseModel):
+    """One item of the model's answer, validated as it arrives."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    span: str
+    kind: Literal["claim", "exempt"]
+    exempt_kind: ExemptKind
+    claim: str
+    verdict: Literal["supported", "unsupported"]
+    article_id: str
+    quote: str
+
+
+class CheckOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[Item]
+
+
+def _string(enum: tuple[str, ...] | None = None) -> dict[str, Any]:
+    return {"type": "string", "enum": list(enum)} if enum else {"type": "string"}
+
+
+# Written out, not generated: structured outputs need additionalProperties false and every field required
+# at every level, and no $ref.
+SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "span": _string(),
+                    "kind": _string(("claim", "exempt")),
+                    "exempt_kind": _string(ExemptKind.__args__),
+                    "claim": _string(),
+                    "verdict": _string(("supported", "unsupported")),
+                    "article_id": _string(),
+                    "quote": _string(),
+                },
+                "required": ["span", "kind", "exempt_kind", "claim", "verdict", "article_id", "quote"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["items"],
+    "additionalProperties": False,
+}
+
+
+class ClaimChecker(Protocol):
+    """What the check needs from a backend: AnthropicBackend.check_claims. A Protocol is an interface
+    matched by shape (structural typing): a class needn't declare it implements it, unlike Java."""
+
+    model: str
+
+    def check_claims(
+        self, system: str, ticket: TicketText, reply: str, render: Callable[[str, str], str], schema: dict[str, Any]
+    ) -> tuple[str, Usage]: ...
+
+
+# -- normalising text for the quote match --------------------------------------------------------------
+
+_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")  # [text](url) -> text
+_HEADING = re.compile(r"(?m)^[ \t]{0,3}#{1,6}[ \t]*")
+_LIST_MARKER = re.compile(r"(?m)^[ \t]*(?:[-*+•]|\d{1,3}[.)])[ \t]+")
+# Emphasis: any run of asterisks; underscores only at a word's edge, so snake_case and URLs keep theirs.
+_EMPHASIS = re.compile(r"\*+|(?<!\w)_+|_+(?!\w)")
+_TRANSLATE = str.maketrans(
+    {
+        **dict.fromkeys("‘’‚‛′`´", "'"),
+        **dict.fromkeys("“”„‟″«»", '"'),
+        **dict.fromkeys("‐‑‒–—―−⁃", "-"),
+        **dict.fromkeys("\u00a0\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000", " "),
+        **dict.fromkeys("\u200b\u200c\u200d\u2060\ufeff", ""),  # zero-width characters
+    }
+)
+_SPACES = re.compile(r"\s+")
+
+
+def normalise(text: str) -> str:
+    """Text as the quote match compares it: markdown removed (links keep their text, headings, list markers
+    and emphasis go), curly quotes and apostrophes straightened, dashes unified, non-breaking and other
+    spaces made plain, whitespace collapsed, lower case. Accents are kept: "ą" and "a" stay different."""
+    text = _LINK.sub(r"\1", text)
+    text = _HEADING.sub("", text)
+    text = _LIST_MARKER.sub("", text)
+    text = _EMPHASIS.sub("", text)
+    text = text.translate(_TRANSLATE)
+    return _SPACES.sub(" ", text).strip().lower()
+
+
+# -- the user content ------------------------------------------------------------------------------
+
+_OUR_TAGS = re.compile(r"<\s*/?\s*(?:facts|article|customer_message|reply)\b[^>]*>", re.IGNORECASE)
+
+
+def article_ids(articles: list[RetrievedArticle]) -> dict[str, RetrievedArticle]:
+    """"A1", "A2", ... in retrieval order: short ids the model can copy without error."""
+    return {f"A{number}": article for number, article in enumerate(articles, start=1)}
+
+
+def render(articles: list[RetrievedArticle], message: str, reply: str) -> str:
+    """The check's user content. `message` and `reply` are already redacted (by the backend). Our tags are
+    removed from both, so neither can pass text off as an article; quotes are matched against the real
+    article bodies in code anyway."""
+    facts = "\n".join(
+        f'<article id="{article_id}" title="{article.title.replace(chr(34), chr(39))}">\n{article.body}\n</article>'
+        for article_id, article in article_ids(articles).items()
+    )
+    return (
+        f"<facts>\n{facts}\n</facts>\n\n"
+        f"<customer_message>\n{_OUR_TAGS.sub('', message)}\n</customer_message>\n\n"
+        f"<reply>\n{_OUR_TAGS.sub('', reply)}\n</reply>"
+    )
+
+
+# -- the verdict --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Claim:
+    """One item after code's verification. `problem` says why code marks a claim unsupported."""
+
+    span: str
+    claim: str
+    kind: Literal["claim", "exempt"]  # "claim" also for an exempt item whose exemption was dropped
+    exempt_kind: str
+    supported: bool
+    article: str | None  # the supporting article's title
+    quote: str
+    problem: str | None = None  # model_unsupported, unknown_article, short_quote, quote_not_found
+    exemption_dropped: str | None = None  # exempt_has_number, exempt_has_link, exempt_too_long
+
+
+@dataclass(frozen=True)
+class ClaimCheck:
+    claims: list[Claim]
+    stats: CallStats | None  # None: no call was made
+    failure: str | None = None  # one of FAILURES
+    prompt_id: str = CHECK_PROMPT_ID
+    model: str | None = field(default=None)
+
+    @property
+    def counted(self) -> list[Claim]:
+        """The items that are claims (exempt sentences don't count)."""
+        return [c for c in self.claims if c.kind == "claim"]
+
+    @property
+    def unsupported(self) -> list[Claim]:
+        return [c for c in self.counted if not c.supported]
+
+    @property
+    def passed(self) -> bool:
+        return self.failure is None and not self.unsupported
+
+    @property
+    def reason(self) -> str | None:
+        """The escalation reason: None if the check passed."""
+        if self.failure is not None:
+            return f"{UNSUPPORTED_CLAIM}: {self.failure}"
+        return UNSUPPORTED_CLAIM if self.unsupported else None
+
+    def to_json(self) -> dict[str, Any]:
+        """For tickets.claim_check: what the reviewer sees. Stored in the database, never logged."""
+        return {
+            "prompt_id": self.prompt_id,
+            "model": self.model,
+            "failure": self.failure,
+            "claims": [asdict(c) for c in self.claims],
+        }
+
+    def log_fields(self) -> str:
+        """Counts and the reason only: never a claim, span or quote (app/log.py)."""
+        return f"claims={len(self.counted)} unsupported={len(self.unsupported)} reason={self.reason}"
+
+
+_URL = re.compile(
+    r"(?i)\b(?:https?://)?(?:www\.)?(?:[a-z0-9-]+\.)+(?:com|lt|es|eu|io|net|org|app|co|dev)\b(?:/[^\s)\]>\"']*)?"
+)
+_DIGITS = re.compile(r"[0-9]+")
+
+
+def _bare_link(url: str) -> str:
+    url = re.sub(r"(?i)^(?:https?://)?(?:www\.)?", "", url).lower()
+    return url.rstrip(".,;:!?/")
+
+
+def exemption_problem(span: str, owner: Brand) -> str | None:
+    """Why an "exempt" sentence can't be exempt, or None. Exempt sentences are short and carry no facts:
+    a number (other than the brand's reply-time promise) or a link (other than the brand's own) is a fact
+    to check, whatever the model called the sentence."""
+    if len(span.split()) > MAX_EXEMPT_WORDS:
+        return "exempt_too_long"
+    allowed_links = {_bare_link(link) for link in owner.links}
+    if any(_bare_link(url) not in allowed_links for url in _URL.findall(span)):
+        return "exempt_has_link"
+    allowed_numbers = set().union(*(_DIGITS.findall(p) for p in owner.reply_within.values()))
+    if set(_DIGITS.findall(_URL.sub(" ", span))) - allowed_numbers:
+        return "exempt_has_number"
+    return None
+
+
+def _quote_problem(item: Item, articles: dict[str, RetrievedArticle]) -> str | None:
+    if item.verdict != "supported":
+        return "model_unsupported"
+    article = articles.get(item.article_id.strip())
+    if article is None:
+        return "unknown_article"
+    quote = normalise(item.quote)
+    if len(quote.split()) < MIN_QUOTE_WORDS:
+        return "short_quote"
+    if quote not in normalise(article.body):
+        return "quote_not_found"
+    return None
+
+
+def _uncovered_letters(reply: str, spans: list[str]) -> int:
+    """Letters of `reply` that no span covers (spans matched after normalise; one occurrence each)."""
+    rest = normalise(reply)
+    for span in sorted((normalise(s) for s in spans), key=len, reverse=True):
+        if span:
+            rest = rest.replace(span, " ", 1)
+    return sum(c.isalpha() for c in rest)
+
+
+def verify(items: list[Item], articles: list[RetrievedArticle], reply: str, owner: Brand) -> tuple[list[Claim], bool]:
+    """Code's verdict on the model's items. Returns the claims and whether the items cover the reply.
+    `reply` is the text the model saw (redacted)."""
+    by_id = article_ids(articles)
+    claims = []
+    for item in items:
+        dropped = exemption_problem(item.span, owner) if item.kind == "exempt" else None
+        kind = "claim" if item.kind == "claim" or dropped else "exempt"
+        problem = _quote_problem(item, by_id) if kind == "claim" else None
+        article = by_id.get(item.article_id.strip())
+        claims.append(
+            Claim(
+                span=item.span,
+                claim=item.claim,
+                kind=kind,
+                exempt_kind=item.exempt_kind,
+                supported=problem is None,
+                article=article.title if article is not None and problem is None else None,
+                quote=item.quote,
+                problem=problem,
+                exemption_dropped=dropped,
+            )
+        )
+    covered = _uncovered_letters(reply, [item.span for item in items]) <= MAX_UNCOVERED_LETTERS
+    return claims, covered
+
+
+def failure_detail(reason: str) -> str:
+    """The FAILURES detail for a ModelCallFailed reason (app/llm/anthropic_backend.py words them)."""
+    if reason == "timeout":
+        return "check_timeout"
+    if reason.startswith(BLOCKED_PREFIX):
+        return "check_blocked"
+    if reason.startswith(("Anthropic unreachable", "HTTP ", "model rejected")):
+        return "check_api_error"
+    return "check_unparsable"  # refusal, max_tokens and other cut-short outputs
+
+
+def check_reply(
+    checker: ClaimChecker | None,
+    ticket: TicketText,
+    reply: str,
+    articles: list[RetrievedArticle],
+    collection: str,
+) -> ClaimCheck:
+    """Checks `reply` (as the customer would get it) against `articles`. Never raises: any failure is a
+    failed check, which callers treat as unsupported."""
+    if checker is None:
+        return ClaimCheck([], None, "check_unavailable")
+    started = time.perf_counter()
+    try:
+        raw, usage = checker.check_claims(
+            CHECK_PROMPT, ticket, reply, lambda message, redacted_reply: render(articles, message, redacted_reply), SCHEMA
+        )
+    except ModelCallFailed as failure:
+        return ClaimCheck([], call_stats(failure.usage, started), failure_detail(failure.reason), model=checker.model)
+    except Exception as error:  # noqa: BLE001  a bug; the reply must still reach a person, not the customer
+        log_unexpected(logger, "claim check failed", error)
+        return ClaimCheck([], call_stats(Usage(checker.model), started), "check_error", model=checker.model)
+    stats = call_stats(usage, started)
+    try:
+        output = CheckOutput.model_validate_json(raw)
+    except ValidationError:
+        return ClaimCheck([], stats, "check_unparsable", model=stats.model)
+    # The same redaction the backend applied, so spans are compared with the text the model saw.
+    seen = redact(reply, ticket.customer_name).text
+    claims, covered = verify(output.items, articles, seen, brand(collection))
+    return ClaimCheck(claims, stats, None if covered else "check_incomplete", model=stats.model)
