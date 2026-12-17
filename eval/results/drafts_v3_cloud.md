@@ -1,7 +1,7 @@
 # Draft check: drafts_v3_cloud
 
 - **Run:** 2026-12-17, POST /tickets with drafting on, database `nordlight_eval`, `MODEL_BACKEND=anthropic`
-- **Drafting model:** `claude-haiku-5-5` · **draft prompt:** `027c6527` (v2)
+- **Drafting model:** `claude-haiku-5-5` · **draft prompt:** `027c6527` (v3)
 - **Tickets:** 29 (ticket 20, not_covered 3, sources 3, empty_kb 3); drafts written: 19
 - **Checks, all in code:** meta_talk (app/pipeline/meta.py); the reply's language only when lingua is confident (app/pipeline/language.py), so short replies get no verdict
 

@@ -150,7 +150,8 @@ def _replies(name: str, language_column: str):
                 yield row["id"], draft, language, row["articles"].split(" | ")
 
 
-@pytest.mark.parametrize("name", ["drafts_v1_service.csv", "drafts_v2_service.csv", "drafts_v2_cloud.csv"])
+@pytest.mark.parametrize("name", ["drafts_v1_service.csv", "drafts_v2_service.csv", "drafts_v2_cloud.csv",
+                                  "drafts_v3_cloud.csv"])
 def test_no_real_ticket_draft_is_flagged(name):
     # Every draft in these runs was in its ticket's language (checked by reading them).
     assert [i for i, d, lang, t in _replies(name, "language") if wrong_language(d, lang, t)] == []
