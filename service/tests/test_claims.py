@@ -296,3 +296,22 @@ def test_the_checker_gets_the_prompt_the_reply_and_the_schema():
 
     (call,) = checker.calls
     assert call["reply"] == REPLY and call["system"].startswith("You check a customer-support reply")
+
+
+# -- blocks_sending: what /review and app/outbound.py read from the stored check --------------------------
+
+
+def test_blocks_sending():
+    from app.pipeline.claims import blocks_sending
+
+    passed = check_reply(FakeChecker(), TICKET, REPLY, ARTICLES, "taskwire").to_json()
+    failed_check = check_reply(None, TICKET, REPLY, ARTICLES, "taskwire").to_json()
+    flagged = check_reply(FakeChecker([output(item(REPLY, verdict="unsupported"))]), TICKET, REPLY, ARTICLES,
+                          "taskwire").to_json()
+    exempt_only = check_reply(
+        FakeChecker([output(item(REPLY, kind="exempt", exempt_kind="thanks", verdict="unsupported"))]),
+        TICKET, REPLY, ARTICLES, "taskwire",
+    ).to_json()
+
+    assert [blocks_sending(s) for s in (None, {}, passed, exempt_only)] == [False, False, False, False]
+    assert [blocks_sending(s) for s in (failed_check, flagged)] == [True, True]

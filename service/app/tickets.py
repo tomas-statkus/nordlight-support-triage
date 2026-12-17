@@ -113,7 +113,7 @@ def get_ticket(conn: psycopg.Connection, ticket_id: UUID) -> dict[str, Any]:
         if row is None:
             raise TicketNotFound(ticket_id)
         row["reviews"] = cur.execute(
-            "SELECT decision, reviewer, reviewed_at FROM reviews WHERE ticket_id = %s ORDER BY reviewed_at, id",
+            "SELECT decision, reviewer, reviewed_at, override FROM reviews WHERE ticket_id = %s ORDER BY reviewed_at, id",
             (ticket_id,),
         ).fetchall()
         row["sends"] = cur.execute(
@@ -125,12 +125,15 @@ def get_ticket(conn: psycopg.Connection, ticket_id: UUID) -> dict[str, Any]:
     return row
 
 
-def apply_review(conn: psycopg.Connection, ticket_id: UUID, review: Review, reviewer: str) -> None:
+def apply_review(
+    conn: psycopg.Connection, ticket_id: UUID, review: Review, reviewer: str, override: str | None = None
+) -> None:
     """Writes the decision and the final reply. Sends nothing: app/outbound.py does, for email tickets.
 
     Raises TicketNotFound; ReviewConflict if the ticket was already reviewed or has no draft to
     approve (so an empty reply is never saved as approved); InvalidReview for an approve that
-    carries a different reply (that's an edit)."""
+    carries a different reply (that's an edit). `override` (Part O) records how a reply with an
+    unsupported claim was let through: app/outbound.py decides it for email tickets."""
     with conn.transaction():
         row = conn.execute("SELECT status, draft FROM tickets WHERE id = %s FOR UPDATE", (ticket_id,)).fetchone()
         if row is None:
@@ -153,8 +156,8 @@ def apply_review(conn: psycopg.Connection, ticket_id: UUID, review: Review, revi
             (DECISION_STATUS[review.decision], final_reply, ticket_id),
         )
         conn.execute(
-            "INSERT INTO reviews (ticket_id, decision, reviewer) VALUES (%s, %s, %s)",
-            (ticket_id, review.decision, reviewer),
+            "INSERT INTO reviews (ticket_id, decision, reviewer, override) VALUES (%s, %s, %s, %s)",
+            (ticket_id, review.decision, reviewer, override),
         )
 
 

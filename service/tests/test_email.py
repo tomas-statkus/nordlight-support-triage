@@ -13,11 +13,12 @@ from fastapi.testclient import TestClient
 
 from app.channels import email as channel
 from app.channels.email import Envelope, parse, signature
+from app.llm.base import ModelCallFailed, Usage
 from app.main import app, get_backends, get_mail_transport, get_pool
 from app.outbound import PLACEHOLDER, reply_subject, send_problems
 from app.pipeline.redact import PATTERNS
 from tests.conftest import REVIEWER
-from tests.fakes import FakeBackend, FakeEmbedder, backends, labels_json
+from tests.fakes import FakeBackend, FakeChecker, FakeEmbedder, backends, labels_json
 from tests.test_anthropic_backend import FakeApi, message
 
 client = TestClient(app)
@@ -204,12 +205,23 @@ def test_every_placeholder_redaction_can_leave_is_known():
 # -- the privacy guard, with the real Anthropic backend on a fake API --------------------------------------
 
 
+# What the claim check answers on the fake API (Part O). It calls the draft unsupported: the two test articles
+# load in an order these tests don't fix, so no quote could name its article reliably. It still shows the
+# check was sent, redacted, through the same guard.
+CHECK_UNSUPPORTED = json.dumps({"items": [{
+    "span": "Yes, client onboarding can be automated.", "kind": "claim", "exempt_kind": "none",
+    "claim": "Taskwire can automate client onboarding.", "verdict": "unsupported", "article_id": "", "quote": "",
+}, {"span": "Taskwire", "kind": "exempt", "exempt_kind": "sign_off", "claim": "", "verdict": "supported",
+    "article_id": "", "quote": ""}]})
+
+
 @pytest.fixture
 def claude(pool):
-    """The fake API answers one classify and one draft; a blocked call would leave an answer unused."""
-    fake = FakeApi(message(labels_json()), message(DRAFT))
+    """The fake API answers one classify, one draft and one claim check; a blocked call would leave an answer
+    unused."""
+    fake = FakeApi(message(labels_json()), message(DRAFT), message(CHECK_UNSUPPORTED))
     backend = fake.backend(FakeEmbedder())
-    app.dependency_overrides[get_backends] = lambda: backends(backend, cloud=backend)
+    app.dependency_overrides[get_backends] = lambda: backends(backend, cloud=backend, checker=backend)
     return fake
 
 
@@ -223,9 +235,10 @@ def test_an_email_about_automation_from_a_tomas_gets_a_draft(claude, subject, bo
     # The first live email (17 Dec 2026): the stem "toma" matched inside "automation" and blocked it.
     got = receive(mime(body, sender=f"Tomas Kairys <{RASA}>", subject=subject))
     stored = ticket(got["ticket"])
-    assert (stored["status"], stored["escalation_reason"]) == ("pending_review", None)
+    # A draft, and its claim check: the guard blocked neither (the check calls the draft unsupported).
+    assert (stored["draft"], stored["escalation_reason"]) == (DRAFT, "unsupported_claim")
     sent = [b["messages"][0]["content"] for b in claude.bodies()]
-    assert len(sent) == 2 and all(topic in s and "Tomas" not in s for s in sent)
+    assert len(sent) == 3 and all(topic in s and "Tomas" not in s for s in sent)
 
 
 @pytest.mark.db
@@ -233,9 +246,9 @@ def test_a_quoted_nickname_in_a_gmail_display_name_never_reaches_the_model(claud
     got = receive(mime("Can you help with onboarding?\n\nThanks, Joniukas (Jonas Kairys)",
                        sender=f'"Jonas \\"Joniukas\\" Kairys" <{RASA}>'))
     stored = ticket(got["ticket"])
-    assert (stored["customer_name"], stored["status"]) == ('Jonas "Joniukas" Kairys', "pending_review")
+    assert (stored["customer_name"], stored["draft"]) == ('Jonas "Joniukas" Kairys', DRAFT)
     sent = [b["messages"][0]["content"] for b in claude.bodies()]
-    assert len(sent) == 2 and all("Thanks, [NAME] ([NAME] [NAME])" in s for s in sent)
+    assert len(sent) == 3 and all("Thanks, [NAME] ([NAME] [NAME])" in s for s in sent)
 
 
 # -- the whole path, on Postgres --------------------------------------------------------------------------
@@ -589,3 +602,78 @@ def test_form_tickets_are_still_only_stored(model, resend, pool):
     execute(pool, "INSERT INTO tickets (channel, message, draft, customer_email) VALUES ('form', 'q', 'A draft', %s)", RASA)
     [(ticket_id,)] = execute(pool, "SELECT id FROM tickets")
     assert review(ticket_id, decision="approve")["sends"] == [] and resend.requests == []
+
+
+# -- the claim check in /review (Part O) -----------------------------------------------------------------
+
+UNSUPPORTED_DRAFT = json.dumps({"items": [{
+    "span": "Yes, client onboarding can be automated.", "kind": "claim", "exempt_kind": "none",
+    "claim": "Taskwire can automate client onboarding.", "verdict": "unsupported", "article_id": "", "quote": "",
+}, {"span": "Taskwire", "kind": "exempt", "exempt_kind": "sign_off", "claim": "", "verdict": "supported",
+    "article_id": "", "quote": ""}]})
+
+
+def check_with(model, *outputs):
+    app.dependency_overrides[get_backends] = lambda: backends(model, cloud=model, checker=FakeChecker(list(outputs)))
+
+
+@pytest.mark.db
+def test_an_unsupported_claim_is_highlighted_and_approve_needs_send_anyway(model, resend):
+    check_with(model, UNSUPPORTED_DRAFT)
+    ticket_id = receive()["ticket"]
+    html = page()
+    assert "No retrieved article states this claim" in html
+    assert "<mark>Yes, client onboarding can be automated.</mark>" in html
+    assert 'class="send-anyway" name="send_anyway"' in html and 'class="approve-blocked"' in html
+
+    refused = review(ticket_id, 409, decision="approve")
+    assert "Send anyway" in refused["detail"]
+    review(ticket_id, 409, decision="edit", final_reply=DRAFT)  # the same text isn't an edit
+    assert resend.requests == [] and ticket(ticket_id)["reviews"] == []
+
+    assert review(ticket_id, decision="approve", send_anyway=True)["sends"][0]["status"] == "sent"
+    assert [r["override"] for r in ticket(ticket_id)["reviews"]] == ["send_anyway"]
+
+
+@pytest.mark.db
+def test_an_edited_reply_goes_out_and_is_recorded_as_edited(model, resend):
+    check_with(model, UNSUPPORTED_DRAFT)
+    ticket_id = receive()["ticket"]
+
+    review(ticket_id, decision="edit", final_reply="Tomas will look into it.\n\nTaskwire")
+
+    assert len(resend.requests) == 1
+    assert [r["override"] for r in ticket(ticket_id)["reviews"]] == ["edited"]
+
+
+@pytest.mark.db
+def test_a_failed_check_is_shown_and_blocks_like_an_unsupported_claim(model, resend):
+    check_with(model, ModelCallFailed("timeout", Usage("claude-haiku-5-5", attempts=2)))
+    ticket_id = receive()["ticket"]
+    assert ticket(ticket_id)["escalation_reason"] == "unsupported_claim: check_timeout"
+    assert "Claim check failed: timeout. Nothing in this draft was verified." in page()
+
+    review(ticket_id, 409, decision="approve")
+    review(ticket_id, decision="approve", send_anyway=True)
+    assert [r["override"] for r in ticket(ticket_id)["reviews"]] == ["send_anyway"]
+
+
+@pytest.mark.db
+def test_a_draft_that_passed_needs_no_override(model, resend):
+    ticket_id = receive()["ticket"]  # the default fake checker passes every reply
+    assert "send_anyway" not in page()
+    review(ticket_id, decision="approve")
+    assert [r["override"] for r in ticket(ticket_id)["reviews"]] == [None]
+
+
+@pytest.mark.db
+def test_the_review_form_carries_send_anyway(model, resend):
+    check_with(model, UNSUPPORTED_DRAFT)
+    ticket_id = receive()["ticket"]
+    html = page()
+    latest = re.search(r'name="last_message_id" value="(\d+)"', html).group(1)
+    response = client.post(f"/review/{ticket_id}", auth=REVIEWER, follow_redirects=False, data={
+        "decision": "approve", "csrf_token": token_for(ticket_id, html), "last_message_id": latest,
+        "send_anyway": "true"})
+    assert response.status_code == 303
+    assert [r["override"] for r in ticket(ticket_id)["reviews"]] == ["send_anyway"]

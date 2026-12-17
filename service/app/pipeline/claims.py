@@ -318,6 +318,16 @@ def verify(items: list[Item], articles: list[RetrievedArticle], reply: str, owne
     return claims, covered
 
 
+def blocks_sending(stored: dict[str, Any] | None) -> bool:
+    """Whether a stored check (ClaimCheck.to_json) stops a reply going out as it is: a failed check or an
+    unsupported claim. None (no check, e.g. a ticket from before Part O) blocks nothing."""
+    if not stored:
+        return False
+    return stored.get("failure") is not None or any(
+        c["kind"] == "claim" and not c["supported"] for c in stored.get("claims", [])
+    )
+
+
 def failure_detail(reason: str) -> str:
     """The FAILURES detail for a ModelCallFailed reason (app/llm/anthropic_backend.py words them)."""
     if reason == "timeout":

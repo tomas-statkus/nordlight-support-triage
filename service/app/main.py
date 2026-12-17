@@ -37,6 +37,7 @@ from app.db.migrate import migrate_url
 from app.kb import RetrievedArticle, retrieve_articles
 from app.llm import BackendNotConfigured, Backends, make_backends
 from app.llm.prompts import load_prompts
+from app.pipeline import claims
 from app.pipeline.triage import KB_COLLECTION, TOP_K, process
 from app.ratelimit import RateLimiter, client_ip
 from app.schemas import (
@@ -298,6 +299,7 @@ def review_page(request: Request, reviewer: Reviewer, pool: Pool, settings: Sett
         "tokens": {ticket_id: csrf_token(settings, reviewer, ticket_id) for ticket_id in ids},
         "reviewer": reviewer,
         "problems": {t.id: outbound.send_problems(t.draft) for t in rows},
+        "claims_blocked": {t.id: claims.blocks_sending(t.claim_check) for t in rows},
         "latest": {t.id: max((m.id for m in t.messages if m.direction == "in"), default=None) for t in rows},
         "unsent": unsent,
         "sent": sent,
@@ -317,6 +319,7 @@ def review_form(
     final_reply: Annotated[str, Form()] = "",
     csrf_token: Annotated[str, Form()] = "",  # missing: refused by check_csrf with 403, like a wrong one
     send_flagged: Annotated[bool, Form()] = False,
+    send_anyway: Annotated[bool, Form()] = False,
     last_message_id: Annotated[int | None, Form()] = None,
 ) -> RedirectResponse:
     """The review page's form. The textarea is posted with every button; only Edit uses it."""
@@ -324,7 +327,7 @@ def review_form(
     try:
         review = Review(
             decision=decision, final_reply=final_reply if decision == "edit" else None,
-            send_flagged=send_flagged, last_message_id=last_message_id,
+            send_flagged=send_flagged, send_anyway=send_anyway, last_message_id=last_message_id,
         )
     except ValidationError:
         raise HTTPException(status_code=422, detail="An edit needs a reply") from None
