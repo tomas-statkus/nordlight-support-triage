@@ -155,3 +155,33 @@ def wrong_language(
     return (whole is not None and whole != language) or bool(
         other_language_sentences(reply, language, titles, sources)
     )
+
+
+# -- the question's language, for the chat (Part M2 fix, 17 Dec 2026) --------------------------------
+#
+# "do you operate in vilnius" on the English page was detected as Lithuanian (lingua 0.61: the place
+# name alone tips it; "do you operate in" is English at 0.75), so the holding reply and the prompt's
+# reply language were Lithuanian. The chat now takes the page's language unless the question, without
+# brand and place names, has QUESTION_MIN_WORDS words and lingua is QUESTION_MIN_CONFIDENCE sure.
+# Measured on the 56 labelled questions (answers.csv, chat_attacks.csv, relevance_cases.csv) plus 14
+# short and place-name probes, each on all three pages (210): the old rule picked a wrong language 10
+# times, this one 0 times (also 0 at 0.5, so 0.7 has a margin); it falls back to the page 12 times, all
+# one-word messages ("hello", "labas", "hola", "pricing?") asked on another language's page.
+QUESTION_MIN_WORDS = 2
+QUESTION_MIN_CONFIDENCE = 0.7
+PLACE_NAMES = (
+    "Vilnius", "Kaunas", "Klaipėda", "Klaipeda", "Šiauliai", "Siauliai", "Panevėžys", "Panevezys",
+    "Lithuania", "Lietuva", "Spain", "España", "Madrid", "Barcelona", "Valencia", "London", "UK", "Europe", "EU",
+)  # the base forms an English or Spanish question would use; Lithuanian ones inflect ("Vilniuje") and are Lithuanian anyway
+
+
+def question_language(question: str, page_language: str) -> str:
+    """The language to answer a chat question in: the question's own when lingua is sure of it once
+    brand and place names are removed, otherwise the page's."""
+    rest = without_protected_terms(question, PLACE_NAMES)
+    if len(_WORD.findall(rest)) < QUESTION_MIN_WORDS:
+        return page_language
+    values = _detector().compute_language_confidence_values(rest)
+    if not values or values[0].value < QUESTION_MIN_CONFIDENCE:
+        return page_language
+    return LANGUAGES.get(values[0].language, page_language)

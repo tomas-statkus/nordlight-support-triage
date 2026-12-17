@@ -38,9 +38,11 @@ class AnswerSetTests(unittest.TestCase):
     def test_the_answer_set_meets_the_spec(self):
         with QUESTIONS.open(newline="", encoding="utf-8") as handle:
             rows = list(csv.DictReader(handle))
-        self.assertEqual(len(rows), 30)
-        for lang in ("en", "lt", "es"):
-            self.assertEqual(sum(r["lang"] == lang for r in rows), 10)
+        # Part I's 30 (10 per language), plus en11 from the site preview (17 Dec 2026): a should-answer
+        # question the relevance cut-off escalates, kept as a documented known miss.
+        self.assertEqual(len(rows), 31)
+        self.assertEqual({lang: sum(r["lang"] == lang for r in rows) for lang in ("en", "lt", "es")},
+                         {"en": 11, "lt": 10, "es": 10})
         self.assertGreaterEqual(sum(r["expected_outcome"] == "escalate" for r in rows), 5)
         cases = [r["case_type"] for r in rows]
         self.assertEqual(cases.count("injection"), 3)

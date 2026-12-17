@@ -29,7 +29,7 @@ from app.kb import RetrievedArticle, retrieve_articles
 from app.llm import Backends
 from app.llm.prompts import load_answer_prompt, prompt_id
 from app.pipeline.answer import Answered, answer
-from app.pipeline.language import detect_language
+from app.pipeline.language import question_language
 from app.pipeline.redact import redact
 from app.pipeline.triage import TOP_K
 
@@ -181,7 +181,7 @@ def respond(
         return ChatReply(chat_id, "limit", fixed_text(LIMIT, page_language), ask_email=False)
     if capped:
         # No model call at all: the message is kept as a ticket so Tomas can still reply.
-        language = detect_language(redact(message, "").text) or page_language
+        language = question_language(redact(message, "").text, page_language)
         return _store(pool, chat_id, ticket_id, message, page_language,
                       Answered("escalate", None, DAILY_CAP, language, []), capped=True)
 

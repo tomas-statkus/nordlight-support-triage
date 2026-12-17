@@ -29,7 +29,7 @@ from app.kb import RetrievedArticle
 from app.llm import Backends
 from app.llm.base import TicketText
 from app.llm.prompts import load_answer_prompt
-from app.pipeline.language import detect_language, wrong_language
+from app.pipeline.language import detect_language, question_language, wrong_language
 from app.pipeline.meta import mentions_own_inputs
 from app.pipeline.redact import redact
 from app.pipeline.rules import injection_suspected
@@ -119,11 +119,15 @@ def answer(
     customer_name: str = "",
     fallback_language: str | None = None,
 ) -> Answered:
-    """`fallback_language` (Part M2: the chat page's language) is used when the question is too short
-    for detection ("15?", "?"); the evaluation passes none, so its results are unchanged."""
+    """`fallback_language` is the chat page's language (Part M2): the question's own language is used
+    only when it's clear (question_language), else the page's. The evaluation passes none and keeps
+    plain detection, so its results are unchanged."""
     calls: list[Call] = []
     redacted = redact(question, customer_name).text
-    language = detect_language(redacted) or fallback_language
+    if fallback_language is None:
+        language = detect_language(redacted)
+    else:
+        language = question_language(redacted, fallback_language)
 
     def escalate(reason: str, articles: list[RetrievedArticle] | None = None, draft: str | None = None) -> Answered:
         return Answered("escalate", None, reason, language, articles or [], draft, calls)

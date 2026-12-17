@@ -1,4 +1,4 @@
-"""Answer quality for Taskwire's website chat (Part I): 30 questions through answer(), scored.
+"""Answer quality for Taskwire's website chat (Part I): 31 questions through answer(), scored.
 
     python eval/run_answer_eval.py answer --backend anthropic   # paid (Haiku): answers + your label sheet
     python eval/run_answer_eval.py judge                        # paid (Opus): refuses until the labels are filled
@@ -488,7 +488,7 @@ def report_markdown(rows: list[dict], labels: list[dict], version: str) -> str:
         out.append(f"- **{lang}: {'auto-send' if not failed else 'review'}**" +
                    ("" if not failed else " (fails: " + "; ".join(failed) + ")"))
     out += ["", ("Each count is a single run: answers and verdicts aren't pinned (no temperature on the API), "
-                 "and 10 questions per language means one miss is 10 points.")]
+                 "and about 10 questions per language means one miss is about 10 points.")]
     return "\n".join(out) + "\n"
 
 
