@@ -50,7 +50,7 @@ def test_chat_turns_go_within_30_days_and_chat_tickets_within_12_months(conn):
     chat(conn, 200, email="old@example.com")  # turns deleted, ticket and conversation kept
     chat(conn, 364.5, email="older@example.com")  # everything deleted
 
-    assert retention.purge(conn) == retention.Purged(chat_turns=3, chat_tickets=1, chats=2)
+    assert retention.purge(conn) == retention.Purged(chat_turns=3, tickets=1, chats=2)
     assert count(conn, "chat_turns") == 1
     assert [e for (e,) in conn.execute("SELECT customer_email FROM tickets")] == ["old@example.com"]
     assert count(conn, "messages") == 1  # the kept ticket's conversation
@@ -96,3 +96,31 @@ def test_erase_deletes_every_chat_record_for_the_email_and_nothing_else(conn):
     assert erase(conn, " visitor@example.com ") == (2, 2)
     assert [e for (e,) in conn.execute("SELECT customer_email FROM tickets")] == ["someone.else@example.com"]
     assert count(conn, "chats") == 2 and count(conn, "chat_turns") == 2
+
+
+# -- Part N: email tickets ----------------------------------------------------------------------------------
+
+
+def email_ticket(conn, age_days, email):
+    (ticket,) = conn.execute(
+        f"""INSERT INTO tickets (channel, message, status, customer_email, created_at)
+            VALUES ('email', 'q', 'approved', %s, now() - interval '{age_days} days') RETURNING id""", (email,)
+    ).fetchone()
+    conn.execute("INSERT INTO messages (ticket_id, direction, text) VALUES (%s, 'in', 'q')", (ticket,))
+    conn.execute("INSERT INTO email_sends (ticket_id, to_email, subject, body) VALUES (%s, %s, 'Re: q', 'a')",
+                 (ticket, email))
+
+
+def test_email_tickets_go_within_12_months_with_their_thread_and_sent_replies(conn):
+    email_ticket(conn, 364.5, "old@example.com")  # its thread's newest message is from today
+    email_ticket(conn, 300, "recent@example.com")
+    assert retention.purge(conn).tickets == 1
+    assert [e for (e,) in conn.execute("SELECT to_email FROM email_sends")] == ["recent@example.com"]
+    assert count(conn, "messages") == 1
+
+
+def test_erase_covers_email_tickets_too(conn):
+    email_ticket(conn, 1, "Visitor@example.com")
+    chat(conn, 1, email="visitor@example.com")
+    assert erase(conn, "visitor@example.com") == (2, 1)
+    assert count(conn, "email_sends") == count(conn, "messages") == 0

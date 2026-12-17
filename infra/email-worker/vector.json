@@ -1,0 +1,9 @@
+{
+  "secret": "fictional-shared-secret-of-enough-length",
+  "timestamp": "1797500000",
+  "from": "rasa.test%40example.lt",
+  "to": "support%40taskwirehq.com",
+  "truncated": "0",
+  "raw": "From: Rasa Testaitė <rasa.test@example.lt>\r\nSubject: Klausimas\r\n\r\nAr galite padėti?\r\n",
+  "signature": "933122abb9a18b385acdcac3cfa37d959fe2321c6f384218ff23eb696f230cf2"
+}

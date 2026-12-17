@@ -8,7 +8,8 @@
 #
 # The zone only matters when the server is created (README "Part L": RegionalAllocationFailed).
 #
-# Prompts for the Anthropic key (nordlight-prod) and REVIEW_PASSWORD without echoing them, passes
+# Prompts for the Anthropic key (nordlight-prod), REVIEW_PASSWORD, the Resend key and the inbound email
+# secret without echoing them (enter the same values every time: each run writes all four), passes
 # them to Bicep through environment variables (main.bicepparam reads them; never a command-line
 # argument, a file or the deployment history: they are @secure() params), shows what-if, and only
 # deploys after you type y.
@@ -79,7 +80,11 @@ read -rsp "Anthropic API key (nordlight-prod workspace): " NORDLIGHT_ANTHROPIC_K
 read -rsp "REVIEW_PASSWORD (24+ characters): " NORDLIGHT_REVIEW_PASSWORD; echo
 [ -n "$NORDLIGHT_ANTHROPIC_KEY" ] || { echo "Empty Anthropic key" >&2; exit 1; }
 [ "${#NORDLIGHT_REVIEW_PASSWORD}" -ge 24 ] || { echo "REVIEW_PASSWORD must be 24+ characters: the URL is public and Basic auth has no rate limit yet" >&2; exit 1; }
-export NORDLIGHT_ANTHROPIC_KEY NORDLIGHT_REVIEW_PASSWORD
+# The email channel (Part N). The second must equal the email worker's secret of the same name.
+read -rsp "RESEND_API_KEY (sending-only, taskwirehq.com): " NORDLIGHT_RESEND_API_KEY; echo
+read -rsp "INBOUND_HMAC_SECRET (as in the email worker): " NORDLIGHT_INBOUND_HMAC_SECRET; echo
+email_secrets_guard "$NORDLIGHT_RESEND_API_KEY" "$NORDLIGHT_INBOUND_HMAC_SECRET" || exit 1
+export NORDLIGHT_ANTHROPIC_KEY NORDLIGHT_REVIEW_PASSWORD NORDLIGHT_RESEND_API_KEY NORDLIGHT_INBOUND_HMAC_SECRET
 
 args=(--resource-group "$RESOURCE_GROUP" --parameters main.bicepparam
       --parameters "apiImage=$api_image" "embedImage=$embed_image")

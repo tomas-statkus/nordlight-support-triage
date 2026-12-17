@@ -1,0 +1,19 @@
+// The Email Worker for support@taskwirehq.com (Part N; README "Email"). Separate from the site's Worker
+// (tight-frost-9f53, in the taskwire-site repo). No route and no workers.dev address: only Cloudflare
+// Email Routing can call it, through the support@ rule set in the dashboard.
+//
+// Two secrets, never in this file:
+//   npx wrangler@4.173.1 secret put INBOUND_HMAC_SECRET   (the value given to infra/deploy.sh)
+//   npx wrangler@4.173.1 secret put FORWARD_TO            (a verified Email Routing destination)
+{
+  "name": "taskwire-support-email",
+  "main": "index.js",
+  "compatibility_date": "2026-11-08",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "vars": {
+    "API_URL": "https://api.redhill-6f88cf7b.northeurope.azurecontainerapps.io",
+    "FORMSPREE_URL": "https://formspree.io/f/mvkrregv"
+  }
+}

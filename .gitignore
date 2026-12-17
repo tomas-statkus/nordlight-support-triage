@@ -7,3 +7,6 @@ CLAUDE.local.md
 # Part K: the evaluation gate's run outputs (CI uploads them as an artifact)
 eval/results/gate_*.csv
 eval/results/answers_gate*.csv
+# wrangler's local cache and local secrets (Part N, infra/email-worker)
+.wrangler/
+.dev.vars

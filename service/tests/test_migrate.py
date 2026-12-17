@@ -73,7 +73,8 @@ SCHEMA = """SELECT table_name, column_name, data_type, udt_name, is_nullable, co
 
 @pytest.mark.db
 def test_running_twice_changes_nothing(database_url):
-    assert migrate_url(database_url) == ["001_init.sql", "002_ticket_calls.sql", "003_fulltext.sql", "004_chat.sql"]
+    assert migrate_url(database_url) == ["001_init.sql", "002_ticket_calls.sql", "003_fulltext.sql", "004_chat.sql",
+                                          "005_email.sql"]
     with connect(database_url) as conn:
         before = conn.execute(SCHEMA).fetchall()
 
@@ -85,6 +86,7 @@ def test_running_twice_changes_nothing(database_url):
             (2, "002_ticket_calls.sql"),
             (3, "003_fulltext.sql"),
             (4, "004_chat.sql"),
+            (5, "005_email.sql"),
         ]
 
 

@@ -16,7 +16,7 @@ from app.db.roles import ensure_app_role
 pytestmark = pytest.mark.db
 
 PASSWORD = "test-only-" + uuid.uuid4().hex  # a throwaway role on the test server, not a secret
-APP_TABLES = ["chat_turns", "chats", "kb_articles", "kb_chunks", "messages", "reviews", "tickets"]
+APP_TABLES = ["chat_turns", "chats", "email_sends", "kb_articles", "kb_chunks", "messages", "reviews", "tickets"]
 
 
 @pytest.fixture
@@ -150,7 +150,7 @@ def test_the_init_container_command_migrates_then_ensures_the_role(role, databas
     finally:
         get_settings.cache_clear()
     out = capsys.readouterr().out
-    assert "4 applied" in out and f"app role {role} ensured" in out
+    assert "5 applied" in out and f"app role {role} ensured" in out
     assert migrate_url(make_conninfo(database_url, user=role, password=PASSWORD)) == []
 
 

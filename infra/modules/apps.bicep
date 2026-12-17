@@ -20,6 +20,11 @@ param appDbPassword string
 param anthropicApiKey string
 @secure()
 param reviewPassword string
+// The email channel (Part N): only the api's container references them.
+@secure()
+param resendApiKey string
+@secure()
+param inboundHmacSecret string
 param anthropicModel string
 param rotationId string
 
@@ -91,7 +96,8 @@ var secrets = [
   { name: 'migration-database-url', value: migrationDatabaseUrl }
   { name: 'app-db-password', value: appDbPassword }
   { name: 'review-password', value: reviewPassword }
-  // Part N adds the email webhook secret and SMTP password, with the code that reads them.
+  { name: 'resend-api-key', value: resendApiKey }
+  { name: 'inbound-hmac-secret', value: inboundHmacSecret }
 ]
 
 resource api 'Microsoft.App/containerApps@2025-01-01' = {
@@ -133,6 +139,8 @@ resource api 'Microsoft.App/containerApps@2025-01-01' = {
             { name: 'ANTHROPIC_API_KEY', secretRef: 'anthropic-api-key' }
             { name: 'DATABASE_URL', secretRef: 'database-url' }
             { name: 'REVIEW_PASSWORD', secretRef: 'review-password' }
+            { name: 'RESEND_API_KEY', secretRef: 'resend-api-key' }
+            { name: 'INBOUND_HMAC_SECRET', secretRef: 'inbound-hmac-secret' }
             { name: 'OLLAMA_URL', value: embedUrl }
             { name: 'OLLAMA_EMBED_MODEL', value: 'bge-m3' }
             { name: 'EXPOSE_DOCS', value: 'false' }

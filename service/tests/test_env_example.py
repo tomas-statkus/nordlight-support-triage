@@ -28,5 +28,5 @@ def test_env_example_has_no_unknown_names():
 
 def test_env_example_holds_no_secrets():
     values = dict(re.findall(r"^([A-Z_]+)=(.*)$", EXAMPLE.read_text(encoding="utf-8"), flags=re.MULTILINE))
-    secrets = {name: value for name, value in values.items() if ("KEY" in name or "PASSWORD" in name) and value}
+    secrets = {name: value for name, value in values.items() if any(w in name for w in ("KEY", "PASSWORD", "SECRET")) and value}
     assert secrets == {}

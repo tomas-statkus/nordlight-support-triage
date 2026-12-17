@@ -24,8 +24,10 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app import db
 from app.config import ENV_FILE
 from app.db.migrate import migrate_url
+from app.kb import Article, upsert_collection
 
 
 class _DbTestSettings(BaseSettings):
@@ -66,6 +68,34 @@ def database_url(admin_url: str) -> Iterator[str]:
 def migrated_url(database_url: str) -> str:
     migrate_url(database_url)
     return database_url
+
+
+TASKWIRE_KB = [
+    Article("06-how-a-project-works.md", "How a project works", "It starts with a free 15-minute call."),
+    Article("11-booking-a-call.md", "Booking a call", "Taskwire replies within 1 business day."),
+]
+
+
+@pytest.fixture(scope="session")
+def taskwire_pool(admin_url) -> Iterator:
+    """One migrated database with a small taskwire KB for the chat and email tests, emptied after each test: a database
+    per test cost about 0.12 s each, and the suite must stay under 10 s."""
+    name = f"nordlight_test_{uuid.uuid4().hex[:12]}"
+    with psycopg.connect(admin_url, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+    url = make_conninfo(admin_url, dbname=name)
+    try:
+        migrate_url(url)
+        with db.connect(url) as conn:
+            upsert_collection(conn, "taskwire", TASKWIRE_KB, lambda texts: [[0.1] * 1024 for _ in texts], "bge-m3")
+            conn.commit()
+        pool = db.make_pool(url)
+        pool.open()
+        yield pool
+        pool.close()
+    finally:
+        with psycopg.connect(admin_url, autocommit=True) as admin:
+            admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
 
 
 class RealNetworkCall(AssertionError):

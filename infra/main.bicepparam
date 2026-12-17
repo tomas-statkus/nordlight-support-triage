@@ -1,5 +1,5 @@
 // Non-secret parameters. The image tags are set by deploy.sh (--parameters overrides these);
-// the Anthropic key and review password are prompted for there and never written to a file.
+// the secrets below are prompted for there and never written to a file.
 using 'main.bicep'
 
 // The region every resource goes in; deploy.sh refuses a resource group elsewhere, so nothing splits.
@@ -16,3 +16,5 @@ param embedImage = 'ghcr.io/tomas-statkus/nordlight-embed:main'
 param anthropicModel = 'claude-haiku-5-5'
 param anthropicApiKey = readEnvironmentVariable('NORDLIGHT_ANTHROPIC_KEY', '')
 param reviewPassword = readEnvironmentVariable('NORDLIGHT_REVIEW_PASSWORD', '')
+param resendApiKey = readEnvironmentVariable('NORDLIGHT_RESEND_API_KEY', '')
+param inboundHmacSecret = readEnvironmentVariable('NORDLIGHT_INBOUND_HMAC_SECRET', '')

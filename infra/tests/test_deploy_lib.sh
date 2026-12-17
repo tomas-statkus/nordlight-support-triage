@@ -111,4 +111,21 @@ else
   echo "FAIL loop message: $message"; failures=$((failures + 1))
 fi
 
+# email_secrets_guard (Part N): a paste into the wrong prompt is refused, and the value is never printed.
+HMAC="$(printf 'a%.0s' {1..64})"  # fictional
+expect_secrets() {
+  local want="$1" what="$2" got
+  message="$(email_secrets_guard "$3" "$4" 2>&1)"
+  got=$?
+  if [ "$got" = "$want" ] && [[ -z "$4" || "$message" != *"$4"* ]] && [[ -z "$3" || "$message" != *"$3"* ]]; then
+    echo "ok   $what"
+  else
+    echo "FAIL $what: status $got, want $want"; failures=$((failures + 1))
+  fi
+}
+expect_secrets 0 "both email secrets look right"          "re_fictional" "$HMAC"
+expect_secrets 1 "an empty Resend key is refused"         ""             "$HMAC"
+expect_secrets 1 "the two pasted the wrong way round"     "$HMAC"        "re_fictional"
+expect_secrets 1 "a short shared secret is refused"       "re_fictional" "abc123"
+
 [ "$failures" = 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }
