@@ -244,6 +244,8 @@ def _store(
         )
     # IDs, outcome and reason only: never the question or the reply (app/log.py).
     logger.info("chat %s: outcome=%s reason=%s ticket=%s", chat_id, result.outcome, result.reason, ticket_id)
+    if result.claim_check is not None:
+        logger.info("claim check chat %s: %s", chat_id, result.claim_check.log_fields())
     return ChatReply(chat_id, kind, reply, ask_email=ticket_id is not None)
 
 

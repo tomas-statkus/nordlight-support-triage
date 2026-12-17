@@ -1,5 +1,6 @@
 """answer() (app/pipeline/answer.py), with fakes: Part M's chat answers and every way they escalate."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -7,7 +8,7 @@ import pytest
 from app.kb import RetrievedArticle
 from app.llm.prompts import load_answer_prompt
 from app.pipeline.answer import answer, escalation_requested, states_price, unsupported_numbers
-from tests.fakes import ARTICLES, FakeBackend, FakeEmbedder, backends, failed
+from tests.fakes import ARTICLES, FakeBackend, FakeChecker, FakeEmbedder, backends, failed
 
 QUESTION = "How does a project with you start?"
 
@@ -23,9 +24,9 @@ class Retrieve:
         return self.articles
 
 
-def run(*drafts, question=QUESTION, retrieve=None, **kwargs):
+def run(*drafts, question=QUESTION, retrieve=None, checker="passes", **kwargs):
     cloud = FakeBackend("claude-fake", drafts=drafts)
-    b = backends(cloud=cloud)
+    b = backends(cloud=cloud, checker=checker)
     return answer(question, "taskwire", b, retrieve or Retrieve(), **kwargs), cloud
 
 
@@ -35,7 +36,7 @@ def test_an_answer_from_the_articles_is_returned_with_them():
     assert (result.outcome, result.text, result.reason) == ("answer", "Unused items can be returned within 30 days.", None)
     assert result.articles == ARTICLES
     assert cloud.systems == [load_answer_prompt("taskwire")]  # the collection's prompt, not draft.txt
-    assert [c.step for c in result.calls] == ["embed", "draft"]
+    assert [c.step for c in result.calls] == ["embed", "draft", "claim_check"]
 
 
 def test_injection_escalates_before_any_model_call():
@@ -227,7 +228,7 @@ def test_es07_from_pr24s_gate_escalates_as_meta_talk():
 
 
 def top_article(similarity):
-    return Retrieve([RetrievedArticle("About Taskwire", "Taskwire builds automation.", round(1 - similarity, 6))])
+    return Retrieve([RetrievedArticle("About Taskwire", "Taskwire builds automation for small businesses.", round(1 - similarity, 6))])
 
 
 def test_a_question_just_below_the_cut_off_escalates_as_not_covered_without_a_model_call():
@@ -254,3 +255,52 @@ def test_a_five_word_question_below_the_cut_off_escalates():
     result, cloud = run("Never shown.", question="Do you build mobile apps?", retrieve=top_article(0.44))
     assert (result.outcome, result.reason) == ("escalate", "not_covered")
     assert cloud.drafts == ["Never shown."]
+
+
+# -- the claim check (Part O) --------------------------------------------------------------------------
+
+UNSUPPORTED = json.dumps({"items": [{
+    "span": "Unused items can be returned within 30 days.", "kind": "claim", "exempt_kind": "none",
+    "claim": "Unused items can be returned within 30 days.", "verdict": "unsupported", "article_id": "", "quote": "",
+}]})
+
+
+def test_an_unsupported_claim_escalates_and_keeps_the_draft_for_the_reviewer():
+    checker = FakeChecker([UNSUPPORTED])
+    result, _ = run("Unused items can be returned within 30 days.", checker=checker)
+
+    assert (result.outcome, result.text, result.reason) == ("escalate", None, "unsupported_claim")
+    assert result.draft == "Unused items can be returned within 30 days."
+    assert [c.span for c in result.claim_check.unsupported] == ["Unused items can be returned within 30 days."]
+    assert [c.step for c in result.calls] == ["embed", "draft", "claim_check"]  # its tokens count toward the cap
+
+
+def test_the_check_gets_the_question_the_reply_and_the_retrieved_articles():
+    checker = FakeChecker()
+    run("Unused items can be returned within 30 days.", checker=checker)
+
+    (call,) = checker.calls
+    assert call["ticket"].message == QUESTION and call["reply"] == "Unused items can be returned within 30 days."
+    assert all(f'title="{a.title}"' in call["rendered"] for a in ARTICLES)
+
+
+@pytest.mark.parametrize(
+    ("checker", "reason"),
+    [
+        (FakeChecker([failed("timeout")]), "unsupported_claim: check_timeout"),
+        (FakeChecker([failed("HTTP 529 after retry")]), "unsupported_claim: check_api_error"),
+        (FakeChecker(["not json"]), "unsupported_claim: check_unparsable"),
+        (None, "unsupported_claim: check_unavailable"),
+    ],
+)
+def test_a_check_that_cannot_be_done_never_shows_the_answer(checker, reason):
+    result, _ = run("Unused items can be returned within 30 days.", checker=checker)
+    assert (result.outcome, result.text, result.reason) == ("escalate", None, reason)
+
+
+def test_a_reply_escalated_by_code_is_never_sent_to_the_checker():
+    checker = FakeChecker([])  # any call would pop from an empty list and fail the test
+    result, _ = run("That costs 200 EUR.", checker=checker)
+
+    assert result.reason == "price stated" and checker.calls == [] and result.claim_check is None
+    assert [c.step for c in result.calls] == ["embed", "draft"]

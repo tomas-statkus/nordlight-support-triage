@@ -13,6 +13,9 @@ an escalation with the reason, for a person. It reuses the ticket pipeline's ste
    or itself (meta_talk), a price in the text, a number found in no retrieved article
    (unsupported_number, Part M2), or a reply confidently in another language than the question
    (wrong_language) escalates.
+6. The claim check (Part O, app/pipeline/claims.py), last, on an answer that passed everything else, so
+   it costs nothing when the reply is escalated anyway: a claim no retrieved article states, or a check
+   that couldn't be done, escalates as unsupported_claim (with the failure's detail).
 
 No classifier: the v3 classify prompt is Nordlight's (its categories and hash are fixed), and a
 chat question either has an answer in the articles or goes to a person.
@@ -29,6 +32,7 @@ from app.kb import RetrievedArticle
 from app.llm import Backends
 from app.llm.base import TicketText
 from app.llm.prompts import load_answer_prompt
+from app.pipeline.claims import ClaimCheck, check_reply
 from app.pipeline.language import detect_language, question_language, wrong_language
 from app.pipeline.meta import mentions_own_inputs
 from app.pipeline.redact import redact
@@ -108,6 +112,7 @@ class Answered:
     articles: list[RetrievedArticle]
     draft: str | None = None  # the model's raw reply, kept even when escalated (for review and evaluation)
     calls: list[Call] = field(default_factory=list)
+    claim_check: ClaimCheck | None = None  # None: the reply never got as far as the check
 
 
 def answer(
@@ -129,8 +134,11 @@ def answer(
     else:
         language = question_language(redacted, fallback_language)
 
-    def escalate(reason: str, articles: list[RetrievedArticle] | None = None, draft: str | None = None) -> Answered:
-        return Answered("escalate", None, reason, language, articles or [], draft, calls)
+    def escalate(
+        reason: str, articles: list[RetrievedArticle] | None = None, draft: str | None = None,
+        checked: ClaimCheck | None = None,
+    ) -> Answered:
+        return Answered("escalate", None, reason, language, articles or [], draft, calls, checked)
 
     if injection_suspected(question):
         return escalate("possible prompt injection")
@@ -172,4 +180,10 @@ def answer(
     # a short reply or one full of names has none.
     if wrong_language(result.text, language, [a.title for a in articles], [a.body for a in articles]):
         return escalate(WRONG_LANGUAGE, articles, result.text)
-    return Answered("answer", result.text.strip(), None, language, articles, result.text, calls)
+    checked = check_reply(backends.checker, TicketText(customer_name, None, question, language), result.text,
+                          articles, collection)
+    if checked.stats is not None:
+        calls.append(Call.of("claim_check", checked.stats))
+    if not checked.passed:
+        return escalate(checked.reason, articles, result.text, checked)
+    return Answered("answer", result.text.strip(), None, language, articles, result.text, calls, checked)
