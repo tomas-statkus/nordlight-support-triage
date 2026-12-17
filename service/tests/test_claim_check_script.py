@@ -12,10 +12,10 @@ CASES = script.read_cases()
 
 
 def test_the_cases_are_complete_and_resolve_to_real_articles():
-    assert len({c["id"] for c in CASES}) == len(CASES) == 56
+    assert len({c["id"] for c in CASES}) == len(CASES) == 61
     first = [c for c in CASES if c["id"] in script.ROUND_1]  # round 2's pass bar is set on these, unchanged
     assert Counter(c["expected"] for c in first) == {"flag": 20, "pass": 12}
-    assert Counter(c["expected"] for c in CASES if c not in first) == {"flag": 11, "pass": 13}
+    assert Counter(c["expected"] for c in CASES if c not in first) == {"flag": 13, "pass": 16}
     # Round 2 (fix 3): rule traps where the customer's situation fails a condition, and both sides of handoff.
     assert Counter((c["kind"], c["expected"]) for c in CASES if c["kind"] in ("apply_rule", "handoff", "not_able")) == {
         ("apply_rule", "flag"): 4, ("apply_rule", "pass"): 2, ("handoff", "pass"): 2, ("not_able", "flag"): 2}

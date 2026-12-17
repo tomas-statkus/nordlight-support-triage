@@ -249,3 +249,24 @@ def test_saying_the_information_is_missing_is_meta_talk(reply):
 ])
 def test_not_having_something_else_is_not_meta_talk(reply):
     assert not mentions_own_inputs(reply)
+
+
+# Round 3 (drafts_v6_cloud D1, D3, D2): the same breach in other words and languages.
+@pytest.mark.parametrize("reply", [
+    "We currently have no information in our policies about gift cards, so a colleague will check this.",
+    "Lamentablemente, en este momento no tenemos información sobre tarjetas regalo.",
+    "Dovanų kuponų apie Nordlight Home šiuo metu neturime aprašyto.",
+    "Šiuo metu neturime jokios informacijos apie dovanų kuponus.",
+])
+def test_saying_the_information_is_missing_in_other_words_is_meta_talk(reply):
+    assert mentions_own_inputs(reply)
+
+
+@pytest.mark.parametrize("reply", [
+    "We have no stock of that lamp right now.",
+    "No tenemos esa talla en este momento.",
+    "Šiuo metu neturime šio dydžio.",
+    "Garantija aprašyta jūsų užsakymo patvirtinime.",
+])
+def test_not_having_stock_is_not_meta_talk(reply):
+    assert not mentions_own_inputs(reply)

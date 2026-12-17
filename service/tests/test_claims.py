@@ -379,3 +379,13 @@ def test_handoff_and_apology_are_exempt_kinds(kind):
     claims, _ = verify([item(span, kind="exempt", exempt_kind=kind, verdict="unsupported", article_id="")],
                        ARTICLES, span, TASKWIRE)
     assert claims[0].kind == "exempt" and claims[0].exemption_dropped is None
+
+
+def test_a_lead_in_may_be_exempt_only_when_short():
+    """Round 3: "A project works in three steps." is a lead-in; a longer "lead-in" is verified like a claim."""
+    short = item("What we can tell you is how a project works.", kind="exempt", exempt_kind="lead_in",
+                 verdict="unsupported", article_id="")
+    long_span = "What we can tell you is how a project works for every client in every country we serve today."
+    long = item(long_span, kind="exempt", exempt_kind="lead_in", verdict="unsupported", article_id="")
+    claims, _ = verify([short, long], ARTICLES, short.span + " " + long_span, TASKWIRE)
+    assert [(c.kind, c.exemption_dropped) for c in claims] == [("exempt", None), ("claim", "exempt_too_long")]

@@ -68,9 +68,13 @@ RULES_ID, RULES_TITLE = "R1", "Standing rules"
 
 # handoff: "we can't confirm X; a colleague will check" (not "we aren't able to do X", a claim).
 # apology: sympathy that states nothing about the business ("We're sorry to hear that").
+# lead_in: announces a topic and states nothing about what the business does ("A project works in three
+# steps."); "Yes, we can help" is a claim. Code allows at most MAX_LEAD_IN_WORDS words.
 ExemptKind = Literal[
-    "none", "greeting", "thanks", "apology", "sign_off", "booking_link", "reply_promise", "handoff", "question_back"
+    "none", "greeting", "thanks", "apology", "sign_off", "booking_link", "reply_promise", "handoff", "question_back",
+    "lead_in",
 ]
+MAX_LEAD_IN_WORDS = 12
 
 
 class Item(BaseModel):
@@ -281,11 +285,13 @@ def numbers_in(*texts: str | None) -> set[str]:
     return set().union(*(_DIGITS.findall(t) for t in texts if t))
 
 
-def exemption_problem(span: str, owner: Brand, customer_numbers: set[str] = frozenset()) -> str | None:
+def exemption_problem(
+    span: str, owner: Brand, customer_numbers: set[str] = frozenset(), exempt_kind: str = ""
+) -> str | None:
     """Why an "exempt" sentence can't be exempt, or None. Exempt sentences are short and carry no facts:
     a number (other than the brand's reply-time promise or one the customer gave, such as their order
     number) or a link (other than the brand's own) is a fact to check, whatever the model called it."""
-    if len(span.split()) > MAX_EXEMPT_WORDS:
+    if len(span.split()) > (MAX_LEAD_IN_WORDS if exempt_kind == "lead_in" else MAX_EXEMPT_WORDS):
         return "exempt_too_long"
     allowed_links = {_bare_link(link) for link in owner.links}
     if any(_bare_link(url) not in allowed_links for url in _URL.findall(span)):
@@ -332,7 +338,9 @@ def verify(
     by_id = article_ids(articles, rules)
     claims = []
     for item in items:
-        dropped = exemption_problem(item.span, owner, customer_numbers) if item.kind == "exempt" else None
+        dropped = (
+            exemption_problem(item.span, owner, customer_numbers, item.exempt_kind) if item.kind == "exempt" else None
+        )
         kind = "claim" if item.kind == "claim" or dropped else "exempt"
         problem = _quote_problem(item, by_id) if kind == "claim" else None
         article = by_id.get(item.article_id.strip())

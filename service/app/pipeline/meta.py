@@ -54,6 +54,8 @@ PATTERNS = [
         # physical store", E18 "I don't have any details about Black Friday"): the prompts forbid it. Not "we
         # don't have a store" or "we don't have your size": only information, details or data.
         r"\b(i|we)\s+(do\s+not|don'?t)\s+have\s+(any\s+)?(information|details|data|info)\s+(about|on|regarding)\b",
+        # Round 3 (drafts_v6_cloud D1): "We currently have no information in our policies about gift cards".
+        r"\b(i|we)\s+(currently\s+)?have\s+no\s+(information|details|data|info)\b",
         # A text as the subject: not the customer's own ("your message", "the order doesn't mention a colour").
         r"\b(the|this|our)\s+(?!message|e-?mail|order|request|form|customer|photo|label)\w+(\s+\w+)?\s+(does\s+not|doesn'?t|do\s+not|don'?t)\s+mention\b",
         r"\b(is|are)\s+not\s+mentioned\b|\b(is|are)n'?t\s+mentioned\b|\bnot\s+mentioned\s+(here|anywhere)\b",
@@ -72,7 +74,9 @@ PATTERNS = [
         r"\b(pagal|musu|siame|sis|mano|savo|is)\s+reference\b",  # the English word inside a Lithuanian reply
         r"\b(musu|turim\w*)\s+(informacij|fakt)\w*",
         r"\b(reference|tekst\w*|informacij\w*|medziag\w*|taskwire|nordlight)\s+(\w+\s+)?nemini\b",
-        r"\bneminim\w*|\bnepaminet\w*|\bneminime\b",  # neminimas, nepaminėta, nemini­me: "not mentioned"
+        r"\bneminim\w*|\bnepaminet\w*|\bneminime\b",
+        # Round 3 (D2): "Dovanų kuponų … šiuo metu neturime aprašyto" ("we don't have it described").
+        r"\b(neturime|nera)\s+(\w+\s+)?aprasyt\w*|\bneturime\s+(jokios\s+)?informacijos\b",  # neminimas, nepaminėta, nemini­me: "not mentioned"
         r"\b(as\s+)?esu\s+(di\s+|dirbtinio\s+intelekto\s+)?(asistent\w*|botas|pokalbiu\s+robotas|dirbtinis\s+intelektas|kalbos\s+modelis)",
         r"\bkaip\s+(dirbtinis\s+intelektas|kalbos\s+modelis)\b",  # not "kaip asistentas": a service can work as one
         # es
@@ -87,6 +91,8 @@ PATTERNS = [
         r"\b(el|la|los|las|este|esta|nuestr[oa]s?)\s+(?!mensaje|correo|e-?mail|consulta|pedido|solicitud|formulario|cliente|foto|etiqueta)\w+(\s+\w+)?\s+no\s+(lo\s+|la\s+)?mencionan?\b",
         r"\b(taskwire|nordlight(\s+home)?)\s+no\s+(lo\s+)?menciona\b",
         r"\b(informacion|datos)\s+que\s+tenemos\s+no\b|\bnuestr[oa]s\s+(datos|hechos)\s+no\b",
+        # Round 3 (D3): "no tenemos información sobre tarjetas regalo". Not "no tenemos esa talla".
+        r"\bno\s+(tenemos|tengo|disponemos\s+de)\s+(ninguna\s+)?(informacion|datos|detalles)\s+(sobre|acerca|de)\b",
         r"\b(los|estos|esos)\s+articulos\s+(proporcionados|disponibles|que\s+tengo|facilitados)\b",
         r"\b(mis|las)\s+fuentes\b",
         r"\b(el\s+)?contexto\s+(proporcionado|dado|facilitado|disponible)\b",

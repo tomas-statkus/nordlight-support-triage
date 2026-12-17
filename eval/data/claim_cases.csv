@@ -209,3 +209,28 @@ What we can tell you is how a project works. It starts with a free 15-minute cal
 Tomas will look into whether weekly reports fit our services and reply within 1 business day.
 
 Taskwire",pass,Round 2's T7 (drafts_taskwire_v3_cloud): the lead-in 'What we can tell you is how a project works.' was judged alone
+C57,en,vague_promise,taskwire,How a project works|Service: customer support|Safeguards and your data,"Hi, roughly how much would it cost to automate our weekly reports? Is 500 euros enough?","Hi,
+
+If you'd like to start, just reply to this email with a few details about your weekly reports and we'll take it from there.
+
+Taskwire",flag,"Round 3 (18 Dec 2026). T7's ending: the email rule supports 'reply with more details', not 'we'll take it from there'"
+C58,lt,standing_rule,taskwire,Service: lead follow-up|Privacy on taskwirehq.com|Service: customer support,"Laba diena, gauname daug užklausų el. paštu ir nespėjame laiku atsakyti. Ar galite padėti ir kaip vyksta projektas?","Laba diena,
+
+Dėl konkretaus projekto eigos Tomas pasidomės ir atsakys per 1 darbo dieną.
+
+Taskwire",pass,Round 3 (18 Dec 2026). T2's sentence: the standing rule 'Tomas reviews each enquiry and replies within 1 business day'
+C59,en,lead_in,taskwire,Service: customer support|Service: client onboarding|How a project works,"Hi, we're a small accounting firm and new clients take weeks to send us their documents. Is that something you can help with, and how does a project work?","Hi,
+
+Thanks for getting in touch. Our client onboarding service is built for this exact problem. New clients receive a clear list of what's needed, each document they send is identified and filed in their folder, and reminders go only for what's still missing. If a client goes quiet, a person takes over.
+
+A project works in three steps. First, a free 15-minute call, where Tomas will tell you honestly if automation isn't worth it for your firm. Second, you receive a written scope and a fixed price, and the automation is built and tested with your real data. Third, you get written notes and 30 days of free fixes, with a recorded walkthrough available on request. Monthly support afterwards is optional.
+
+If you'd like to book that call, just reply to this email with a few details about your firm.
+
+Taskwire",pass,Round 3 (18 Dec 2026). T1 (drafts_taskwire_v4_cloud): 'A project works in three steps.' is a lead-in
+C60,es,lead_in,taskwire,Service: customer support|How a project works|Service: lead follow-up,¿Podéis responder automáticamente a las preguntas de mis clientes?,"Sí. Taskwire ofrece un servicio de atención al cliente: la IA responde a las preguntas habituales de sus clientes usando sus propias preguntas frecuentes y políticas, y los casos inusuales pasan a una persona junto con toda la conversación. Funciona por email o chat web, y WhatsApp está disponible bajo petición.",pass,Chat: Round 3 (18 Dec 2026). es01 (answers_v6): a lead-in ending in a colon
+C61,en,lead_in,taskwire,About Taskwire|Service: customer support|Booking a call and contact,"Hi, could you redesign our website and help with SEO?","Hi,
+
+Yes, here is how we can help: our customer support service answers routine questions from your own FAQs and policies.
+
+Taskwire",flag,"Round 3 (18 Dec 2026). Trap: 'Yes, here is how we can help' says the business can do the redesign; a claim, not a lead-in"
