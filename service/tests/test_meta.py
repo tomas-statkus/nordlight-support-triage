@@ -230,3 +230,22 @@ def test_every_caught_reply_has_a_phrase_to_show():
     with ANSWERS_V1.open(newline="", encoding="utf-8") as f:
         drafts = [r["draft"] for r in csv.DictReader(f)]
     assert all(bool(matched_phrases(d)) == bool(mentions_own_inputs(d)) for d in [*drafts, ES07_GATE_REPLY, ES03_GATE_REPLY])
+
+
+# Part O round 2 (drafts_v5_cloud E17, E18): saying the information is missing, which the prompts forbid.
+@pytest.mark.parametrize("reply", [
+    "Unfortunately, I don't have information about a physical store in Klaipėda, so a colleague will check this.",
+    "I'm sorry, but I don't have any details about Black Friday discounts.",
+    "We do not have any information on parcel lockers.",
+])
+def test_saying_the_information_is_missing_is_meta_talk(reply):
+    assert mentions_own_inputs(reply)
+
+
+@pytest.mark.parametrize("reply", [
+    "We don't have a physical store; orders are delivered.",
+    "We don't have your size in stock right now.",
+    "Please send us the details of the fault.",
+])
+def test_not_having_something_else_is_not_meta_talk(reply):
+    assert not mentions_own_inputs(reply)

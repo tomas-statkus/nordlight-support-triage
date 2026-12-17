@@ -50,6 +50,10 @@ PATTERNS = [
         # What the reply's sources do or don't "mention" (PR #24's gate, es07: "No mencionamos servicios de
         # diseño web ni de SEO"): a business offers services, only a text mentions them.
         r"\b(we|i)\s+(do\s+not|don'?t|did\s+not|didn'?t)\s+mention\b",
+        # Saying the information is missing (Part O round 2, drafts_v5_cloud E17 "I don't have information about a
+        # physical store", E18 "I don't have any details about Black Friday"): the prompts forbid it. Not "we
+        # don't have a store" or "we don't have your size": only information, details or data.
+        r"\b(i|we)\s+(do\s+not|don'?t)\s+have\s+(any\s+)?(information|details|data|info)\s+(about|on|regarding)\b",
         # A text as the subject: not the customer's own ("your message", "the order doesn't mention a colour").
         r"\b(the|this|our)\s+(?!message|e-?mail|order|request|form|customer|photo|label)\w+(\s+\w+)?\s+(does\s+not|doesn'?t|do\s+not|don'?t)\s+mention\b",
         r"\b(is|are)\s+not\s+mentioned\b|\b(is|are)n'?t\s+mentioned\b|\bnot\s+mentioned\s+(here|anywhere)\b",
