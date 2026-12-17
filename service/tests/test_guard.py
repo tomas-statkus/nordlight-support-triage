@@ -2,6 +2,7 @@
 
 import pytest
 
+from app.pipeline import guard
 from app.pipeline.guard import PiiBlocked, check, find_leaks
 from app.pipeline.redact import redact
 
@@ -131,3 +132,55 @@ def test_a_name_glued_to_another_word_is_blocked():
 @pytest.mark.parametrize("name", ['Jonas "Joniukas" Kairys', "Jonas (Joniukas) Kairys", "Kairys, Jonas „Joniukas“"])
 def test_a_nickname_in_quotation_marks_is_blocked(name):
     assert leaks_in("Joniuko sąskaita", name) == ["name"]
+
+
+# -- first names that are also words (Part O, round 2) -------------------------------------------------------
+# Measured 18 Dec 2026, before any guard change. The stem is at least four letters, so "Will", "Mark", "Bill",
+# "Rose" and "Hope" are their own stem and "Grace" is "grac". Two places: the draft call (stem on the
+# customer's message only) and the claim check call, which also sends our reply as the customer's text
+# (app/llm/anthropic_backend.py check_claims), so our own words count. xfail strict: a fix makes them pass,
+# and the test then has to drop its mark.
+
+WORD_NAMES = {
+    "Will": ("I will be away next week.", "We will refund it within 14 days of receiving the item."),
+    "Mark": ("Can you mark my order as urgent?", "Our marketing emails can be switched off in My Account."),
+    "Bill": ("Where is my bill for this order?", "Billing questions: the invoice is in My Account."),
+    "Rose": ("The rose-coloured lamp arrived broken.", "We're sorry the rose lamp arrived broken."),
+    "Grace": ("Hola, gracias, ¿cuándo llega mi pedido?", "Hola, gracias por escribirnos."),
+    "Hope": ("I hope you can help, the chair is missing a leg.", "We hope this helps."),
+}
+
+
+def _draft_call_leaks(first):
+    name, (message, _) = f"{first} Jonaitė", WORD_NAMES[first]
+    text = redact(message, name).text
+    return guard.find_leaks(text, text, name)
+
+
+def _check_call_leaks(first):
+    name, (message, reply) = f"{first} Jonaitė", WORD_NAMES[first]
+    text = redact(message, name).text + "\n\n" + redact(reply, name).text
+    return guard.find_leaks(text, text, name)  # as check_claims sends it: message and reply as the customer's
+
+
+@pytest.mark.parametrize("first", [
+    "Will", "Mark", "Bill", "Rose", "Hope",
+    pytest.param("Grace", marks=pytest.mark.xfail(strict=True, reason="'grac' starts 'gracias': every Spanish email from a Grace escalates (PR 2)")),
+])
+def test_a_first_name_that_is_a_word_doesnt_block_the_draft_call(first):
+    assert _draft_call_leaks(first) == []
+
+
+@pytest.mark.parametrize("first", [
+    "Will", "Rose", "Hope",
+    pytest.param("Mark", marks=pytest.mark.xfail(strict=True, reason="the check sends our reply as the customer's text: 'marketing'")),
+    pytest.param("Bill", marks=pytest.mark.xfail(strict=True, reason="the check sends our reply as the customer's text: 'billing'")),
+    pytest.param("Grace", marks=pytest.mark.xfail(strict=True, reason="'grac' starts 'gracias'")),
+])
+def test_a_first_name_that_is_a_word_doesnt_block_the_claim_check(first):
+    assert _check_call_leaks(first) == []
+
+
+def test_redaction_replaces_a_name_that_is_also_a_word_everywhere():
+    """Not a block, but the meaning is lost (predates Part O): the model reads "[NAME]" for "will"."""
+    assert redact("I will be away. Will it arrive?", "Will Jonaitė").text == "I [NAME] be away. [NAME] it arrive?"
