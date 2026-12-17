@@ -759,7 +759,8 @@ customer -> Cloudflare Email Routing -> infra/email-worker --+-- copy -> Tomas's
 | | |
 |---|---|
 | email sent -> ticket in `/review`, api and embed cold | to be measured in the live test |
-| SPF, DKIM and DMARC of a reply in Gmail | to be checked in the live test |
+| SPF, DKIM and DMARC of a reply in Gmail | all **PASS**; in the inbox, in the same thread (17 Dec 2026) |
+| the customer's answer to that reply | joined the same ticket, no second one (17 Dec 2026) |
 
 ## Run it locally
 
