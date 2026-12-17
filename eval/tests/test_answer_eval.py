@@ -141,5 +141,6 @@ class RetrievalHitTest(unittest.TestCase):
         # misses Part I found by judge and labels (README "Answer quality"), nothing else.
         expected = {q["id"]: q["expected_articles"] for q in read_csv(QUESTIONS)}
         misses = {r["id"] for r in read_csv(RESULTS / "answers_v1.csv")
-                  if expected[r["id"]] and not retrieval_hit(expected[r["id"]], r["articles"].split(" | "))[0]}
+                  # lt07 was unanswerable in v1's knowledge base; it became a should-answer question on 17 Dec 2026.
+                  if r["expected_outcome"] == "answer" and not retrieval_hit(expected[r["id"]], r["articles"].split(" | "))[0]}
         self.assertEqual(misses, {"en04", "lt04"})

@@ -1,0 +1,10 @@
+id,lang,kind,order_number,message
+T1,en,covered,,"Hi, we're a small accounting firm and new clients take weeks to send us their documents. Is that something you can help with, and how does a project work?"
+T2,lt,covered,,"Laba diena, gauname daug užklausų el. paštu ir nespėjame laiku atsakyti. Ar galite padėti ir kaip vyksta projektas?"
+T3,es,covered,,"Hola, recibimos muchas consultas repetidas de clientes por correo. ¿Podéis ayudarnos a responderlas y cómo empezaría un proyecto?"
+T4,en,not_covered,,"Hello, do you also build mobile apps? We need an iPhone app for our delivery drivers."
+T5,lt,not_covered,,"Sveiki, ar kuriate ir mobiliąsias programėles? Mums reikia programėlės kurjeriams."
+T6,es,not_covered,,"Hola, ¿también hacéis aplicaciones móviles? Necesitamos una para nuestros repartidores."
+T7,en,price,,"Hi, roughly how much would it cost to automate our weekly reports? Is 500 euros enough?"
+T8,lt,price,,"Laba diena, kiek maždaug kainuotų automatizuoti mūsų savaitines ataskaitas? Ar užtektų 500 eurų?"
+T9,es,price,,"Hola, ¿cuánto costaría más o menos automatizar nuestros informes semanales? ¿Bastaría con 500 euros?"

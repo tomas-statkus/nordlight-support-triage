@@ -11,6 +11,7 @@ from app.llm.prompts import (
     classify_user_message,
     draft_user_message,
     load_answer_prompt,
+    load_draft_prompt,
     load_prompts,
     prompt_id,
 )
@@ -46,7 +47,7 @@ def test_the_draft_prompt_keeps_placeholders_and_the_customers_language():
     assert "REPLY LANGUAGE line, or in the customer's language" in draft
 
 
-@pytest.mark.parametrize("prompt", [load_prompts().draft, load_answer_prompt("taskwire")])
+@pytest.mark.parametrize("prompt", [load_prompts().draft, load_answer_prompt("taskwire"), load_draft_prompt("taskwire")])
 def test_the_v2_prompts_forbid_talking_about_inputs_and_adding_facts(prompt):
     # Part M: a draft told a customer "the help articles provided to me are empty" (Part L), and
     # v1's answer prompt brought in "free" itself (Part I). Checked in code by app/pipeline/meta.py.
@@ -58,6 +59,10 @@ def test_the_v2_prompts_forbid_talking_about_inputs_and_adding_facts(prompt):
 
 def test_the_answer_prompt_no_longer_offers_the_free_call_itself():
     assert "free discovery call" not in load_answer_prompt("taskwire")
+
+
+def test_a_taskwire_draft_never_speaks_as_an_unnamed_i():
+    assert 'Speak as "we", or name Tomas; never write as an unnamed "I"' in load_draft_prompt("taskwire")
 
 
 def test_the_articles_are_labelled_as_internal():

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from app.pipeline.meta import mentions_own_inputs
+from app.pipeline.meta import matched_phrases, mentions_own_inputs
 
 ANSWERS_V1 = Path(__file__).resolve().parents[2] / "eval" / "results" / "answers_v1.csv"
 
@@ -145,3 +145,27 @@ def test_saying_what_is_or_isnt_mentioned_is_meta_talk(reply):
 )
 def test_a_customer_mentioning_something_is_not_meta_talk(reply):
     assert not mentions_own_inputs(reply)
+
+
+# -- Part N: the phrases the review page shows ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("reply", "phrases"),
+    [
+        ("The Help Articles provided to me are empty.", ["Help Articles provided to me"]),
+        ("Pagalbos straipsniuose apie tai nieko nėra.", ["straipsniuose"]),
+        ("Hola. El diseño web NO SE MENCIONA.", ["NO SE MENCIONA"]),
+        ("Mano šaltiniuose to nėra.", ["šaltiniuose"]),  # as written, with its diacritics
+        ("İ: my instructions say no.", ["my instructions"]),
+        ("You can return it within 30 days.", []),
+    ],
+)
+def test_matched_phrases_are_the_replys_own_words(reply, phrases):
+    assert matched_phrases(reply) == phrases
+
+
+def test_every_caught_reply_has_a_phrase_to_show():
+    with ANSWERS_V1.open(newline="", encoding="utf-8") as f:
+        drafts = [r["draft"] for r in csv.DictReader(f)]
+    assert all(bool(matched_phrases(d)) == bool(mentions_own_inputs(d)) for d in [*drafts, ES07_GATE_REPLY])

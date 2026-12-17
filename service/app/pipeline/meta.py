@@ -19,7 +19,7 @@ tests/test_meta.py has the cases on both sides.
 
 import re
 
-from app.pipeline.fold import fold
+from app.pipeline.fold import fold, fold_with_map, original_span
 
 _SELF = r"(an?\s+)?(ai|artificial intelligence|(ai\s+)?assistant|chatbot|bot|language model)"
 PATTERNS = [
@@ -86,3 +86,23 @@ def mentions_own_inputs(text: str) -> list[str]:
     """The patterns a reply matches (empty: it doesn't talk about its inputs or itself)."""
     folded = fold(text).lower()
     return [pattern.pattern for pattern in PATTERNS if pattern.search(folded)]
+
+
+def matched_phrases(text: str) -> list[str]:
+    """The words of `text` that mentions_own_inputs() objects to, as written and in reading order, for
+    the review page's warning (Part N). Overlapping matches are joined into one phrase."""
+    folded, origin = fold_with_map(text)
+    # Lower-cased one character at a time, so indices still line up with `origin`: a few characters
+    # lower-case to two, and those are kept as they are (no pattern contains them).
+    lowered = "".join(c.lower() if len(c.lower()) == 1 else c for c in folded)
+    spans = sorted(
+        original_span(text, origin, m.start(), m.end())
+        for pattern in PATTERNS for m in pattern.finditer(lowered) if m.end() > m.start()
+    )
+    merged: list[tuple[int, int]] = []
+    for start, end in spans:
+        if merged and start < merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    return [text[start:end] for start, end in merged]
