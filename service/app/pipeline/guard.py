@@ -61,19 +61,28 @@ def name_stem(part: str) -> str:
     return lower[: max(4, len(lower) - 3)]
 
 
-def find_leaks(outgoing: str, customer_text: str, customer_name: str) -> list[str]:
+# Our own reply (the claim check sends one, Part O) is matched only on stems this long: a four-letter stem
+# is often a word of ours ("mark" in "marketing", "bill" in "billing"), a longer one rarely is, and an
+# inflected surname the redaction missed ("Petrauskienės") is still caught.
+REPLY_MIN_STEM = 5
+
+
+def find_leaks(outgoing: str, customer_text: str, customer_name: str, reply_text: str = "") -> list[str]:
     """`outgoing`: the exact user content to be sent. `customer_text`: the part of it the customer
-    wrote, after redaction. The name stem is compared accent-folded on both sides, at the start of a word."""
+    wrote, after redaction. `reply_text`: our own reply inside it, if any (redacted too). The name stem
+    is compared accent-folded on both sides, at the start of a word."""
     leaks = [kind for kind, pattern in CHECKS.items() if pattern.search(outgoing)]
-    lower = fold(customer_text).lower()
-    stems = [re.escape(name_stem(part)) for part in name_parts(customer_name)]
-    if any(re.search(NOT_A_LETTER_BEFORE + stem, lower) for stem in stems):
+    stems = [name_stem(part) for part in name_parts(customer_name)]
+    lower, reply = fold(customer_text).lower(), fold(reply_text).lower()
+    if any(re.search(NOT_A_LETTER_BEFORE + re.escape(stem), lower) for stem in stems) or any(
+        re.search(NOT_A_LETTER_BEFORE + re.escape(stem), reply) for stem in stems if len(stem) >= REPLY_MIN_STEM
+    ):
         leaks.append("name")
     return leaks
 
 
-def check(outgoing: str, customer_text: str, customer_name: str) -> None:
+def check(outgoing: str, customer_text: str, customer_name: str, reply_text: str = "") -> None:
     """Raises PiiBlocked if personal data would be sent (see find_leaks)."""
-    leaks = find_leaks(outgoing, customer_text, customer_name)
+    leaks = find_leaks(outgoing, customer_text, customer_name, reply_text)
     if leaks:
         raise PiiBlocked(leaks)

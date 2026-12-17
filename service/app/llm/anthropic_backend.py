@@ -109,13 +109,17 @@ class AnthropicBackend(ModelBackend):
         Raises ModelCallFailed, as `_send` does."""
         message = redact(ticket.message, ticket.customer_name).text
         redacted_reply = redact(reply, ticket.customer_name).text
+        # The guard's patterns (emails, phones, ...) run on everything sent and its name stem on the
+        # customer's message; on our reply only a stem of guard.REPLY_MIN_STEM letters or more. Matched with
+        # every stem, our own words blocked the check: "marketing" for a Mark, "billing" for a Bill (round 2).
         return self._send(
             system,
             render(message, redacted_reply),
-            f"{message}\n\n{redacted_reply}",
+            message,
             ticket,
             output_config=_json_output(schema),
             timeout=CHECK_TIMEOUT_S,
+            reply_text=redacted_reply,
         )
 
     def embed(self, texts: list[str]) -> Embeddings:
@@ -129,11 +133,12 @@ class AnthropicBackend(ModelBackend):
     # -- the only path to the API --------------------------------------------------------------
 
     def _send(
-        self, system: str, outgoing: str, customer_text: str, ticket: TicketText, **extra: Any
+        self, system: str, outgoing: str, customer_text: str, ticket: TicketText, reply_text: str = "", **extra: Any
     ) -> tuple[str, Usage]:
-        """`outgoing` is the exact user content; `customer_text` the redacted message inside it."""
+        """`outgoing` is the exact user content; `customer_text` the redacted message inside it;
+        `reply_text` our own reply inside it, if any (the claim check)."""
         try:
-            guard.check(outgoing, customer_text, ticket.customer_name)
+            guard.check(outgoing, customer_text, ticket.customer_name, reply_text)
         except guard.PiiBlocked as blocked:
             raise ModelCallFailed(blocked.reason, Usage(self.model, attempts=0)) from blocked
 

@@ -159,8 +159,8 @@ def _draft_call_leaks(first):
 
 def _check_call_leaks(first):
     name, (message, reply) = f"{first} Jonaitė", WORD_NAMES[first]
-    text = redact(message, name).text + "\n\n" + redact(reply, name).text
-    return guard.find_leaks(text, text, name)  # as check_claims sends it: message and reply as the customer's
+    message, reply = redact(message, name).text, redact(reply, name).text
+    return guard.find_leaks(message + "\n\n" + reply, message, name, reply)  # as check_claims sends it
 
 
 @pytest.mark.parametrize("first", [
@@ -173,9 +173,8 @@ def test_a_first_name_that_is_a_word_doesnt_block_the_draft_call(first):
 
 @pytest.mark.parametrize("first", [
     "Will", "Rose", "Hope",
-    pytest.param("Mark", marks=pytest.mark.xfail(strict=True, reason="the check sends our reply as the customer's text: 'marketing'")),
-    pytest.param("Bill", marks=pytest.mark.xfail(strict=True, reason="the check sends our reply as the customer's text: 'billing'")),
-    pytest.param("Grace", marks=pytest.mark.xfail(strict=True, reason="'grac' starts 'gracias'")),
+    "Mark", "Bill",  # fixed in round 3: on our reply only stems of guard.REPLY_MIN_STEM letters count
+    pytest.param("Grace", marks=pytest.mark.xfail(strict=True, reason="'grac' starts the customer's own 'gracias' (PR 2)")),
 ])
 def test_a_first_name_that_is_a_word_doesnt_block_the_claim_check(first):
     assert _check_call_leaks(first) == []
@@ -184,3 +183,9 @@ def test_a_first_name_that_is_a_word_doesnt_block_the_claim_check(first):
 def test_redaction_replaces_a_name_that_is_also_a_word_everywhere():
     """Not a block, but the meaning is lost (predates Part O): the model reads "[NAME]" for "will"."""
     assert redact("I will be away. Will it arrive?", "Will Jonaitė").text == "I [NAME] be away. [NAME] it arrive?"
+
+
+def test_on_our_reply_only_a_long_stem_counts():
+    """Round 3: "marketing" no longer blocks a Mark; an inflected surname the redaction missed still does."""
+    assert guard.find_leaks("x", "x", "Mark Jonaitis", "Our marketing emails.") == []
+    assert guard.find_leaks("x", "x", "Ona Petrauskienė", "Petrauskienės užsakymas.") == ["name"]
