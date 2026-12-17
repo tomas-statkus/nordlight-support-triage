@@ -2,19 +2,12 @@
 TEST_DATABASE_URL (tests/conftest.py). Visitors, names and emails are fictional."""
 
 import logging
-import uuid
 from collections.abc import Iterator
 
-import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from psycopg import sql
-from psycopg.conninfo import make_conninfo
 
-from app import db
 from app.channels.chat import BOOKING_URL, HOLDING, MAX_MESSAGES, fixed_text
-from app.db.migrate import migrate_url
-from app.kb import Article, upsert_collection
 from app.main import app, get_backends, get_pool, limiter
 from tests.conftest import REVIEWER
 from tests.fakes import FakeBackend, FakeEmbedder, backends
@@ -22,15 +15,7 @@ from tests.fakes import FakeBackend, FakeEmbedder, backends
 pytestmark = pytest.mark.db
 client = TestClient(app, headers={"Origin": "https://taskwirehq.com"})
 
-KB = [
-    Article("06-how-a-project-works.md", "How a project works", "It starts with a free 15-minute call."),
-    Article("11-booking-a-call.md", "Booking a call", "Taskwire replies within 1 business day."),
-]
 ANSWER = "It starts with a free 15-minute call."
-
-
-def fake_embed(texts):
-    return [[0.1] * 1024 for _ in texts]
 
 
 @pytest.fixture(autouse=True)
@@ -38,34 +23,12 @@ def fresh_limits():
     limiter.clear()
 
 
-@pytest.fixture(scope="module")
-def chat_pool(admin_url) -> Iterator:
-    """One migrated database for the whole module, emptied after each test (fresh_tables): a database
-    per test cost about 0.12 s each, and the suite must stay under 10 s."""
-    name = f"nordlight_test_{uuid.uuid4().hex[:12]}"
-    with psycopg.connect(admin_url, autocommit=True) as admin:
-        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
-    url = make_conninfo(admin_url, dbname=name)
-    try:
-        migrate_url(url)
-        with db.connect(url) as conn:
-            upsert_collection(conn, "taskwire", KB, fake_embed, "bge-m3")
-            conn.commit()
-        pool = db.make_pool(url)
-        pool.open()
-        yield pool
-        pool.close()
-    finally:
-        with psycopg.connect(admin_url, autocommit=True) as admin:
-            admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
-
-
 @pytest.fixture
-def pool(chat_pool, app_settings) -> Iterator:
-    app.dependency_overrides[get_pool] = lambda: chat_pool
-    yield chat_pool
-    with chat_pool.connection() as conn:
-        conn.execute("TRUNCATE chats, chat_turns, tickets, messages, reviews")
+def pool(taskwire_pool, app_settings) -> Iterator:
+    app.dependency_overrides[get_pool] = lambda: taskwire_pool
+    yield taskwire_pool
+    with taskwire_pool.connection() as conn:
+        conn.execute("TRUNCATE chats, chat_turns, tickets, messages, reviews, email_sends")
 
 
 @pytest.fixture
