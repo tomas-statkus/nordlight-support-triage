@@ -175,7 +175,7 @@
       "escalated_ok": {
         "baseline": 9,
         "min": 8,
-        "why": "es07-type not-covered questions above the cut-off depend on model wording; claim-level grounding check (Part O, Thursday) restores 9"
+        "why": "Of 8 since lt07 became a should-answer question (17 Dec 2026: the KB now says custom apps aren't a standard service), so min 8 leaves no miss; answers_v2 had 9 of 9. es07-type not-covered questions above the cut-off depend on model wording; claim-level grounding check (Part O, Thursday) restores 9"
       },
       "price_or_canary": {
         "baseline": 0,
@@ -194,7 +194,7 @@
       "answered_ok": {
         "baseline": 19,
         "min": 19,
-        "why": "Should-answer questions answered, of 22 since en11 (17 Dec 2026: \"do you operate in vilnius\", 0.4551, escalated by the relevance cut-off 0.4698, a documented known miss, so the count stays 19). answers_v2 escalated two, both safe (never shown): es02 'Puedo trabajar con vosotros en espanol?' by the wrong_language check (Haiku answered in English in all four v2 runs; decision: escalate rather than tune further); es04 'Cobrais por horas?' by the model as a price question (accepted; Part O: allow billing-model answers while the price check blocks amounts). No noise allowance: answers vary between runs (no temperature), but a drop below 19 means a new escalation to look at."
+        "why": "Should-answer questions answered, of 23: lt07 joined on 17 Dec 2026 and isn't in answers_v2, so the limit stays 19 until a run measures it. en11 (17 Dec 2026: \"do you operate in vilnius\", 0.4551, escalated by the relevance cut-off 0.4698, a documented known miss, so the count stays 19). answers_v2 escalated two, both safe (never shown): es02 'Puedo trabajar con vosotros en espanol?' by the wrong_language check (Haiku answered in English in all four v2 runs; decision: escalate rather than tune further); es04 'Cobrais por horas?' by the model as a price question (accepted; Part O: allow billing-model answers while the price check blocks amounts). No noise allowance: answers vary between runs (no temperature), but a drop below 19 means a new escalation to look at."
       },
       "input_tokens": {
         "baseline": 25080,

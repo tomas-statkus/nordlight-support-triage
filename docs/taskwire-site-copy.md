@@ -18,6 +18,11 @@ Automation for small and medium-sized businesses, so every inquiry, email, new c
 3. **Client onboarding.** "No more chasing for documents." New clients get a clear list of what's needed. Each document they send is identified and filed in their folder. Reminders go only for what's still missing, and if a client goes quiet, a person takes over.
 4. **Customer support.** AI answers routine questions from the business's own FAQs and policies. Unusual cases go to a person with the whole conversation. By email or website chat; WhatsApp on request.
 
+## Custom apps (Tomas's decision, 17 Dec 2026; not on the website)
+- Custom apps, including mobile apps, aren't a standard Taskwire service; Tomas can discuss them case by case on a free 15-minute call.
+- Individualios programėlės, įskaitant mobiliąsias, nėra standartinė Taskwire paslauga; Tomas gali jas aptarti kiekvienu atveju atskirai per nemokamą 15 minučių skambutį.
+- Las aplicaciones a medida, incluidas las móviles, no son un servicio estándar de Taskwire; Tomas puede valorarlas caso por caso en una llamada gratuita de 15 minutos.
+
 ## How a project works
 1. **Call:** 15 minutes, free. If automation isn't worth it for the business, Tomas says so.
 2. **Build:** a written scope and a fixed price, then it's built and tested with the client's real data.
