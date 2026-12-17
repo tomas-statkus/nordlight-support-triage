@@ -9,6 +9,7 @@ Changing the prompt needs a new evaluation run and a new results file (CLAUDE.md
 """
 
 import hashlib
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -64,7 +65,11 @@ def classify_user_message(order_number: str | None, message: str) -> str:
     return f"Order: {order_number or ''}\n\n{message}"
 
 
-REFERENCE_LABEL = "REFERENCE (internal, never mention to the customer):"
+# The articles go between these tags (Part N). Tags, not a label in words: a reply can't repeat a word it
+# never saw (PR #31's gate, es03: "el reference no menciona español", from the label "REFERENCE (internal, …)").
+# Not <kb> either: with it, two of 20 drafts wrote "our knowledge base does not cover…" (drafts_v3_cloud_try1).
+FACTS_OPEN, FACTS_CLOSE = "<facts>", "</facts>"
+_FACTS_TAG = re.compile(r"<\s*/?\s*facts\b[^>]*>", re.IGNORECASE)
 LANGUAGE_NAMES = {"en": "English", "es": "Spanish", "lt": "Lithuanian"}
 
 
@@ -73,9 +78,10 @@ def draft_user_message(context: str, order_number: str | None, message: str, lan
     With a detected language (Part E), a REPLY LANGUAGE line tells the model which one to write in;
     the prompts' "or in the customer's language" covers the case where detection gave none.
 
-    Part M: v1 labelled the articles "HELP ARTICLES:", and a draft told a customer "the help articles
-    provided to me are empty". The label now says they are internal, as the v2 prompts do."""
-    text = f"{REFERENCE_LABEL}\n{context}\n\nCUSTOMER MESSAGE (order {order_number or 'none'}):\n{message}"
+    A customer's own <facts> tags are removed: their text must not pass for an article."""
+    articles = f"{FACTS_OPEN}\n{context}" + (f"\n{FACTS_CLOSE}" if FACTS_CLOSE else "")
+    message = _FACTS_TAG.sub("", message)
+    text = f"{articles}\n\nCUSTOMER MESSAGE (order {order_number or 'none'}):\n{message}"
     if language in LANGUAGE_NAMES:
         text += f"\n\nREPLY LANGUAGE: {LANGUAGE_NAMES[language]}"
     return text

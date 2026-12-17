@@ -270,7 +270,7 @@ def main() -> None:
             old = v1_prompt()
             for backend in {id(b): b for b in (backends.local, backends.cloud)}.values():
                 backend.prompts = dataclasses.replace(backend.prompts, draft=old)
-            prompts_module.REFERENCE_LABEL = V1_LABEL  # draft_user_message reads it at call time
+            prompts_module.FACTS_OPEN, prompts_module.FACTS_CLOSE = V1_LABEL, ""  # draft_user_message reads them at call time
         if args.brand == "taskwire":
             rows = run_taskwire(backends, app.state.pool)
             with out_csv.open("w", newline="", encoding="utf-8") as handle:
