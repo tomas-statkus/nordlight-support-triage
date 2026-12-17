@@ -48,7 +48,7 @@ def unused_dependencies(app_settings):
 
 def test_the_public_list_matches_real_routes():
     assert PUBLIC <= set(app_routes())
-    assert len(PROTECTED) == 8
+    assert len(PROTECTED) == 9
 
 
 @pytest.mark.parametrize(("method", "path"), PROTECTED)
@@ -149,7 +149,7 @@ def browser_form_headers(origin: str, fetch_site: str) -> dict:
 def recorded_reviews(unused_dependencies, monkeypatch):
     """Replaces the database write, so a post that passes every check returns 303 without a database."""
     calls = []
-    monkeypatch.setattr("app.main._review", lambda pool, ticket_id, review, reviewer: calls.append(review))
+    monkeypatch.setattr("app.main._review", lambda pool, ticket_id, review, *_: calls.append(review))
     return calls
 
 

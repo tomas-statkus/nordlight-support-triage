@@ -2,6 +2,7 @@
 fake models and a fake Resend. People, addresses and emails are fictional."""
 
 import json
+import logging
 import time
 from pathlib import Path
 
@@ -11,9 +12,11 @@ from fastapi.testclient import TestClient
 
 from app.channels import email as channel
 from app.channels.email import Envelope, parse, signature
-from app.main import app, get_backends, get_pool
+from app.main import app, get_backends, get_mail_transport, get_pool
+from app.outbound import PLACEHOLDER, reply_subject, send_problems
+from app.pipeline.redact import PATTERNS
 from tests.conftest import REVIEWER
-from tests.fakes import FakeBackend, backends
+from tests.fakes import FakeBackend, backends, labels_json
 
 client = TestClient(app)
 VECTOR = Path(__file__).resolve().parents[2] / "infra" / "email-worker" / "vector.json"
@@ -172,6 +175,30 @@ def test_an_email_without_a_message_id_gets_a_stable_one():
     first, second = (parse(mime(message_id=None), ENVELOPE).message_id for _ in range(2))
     assert first == second and first.endswith(f"@{channel.NO_ID_DOMAIN}>")
 
+
+# -- what may be sent (no database) -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("subject", "expected"), [
+    ("Onboarding question", "Re: Onboarding question"),
+    ("RE: Re: Onboarding", "Re: Onboarding"),
+    ("Rewriting our FAQ", "Re: Rewriting our FAQ"),
+    (None, "Re: your message to Taskwire"),
+])
+def test_the_reply_subject(subject, expected):
+    assert reply_subject(subject) == expected
+
+
+def test_placeholders_and_meta_talk_are_problems():
+    assert send_problems("Hi [NAME], write to [EMAIL] or [EMAIL].") == ["[NAME]", "[EMAIL]"]
+    assert send_problems("The help articles provided to me are empty.") == ["help articles provided to me"]
+    assert send_problems(DRAFT) == [] and send_problems(None) == []
+
+
+def test_every_placeholder_redaction_can_leave_is_known():
+    assert all(PLACEHOLDER.fullmatch(f"[{kind.upper()}]") for kind in [*(k for k, _ in PATTERNS), "name"])
+
+
 # -- the whole path, on Postgres --------------------------------------------------------------------------
 
 
@@ -211,6 +238,13 @@ def model(pool):
     return fake
 
 
+@pytest.fixture
+def resend(pool):
+    fake = FakeResend()
+    app.dependency_overrides[get_mail_transport] = lambda: httpx.MockTransport(fake)
+    return fake
+
+
 def receive(raw=None, status=200, **kwargs) -> dict:
     raw = mime() if raw is None else raw
     response = client.post("/inbound/email", content=raw, headers=signed(raw, **kwargs))
@@ -222,10 +256,34 @@ def ticket(ticket_id) -> dict:
     return client.get(f"/tickets/{ticket_id}", auth=REVIEWER).json()
 
 
+def review(ticket_id, status=200, **body) -> dict:
+    response = client.post(f"/tickets/{ticket_id}/review", json=body, auth=REVIEWER)
+    assert response.status_code == status, response.text
+    return response.json()
+
+
 def execute(pool, sql, *params):
     with pool.connection() as conn:
         cur = conn.execute(sql, params)
         return cur.fetchall() if cur.description else None
+
+
+@pytest.mark.db
+def test_an_email_becomes_a_taskwire_ticket_with_a_draft_and_nothing_is_sent(model, resend, caplog):
+    caplog.set_level(logging.DEBUG)
+    got = receive()
+    stored = ticket(got["ticket"])
+
+    assert got["outcome"] == "created"
+    assert (stored["channel"], stored["status"], stored["subject"]) == ("email", "pending_review", "Onboarding question")
+    assert (stored["customer_email"], stored["customer_name"]) == (RASA, "Rasa Testaitė")
+    assert stored["draft"] == DRAFT
+    assert set(stored["retrieved_titles"]) == {"How a project works", "Booking a call"}  # the taskwire collection
+    assert "nordlight" not in model.systems[0].lower() and "Taskwire" in model.systems[0]
+    assert model.classified[0].message == "Onboarding question\n\nCan you automate our onboarding?"
+    assert resend.requests == []  # never sent without a decision
+    for secret in (RASA, "Rasa", "Onboarding question", "automate our"):
+        assert secret not in caplog.text
 
 
 @pytest.mark.db
@@ -272,6 +330,52 @@ def test_one_senders_limit_is_not_anothers(model, monkeypatch):
     receive()
     assert receive(mime(sender="jonas.test@example.lt", message_id="<j1@example.lt>"))["outcome"] == "created"
 
+
+# -- sending -----------------------------------------------------------------------------------------------
+
+
+@pytest.mark.db
+def test_approving_sends_the_reply_threaded(model, resend, caplog):
+    caplog.set_level(logging.DEBUG)
+    ticket_id = receive(mime(References="<earlier@example.lt>"))["ticket"]
+    stored = review(ticket_id, decision="approve")
+
+    [request] = resend.requests
+    assert str(request.url) == "https://api.resend.com/emails"
+    assert request.headers["authorization"] == "Bearer re_fictional" and request.headers["user-agent"]
+    assert json.loads(request.content) == {
+        "from": "Taskwire <support@taskwirehq.com>", "to": [RASA], "reply_to": "support@taskwirehq.com",
+        "subject": "Re: Onboarding question", "text": DRAFT,
+        "headers": {"In-Reply-To": "<m1@example.lt>", "References": "<earlier@example.lt> <m1@example.lt>"},
+    }
+    assert stored["status"] == "approved"
+    assert [(s["status"], s["provider_id"], s["error"]) for s in stored["sends"]] == [("sent", "re_1", None)]
+    assert [(m["direction"], m["text"]) for m in stored["messages"]][-1] == ("out", DRAFT)
+    for secret in (RASA, "re_fictional", "client onboarding can"):
+        assert secret not in caplog.text
+
+
+@pytest.mark.db
+def test_an_edited_reply_is_the_one_sent_and_reject_sends_nothing(model, resend):
+    review(receive()["ticket"], decision="edit", final_reply="Hello Rasa, yes.\n\nTaskwire")
+    review(receive(mime(message_id="<m2@example.lt>"))["ticket"], decision="reject")
+    assert [json.loads(r.content)["text"] for r in resend.requests] == ["Hello Rasa, yes.\n\nTaskwire"]
+
+
+@pytest.mark.db
+def test_a_made_up_message_id_is_never_put_in_a_header(model, resend):
+    review(receive(mime(message_id=None))["ticket"], decision="approve")
+    assert json.loads(resend.requests[0].content)["headers"] == {}
+
+
+@pytest.mark.db
+def test_without_a_resend_key_the_decision_is_refused_and_the_ticket_stays(model, app_settings):
+    ticket_id = receive()["ticket"]
+    del app_settings["resend_api_key"]
+    review(ticket_id, 503, decision="approve")
+    assert (ticket(ticket_id)["status"], ticket(ticket_id)["reviews"]) == ("pending_review", [])
+
+
 # -- a failed or unclear send --------------------------------------------------------------------------------
 
 
@@ -290,6 +394,26 @@ def reply_from(sender=f"Rasa Testaitė <{RASA}>", message_id="<m2@example.lt>", 
 
 
 @pytest.mark.db
+def test_a_reply_joins_its_ticket_and_reopens_it_without_a_model_call(pool, model, resend):
+    ticket_id = receive()["ticket"]
+    review(ticket_id, decision="approve")
+
+    got = receive(reply_from())
+    stored = ticket(ticket_id)
+
+    assert got == {"outcome": "attached", "ticket": ticket_id, "reason": None}
+    assert (stored["status"], stored["escalation_reason"], stored["draft"]) == ("escalated", "customer_reply", None)
+    assert [m["direction"] for m in stored["messages"]] == ["in", "out", "in"]
+    assert execute(pool, "SELECT count(*) FROM tickets") == [(1,)] and len(model.classified) == 1
+
+    review(ticket_id, decision="edit", final_reply="With a call.\n\nTaskwire")
+    assert json.loads(resend.requests[1].content)["headers"] == {
+        "In-Reply-To": "<m2@example.lt>",
+        "References": "<m1@example.lt> <0100@eu-west-1.example> <m2@example.lt>",
+    }
+
+
+@pytest.mark.db
 @pytest.mark.parametrize("raw", [
     reply_from(sender="someone.else@example.com"),
     reply_from(auth="mx.cloudflare.net; spf=fail; dkim=none; dmarc=fail"),  # claims to be Rasa
@@ -299,3 +423,30 @@ def test_a_forged_reply_gets_its_own_ticket(model, raw):
     got = receive(raw)
     assert got["outcome"] == "created" and got["ticket"] != first
     assert len(ticket(first)["messages"]) == 1
+
+
+@pytest.mark.db
+def test_a_second_email_before_the_review_blocks_the_page_opened_earlier(model, resend):
+    ticket_id = receive()["ticket"]
+    seen = ticket(ticket_id)["messages"][-1]["id"]
+    receive(reply_from())
+
+    assert "written again" in review(ticket_id, 409, decision="approve", last_message_id=seen)["detail"]
+    stored = ticket(ticket_id)
+    assert (stored["status"], stored["escalation_reason"], stored["draft"]) == ("escalated", "customer_reply", DRAFT)
+    assert resend.requests == []
+    assert review(ticket_id, decision="approve", last_message_id=stored["messages"][-1]["id"])["sends"]
+
+
+@pytest.mark.db
+def test_a_sensitive_email_gets_no_draft(model, resend):
+    model.classify_raw = labels_json(sensitive=True)
+    stored = ticket(receive()["ticket"])
+    assert (stored["status"], stored["draft"], stored["escalation_reason"]) == ("escalated", None, "sensitive ticket")
+
+
+@pytest.mark.db
+def test_form_tickets_are_still_only_stored(model, resend, pool):
+    execute(pool, "INSERT INTO tickets (channel, message, draft, customer_email) VALUES ('form', 'q', 'A draft', %s)", RASA)
+    [(ticket_id,)] = execute(pool, "SELECT id FROM tickets")
+    assert review(ticket_id, decision="approve")["sends"] == [] and resend.requests == []

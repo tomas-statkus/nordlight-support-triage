@@ -9,7 +9,7 @@ from tests.conftest import REVIEWER
 client = TestClient(app)
 
 # The guide's endpoint table (10 operations on 9 paths), plus the review page's form post (Part E)
-# the chat's warm-up and email posts (Part M2).
+# the chat's warm-up and email posts (Part M2), and the email retry (Part N).
 EXPECTED = {
     ("get", "/health"),
     ("post", "/tickets"),
@@ -18,6 +18,7 @@ EXPECTED = {
     ("post", "/tickets/{ticket_id}/review"),
     ("get", "/review"),
     ("post", "/review/{ticket_id}"),
+    ("post", "/review/{ticket_id}/retry-send"),
     ("post", "/chat"),
     ("post", "/chat/warm"),
     ("post", "/chat/email"),

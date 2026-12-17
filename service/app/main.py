@@ -3,7 +3,8 @@
 Routes that later Parts build return 501 Not Implemented, never fake data.
 Every route that shows or changes customer data needs the reviewer password (app/auth.py), even the
 501 placeholders; /privacy/erase also gets a confirmation step and an audit record (Part O).
-/chat (Part M) and /inbound/email (Part N, signed webhook) are the public intake routes.
+/chat (Part M) and /inbound/email (Part N, signed webhook) are the public intake routes. Email replies
+are sent only from the reviewer's routes (app/outbound.py).
 
 Routes are plain `def`, not `async def`: psycopg and the model clients are synchronous, and FastAPI
 runs sync routes in a thread pool, so a slow model call doesn't block the event loop.
@@ -18,6 +19,7 @@ from pathlib import Path
 from typing import Annotated, Literal, NoReturn
 from uuid import UUID
 
+import httpx
 import psycopg
 from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,7 +28,7 @@ from fastapi.templating import Jinja2Templates
 from psycopg_pool import ConnectionPool
 from pydantic import ValidationError
 
-from app import db, log, notify, retention, tickets
+from app import db, log, notify, outbound, retention, tickets
 from app.auth import SECURITY_HEADERS, Reviewer, check_csrf, csrf_token
 from app.channels import chat
 from app.channels import email as email_channel
@@ -150,8 +152,14 @@ def get_backends(request: Request) -> Backends:
     return backends
 
 
+def get_mail_transport() -> httpx.BaseTransport | None:
+    """None: the real network. Tests replace it with a fake Resend."""
+    return None
+
+
 Pool = Annotated[ConnectionPool, Depends(get_pool)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
+MailTransport = Annotated[httpx.BaseTransport | None, Depends(get_mail_transport)]
 
 
 def database_status(settings: Settings) -> ComponentStatus:
@@ -237,27 +245,39 @@ def get_ticket(ticket_id: UUID, reviewer: Reviewer, pool: Pool) -> TicketOut:
 
 REVIEW_ERRORS = {
     404: {"description": "No such ticket"},
-    409: {"description": "Already reviewed, or approving a ticket that has no draft"},
+    409: {"description": "Already reviewed, no draft to approve, or an email reply that needs a second look"},
+    503: {"description": "An email ticket, and sending isn't configured"},
 }
 
 
-def _review(pool: ConnectionPool, ticket_id: UUID, review: Review, reviewer: str) -> None:
+def _review(
+    pool: ConnectionPool, ticket_id: UUID, review: Review, reviewer: str, settings: Settings,
+    transport: httpx.BaseTransport | None,
+) -> None:
+    """Stores the decision and, for an approved or edited email ticket, sends the reply. A failed send
+    isn't an error here: the decision stands and the review page lists the reply with a Retry button."""
     with pool.connection() as conn:
         try:
-            tickets.apply_review(conn, ticket_id, review, reviewer)
+            send_id = outbound.review(conn, ticket_id, review, reviewer, settings.resend_api_key is not None)
         except tickets.TicketNotFound:
             raise HTTPException(status_code=404, detail="No such ticket") from None
         except tickets.ReviewConflict as conflict:
             raise HTTPException(status_code=409, detail=str(conflict)) from None
         except tickets.InvalidReview as invalid:
             raise HTTPException(status_code=422, detail=str(invalid)) from None
+        except outbound.SendingNotConfigured:
+            raise HTTPException(status_code=503, detail="Sending is not configured (RESEND_API_KEY)") from None
+    if send_id is not None:  # the review is committed: the connection block above has ended
+        outbound.deliver(pool, send_id, settings.resend_api_key.get_secret_value(), transport)
 
 
 @app.post("/tickets/{ticket_id}/review", responses=REVIEW_ERRORS)
-def review_ticket(ticket_id: UUID, review: Review, reviewer: Reviewer, pool: Pool) -> TicketOut:
-    """Approve, edit or reject, with the final reply. Stores the decision only: sending comes with
-    Part M (chat) and Part N (email)."""
-    _review(pool, ticket_id, review, reviewer)
+def review_ticket(
+    ticket_id: UUID, review: Review, reviewer: Reviewer, pool: Pool, settings: SettingsDep, transport: MailTransport
+) -> TicketOut:
+    """Approve, edit or reject, with the final reply. On an email ticket, approve and edit also send the
+    reply (see `sends` in the answer); on any other ticket the decision is only stored."""
+    _review(pool, ticket_id, review, reviewer, settings, transport)
     return _get(pool, ticket_id)
 
 
@@ -282,18 +302,55 @@ def review_form(
     reviewer: Reviewer,
     pool: Pool,
     settings: SettingsDep,
+    transport: MailTransport,
     decision: Annotated[Literal["approve", "edit", "reject"], Form()],
     final_reply: Annotated[str, Form()] = "",
     csrf_token: Annotated[str, Form()] = "",  # missing: refused by check_csrf with 403, like a wrong one
+    send_flagged: Annotated[bool, Form()] = False,
+    last_message_id: Annotated[int | None, Form()] = None,
 ) -> RedirectResponse:
     """The review page's form. The textarea is posted with every button; only Edit uses it."""
     check_csrf(request, settings, reviewer, ticket_id, csrf_token)
     try:
-        review = Review(decision=decision, final_reply=final_reply if decision == "edit" else None)
+        review = Review(
+            decision=decision, final_reply=final_reply if decision == "edit" else None,
+            send_flagged=send_flagged, last_message_id=last_message_id,
+        )
     except ValidationError:
         raise HTTPException(status_code=422, detail="An edit needs a reply") from None
-    _review(pool, ticket_id, review, reviewer)
+    _review(pool, ticket_id, review, reviewer, settings, transport)
     return RedirectResponse("/review", status_code=303)  # post/redirect/get: a reload doesn't resubmit
+
+
+@app.post(
+    "/review/{ticket_id}/retry-send", response_class=RedirectResponse, status_code=303, responses=REVIEW_ERRORS
+)
+def retry_send(
+    request: Request,
+    ticket_id: UUID,
+    reviewer: Reviewer,
+    pool: Pool,
+    settings: SettingsDep,
+    transport: MailTransport,
+    send_id: Annotated[UUID, Form()],
+    checked: Annotated[Literal["not_sent", "was_sent"] | None, Form()] = None,
+    csrf_token: Annotated[str, Form()] = "",
+) -> RedirectResponse:
+    """Sends an approved email reply again after a failure (Part N), with the payload that was approved.
+    `checked` is what the reviewer saw in Resend's dashboard when the first result was unclear."""
+    check_csrf(request, settings, reviewer, ticket_id, csrf_token)
+    if settings.resend_api_key is None:
+        raise HTTPException(status_code=503, detail="Sending is not configured (RESEND_API_KEY)")
+    with pool.connection() as conn:
+        try:
+            due = outbound.prepare_retry(conn, ticket_id, send_id, checked)
+        except tickets.TicketNotFound:
+            raise HTTPException(status_code=404, detail="No such reply") from None
+        except tickets.ReviewConflict as conflict:
+            raise HTTPException(status_code=409, detail=str(conflict)) from None
+    if due:
+        outbound.deliver(pool, send_id, settings.resend_api_key.get_secret_value(), transport)
+    return RedirectResponse("/review", status_code=303)
 
 
 # -- the website chat (Part M2) ---------------------------------------------------------------------
@@ -387,7 +444,7 @@ def chat_email(
     )
 
 
-# -- later Parts ----------------------------------------------------------------------------------
+# -- inbound email (Part N) -----------------------------------------------------------------------------
 
 
 async def signed_email(request: Request, settings: SettingsDep) -> tuple[bytes, email_channel.Envelope]:
