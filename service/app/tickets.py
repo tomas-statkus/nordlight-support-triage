@@ -20,7 +20,7 @@ DECISION_STATUS: dict[str, TicketStatus] = {"approve": "approved", "edit": "edit
 COLUMNS = """id, created_at, channel, language, customer_name, customer_email, order_number, subject, message,
              redacted_message, labels, route, retrieved_titles, draft, final_reply, status,
              escalation_reason, injection_flag, prompt_version, model, latency_ms, input_tokens,
-             output_tokens, calls"""
+             output_tokens, calls, claim_check"""
 
 
 class TicketNotFound(LookupError):
@@ -48,8 +48,8 @@ def insert_ticket(
         """INSERT INTO tickets (channel, language, customer_name, customer_email, order_number, message,
                                 redacted_message, labels, route, retrieved_titles, draft, status,
                                 escalation_reason, injection_flag, prompt_version, model, latency_ms,
-                                input_tokens, output_tokens, calls, subject)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                input_tokens, output_tokens, calls, subject, claim_check)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
            RETURNING id""",
         (
             channel,
@@ -73,6 +73,7 @@ def insert_ticket(
             total([c.output_tokens for c in calls]),
             Jsonb(triaged.calls_json()),
             subject,
+            Jsonb(triaged.claim_check.to_json()) if triaged.claim_check is not None else None,
         ),
     ).fetchone()
     return ticket_id
@@ -172,6 +173,7 @@ def insert_chat_ticket(
     injection: bool,
     prompt_version: str | None,
     calls: list[dict],
+    claim_check: dict | None = None,
 ) -> UUID:
     """An escalated chat conversation, for review: anonymous (no name; the email comes later, if the
     visitor leaves it), with the visitor's raw message and the model's draft if one was written."""
@@ -179,8 +181,8 @@ def insert_chat_ticket(
     (ticket_id,) = conn.execute(
         """INSERT INTO tickets (channel, language, message, redacted_message, retrieved_titles, draft, status,
                                 escalation_reason, injection_flag, prompt_version, model, latency_ms,
-                                input_tokens, output_tokens, calls)
-           VALUES ('chat', %s, %s, %s, %s, %s, 'escalated', %s, %s, %s, %s, %s, %s, %s, %s)
+                                input_tokens, output_tokens, calls, claim_check)
+           VALUES ('chat', %s, %s, %s, %s, %s, 'escalated', %s, %s, %s, %s, %s, %s, %s, %s, %s)
            RETURNING id""",
         (
             language,
@@ -196,6 +198,7 @@ def insert_chat_ticket(
             total([c["input_tokens"] for c in calls]),
             total([c["output_tokens"] for c in calls]),
             Jsonb(calls),
+            Jsonb(claim_check) if claim_check is not None else None,
         ),
     ).fetchone()
     return ticket_id

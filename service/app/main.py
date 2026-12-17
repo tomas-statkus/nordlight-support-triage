@@ -216,6 +216,8 @@ def create_ticket(
     logger.info(
         "ticket %s: route=%s status=%s reason=%s", ticket_id, triaged.route, triaged.status, triaged.escalation_reason
     )
+    if triaged.claim_check is not None:
+        logger.info("claim check ticket %s: %s", ticket_id, triaged.claim_check.log_fields())
     return TicketCreated(
         id=ticket_id, status=triaged.status, route=triaged.route, escalation_reason=triaged.escalation_reason
     )

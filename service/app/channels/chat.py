@@ -225,6 +225,7 @@ def _store(
                 injection=result.reason == INJECTION_REASON,
                 prompt_version=None if capped else prompt_id(load_answer_prompt(COLLECTION)),
                 calls=calls,
+                claim_check=result.claim_check.to_json() if result.claim_check is not None else None,
             )
             conn.execute("UPDATE chats SET ticket_id = %s WHERE id = %s", (ticket_id, chat_id))
             tickets.append_messages(conn, ticket_id, [*earlier_turns(conn, chat_id), ("in", message), ("out", reply)])

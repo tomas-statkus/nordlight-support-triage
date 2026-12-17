@@ -13,7 +13,7 @@ from app.llm.prompts import load_draft_prompt, load_prompts
 from app.pipeline.holding import holding_reply
 from app.pipeline.triage import context_of, process
 from app.schemas import Ticket
-from tests.fakes import ARTICLES, FakeBackend, FakeEmbedder, FakeRetrieve, backends, failed, labels_json
+from tests.fakes import ARTICLES, FakeBackend, FakeChecker, FakeEmbedder, FakeRetrieve, backends, failed, labels_json
 from tests.test_anthropic_backend import FakeApi, message
 from tests.test_ollama_backend import FakeOllama, chat_reply
 
@@ -47,7 +47,7 @@ def test_a_simple_ticket_gets_a_local_draft_for_review():
         "[Delivery] Parcels arrive in 2 to 4 working days."
     )
     assert ticket.language == "en"
-    assert [c.step for c in result.calls] == ["classify", "embed", "draft"]
+    assert [c.step for c in result.calls] == ["classify", "embed", "draft", "claim_check"]
     assert result.prompt_version == "98522427"
 
 
@@ -214,16 +214,32 @@ def embedding():
     return httpx.Response(200, json={"model": "bge-m3", "embeddings": [[0.1] * 1024]})
 
 
+CHECKED = json.dumps({"items": [
+    {"span": "Hello [NAME],", "kind": "exempt", "exempt_kind": "greeting", "claim": "", "verdict": "supported",
+     "article_id": "", "quote": ""},
+    {"span": "here's how to return them.", "kind": "claim", "exempt_kind": "none",
+     "claim": "Unused curtains can be returned.", "verdict": "supported", "article_id": "A1",
+     "quote": "You can return unused items within 30 days"},
+    {"span": "Nordlight Home support", "kind": "exempt", "exempt_kind": "sign_off", "claim": "", "verdict": "supported",
+     "article_id": "", "quote": ""},
+]})
+
+
 def test_cloud_mode_drafts_the_local_route_with_anthropic_through_the_guard():
-    api = FakeApi(message(labels_json()), message("Hello [NAME], here's how to return them. Nordlight Home support"))
+    api = FakeApi(
+        message(labels_json()), message("Hello [NAME], here's how to return them. Nordlight Home support"), message(CHECKED)
+    )
     ollama = FakeOllama(embedding())  # embeddings only: cloud mode has no Ollama chat model
     claude = api.backend(embedder=None)
-    result = run(Backends(classifier=claude, local=claude, cloud=claude, embedder=ollama_embedder(ollama)))
+    result = run(Backends(classifier=claude, local=claude, cloud=claude, embedder=ollama_embedder(ollama), checker=claude))
 
     assert (result.route, result.status, result.draft_model) == ("local", "pending_review", "claude-haiku-5-5")
     assert result.draft == "Hello Rasa, here's how to return them. Nordlight Home support"
+    assert result.claim_check.passed and [c.step for c in result.calls][-1] == "claim_check"
     assert [str(r.url) for r in ollama.requests] == ["http://ollama:11434/api/embed"]
-    assert len(api.requests) == 2  # classify, then the local route's draft
+    assert len(api.requests) == 3  # classify, the local route's draft, then the claim check
+    # The check got the draft with the refilled name redacted again.
+    assert "Hello [NAME], here's how to return them." in api.bodies()[2]["messages"][0]["content"]
     for body in api.bodies():
         sent = json.dumps(body, ensure_ascii=False)
         assert "rasa.test@example.lt" not in sent and "Testaitė" not in sent and "Rasa" not in sent
@@ -303,3 +319,44 @@ def test_a_collection_without_a_draft_prompt_fails_before_any_model_call():
     with pytest.raises(FileNotFoundError):
         process(TICKET, b, FakeRetrieve(), "pilot-shop")
     assert b.classifier.classified == []
+
+
+# -- the claim check (Part O) --------------------------------------------------------------------------
+
+
+def unsupported(span):
+    return json.dumps({"items": [{"span": span, "kind": "claim", "exempt_kind": "none", "claim": span,
+                                  "verdict": "unsupported", "article_id": "", "quote": ""}]})
+
+
+def test_an_unsupported_claim_escalates_and_keeps_the_draft_and_the_check():
+    draft = "We don't sell gift vouchers."
+    result = run(backends(local=FakeBackend("qwen-fake", drafts=[draft]), checker=FakeChecker([unsupported(draft)])))
+
+    assert (result.status, result.escalation_reason, result.draft) == ("escalated", "unsupported_claim", draft)
+    assert [c.span for c in result.claim_check.unsupported] == [draft]
+
+
+def test_meta_talk_keeps_its_reason_but_the_draft_is_still_checked():
+    draft = "The help articles don't cover gift vouchers."
+    checker = FakeChecker([unsupported(draft)])
+    result = run(backends(local=FakeBackend("qwen-fake", drafts=[draft]), checker=checker))
+
+    assert result.escalation_reason == "meta_talk"
+    assert len(checker.calls) == 1 and not result.claim_check.passed  # the reviewer sees the claim too
+
+
+@pytest.mark.parametrize(
+    ("checker", "reason"),
+    [(FakeChecker([failed("timeout")]), "unsupported_claim: check_timeout"), (None, "unsupported_claim: check_unavailable")],
+)
+def test_a_check_that_cannot_be_done_escalates_with_its_detail(checker, reason):
+    result = run(backends(checker=checker))
+    assert (result.status, result.escalation_reason) == ("escalated", reason)
+    assert result.draft is not None  # kept for the reviewer
+
+
+def test_a_ticket_with_no_draft_is_not_checked():
+    checker = FakeChecker([])
+    result = run(backends(classifier=FakeBackend("qwen-fake", classify_raw=labels_json(sensitive=True)), checker=checker))
+    assert (result.escalation_reason, result.claim_check, checker.calls) == ("sensitive ticket", None, [])

@@ -1,7 +1,7 @@
 """Request and response models shared across the service."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
@@ -140,6 +140,8 @@ class TicketOut(BaseModel):
     input_tokens: int | None
     output_tokens: int | None
     calls: list[ModelCall]
+    # Part O: the claim check of the draft (app/pipeline/claims.py ClaimCheck.to_json); None: none was checked.
+    claim_check: dict[str, Any] | None = None
     reviews: list[ReviewRecord] = []
     messages: list[MessageRecord] = []  # a chat's or an email thread's conversation, oldest first
     sends: list[EmailSend] = []  # Part N

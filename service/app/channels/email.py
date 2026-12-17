@@ -379,6 +379,8 @@ def _create(pool: ConnectionPool, backends: Backends, inbound: Inbound) -> UUID:
         "email ticket %s: route=%s status=%s reason=%s",
         ticket_id, triaged.route, triaged.status, triaged.escalation_reason,
     )
+    if triaged.claim_check is not None:
+        logger.info("claim check ticket %s: %s", ticket_id, triaged.claim_check.log_fields())
     return ticket_id
 
 
