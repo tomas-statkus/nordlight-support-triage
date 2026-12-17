@@ -381,6 +381,7 @@ def check_reply(
     reply: str,
     articles: list[RetrievedArticle],
     collection: str,
+    channel: str,
 ) -> ClaimCheck:
     """Checks `reply` (as the customer would get it) against `articles`. Never raises: any failure is a
     failed check, which callers treat as unsupported."""
@@ -388,7 +389,7 @@ def check_reply(
         return ClaimCheck([], None, "check_unavailable")
     started = time.perf_counter()
     try:
-        rules = load_rules(collection)
+        rules = load_rules(collection, channel)  # "email" for tickets, "chat" for the website chat
         raw, usage = checker.check_claims(
             CHECK_PROMPT,
             ticket,

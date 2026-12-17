@@ -120,21 +120,21 @@ def test_the_draft_prompt_and_the_claim_check_read_the_same_standing_rules_file(
     seen = []
     real = prompts.load_rules
 
-    def spy(name, directory=prompts.PROMPTS_DIR):
+    def spy(name, channel, directory=prompts.PROMPTS_DIR):
         seen.append(name)
-        return real(name, directory)
+        return real(name, channel, directory)
 
     monkeypatch.setattr(prompts, "load_rules", spy)
     monkeypatch.setattr(claims, "load_rules", spy)
     draft = load_prompts().draft if collection == "nordlight" else load_draft_prompt(collection)
-    for line in real(collection).splitlines():
+    for line in real(collection, "email").splitlines():
         assert f"- {line}" in draft
     from app.kb import RetrievedArticle
     from app.llm.base import TicketText
     from tests.fakes import FakeChecker
 
     article = RetrievedArticle("Returns", "Unused items can be returned within 30 days of delivery.", 0.1)
-    claims.check_reply(FakeChecker(), TicketText("Eval Kowalska", None, "Can I return it?"), "Yes.", [article], collection)
+    claims.check_reply(FakeChecker(), TicketText("Eval Kowalska", None, "Can I return it?"), "Yes.", [article], collection, "email")
     assert seen == [collection, collection]  # the draft prompt, then the check: the same file
 
 
@@ -145,7 +145,7 @@ def test_each_standing_rules_file_makes_the_brands_follow_up_promise(collection,
     from app.llm.prompts import load_rules
 
     assert brand(collection).reply_within["en"] == promise
-    assert promise in load_rules(collection)
+    assert promise in load_rules(collection, "chat")
 
 
 @pytest.mark.parametrize("prompt", [load_prompts().draft, load_draft_prompt("taskwire")])

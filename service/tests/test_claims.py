@@ -177,7 +177,7 @@ def test_exempt_items_are_not_counted():
     result = check_reply(
         FakeChecker([output(item("Hi there,", kind="exempt", exempt_kind="greeting", verdict="unsupported"),
                             item("thanks for asking!", kind="exempt", exempt_kind="thanks", verdict="unsupported"))]),
-        TICKET, reply, ARTICLES, "taskwire",
+        TICKET, reply, ARTICLES, "taskwire", "email",
     )
     assert result.passed and result.counted == [] and result.reason is None
 
@@ -189,7 +189,7 @@ def test_items_that_skip_a_sentence_fail_the_check():
     reply = f"{REPLY} We also build mobile apps for every customer."
     good = item(REPLY, article_id="A2", quote="Every new lead gets a reply within five minutes")
 
-    result = check_reply(FakeChecker([output(good)]), TICKET, reply, ARTICLES, "taskwire")
+    result = check_reply(FakeChecker([output(good)]), TICKET, reply, ARTICLES, "taskwire", "email")
 
     assert result.failure == "check_incomplete"
     assert result.reason == f"{UNSUPPORTED_CLAIM}: check_incomplete"
@@ -202,14 +202,14 @@ def test_spans_are_matched_on_the_redacted_reply():
         item("Hi [NAME],", kind="exempt", exempt_kind="greeting"),
         item(REPLY, article_id="A2", quote="Every new lead gets a reply within five minutes"),
     ]
-    assert check_reply(FakeChecker([output(*items)]), TICKET, reply, ARTICLES, "taskwire").passed
+    assert check_reply(FakeChecker([output(*items)]), TICKET, reply, ARTICLES, "taskwire", "email").passed
 
 
 # -- check_reply: outcomes and fail safe ---------------------------------------------------------------
 
 
 def test_a_passing_check_has_stats_and_no_reason():
-    result = check_reply(FakeChecker(), TICKET, REPLY, ARTICLES, "taskwire")
+    result = check_reply(FakeChecker(), TICKET, REPLY, ARTICLES, "taskwire", "email")
 
     assert result.passed and result.reason is None and result.failure is None
     assert result.stats.model == "claude-haiku-5-5" and result.stats.input_tokens == 900
@@ -221,7 +221,7 @@ def test_one_unsupported_claim_fails_it_with_the_plain_reason():
         item(REPLY, article_id="A2", quote="Every new lead gets a reply within five minutes"),
         item("We don't offer SEO.", verdict="unsupported"),
     ]
-    result = check_reply(FakeChecker([output(*items)]), TICKET, f"{REPLY} We don't offer SEO.", ARTICLES, "taskwire")
+    result = check_reply(FakeChecker([output(*items)]), TICKET, f"{REPLY} We don't offer SEO.", ARTICLES, "taskwire", "email")
 
     assert not result.passed and result.reason == UNSUPPORTED_CLAIM
     assert [c.span for c in result.unsupported] == ["We don't offer SEO."]
@@ -229,7 +229,7 @@ def test_one_unsupported_claim_fails_it_with_the_plain_reason():
 
 
 def test_no_checker_fails_safe():
-    result = check_reply(None, TICKET, REPLY, ARTICLES, "taskwire")
+    result = check_reply(None, TICKET, REPLY, ARTICLES, "taskwire", "email")
     assert (result.passed, result.reason, result.stats) == (False, "unsupported_claim: check_unavailable", None)
 
 
@@ -251,7 +251,7 @@ def failed(reason):
     ],
 )
 def test_a_failed_call_fails_safe_with_its_own_detail(raised, detail):
-    result = check_reply(FakeChecker([raised]), TICKET, REPLY, ARTICLES, "taskwire")
+    result = check_reply(FakeChecker([raised]), TICKET, REPLY, ARTICLES, "taskwire", "email")
 
     assert result.failure == detail and not result.passed
     assert result.reason == f"{UNSUPPORTED_CLAIM}: {detail}"
@@ -259,7 +259,7 @@ def test_a_failed_call_fails_safe_with_its_own_detail(raised, detail):
 
 @pytest.mark.parametrize("raw", ["not json", '{"items": [{"span": "x"}]}', '{"claims": []}'])
 def test_output_that_does_not_fit_the_schema_fails_safe(raw):
-    assert check_reply(FakeChecker([raw]), TICKET, REPLY, ARTICLES, "taskwire").failure == "check_unparsable"
+    assert check_reply(FakeChecker([raw]), TICKET, REPLY, ARTICLES, "taskwire", "email").failure == "check_unparsable"
 
 
 def test_failure_detail_names():
@@ -268,12 +268,12 @@ def test_failure_detail_names():
 
 def test_log_fields_never_hold_the_text():
     items = [item("We don't offer SEO.", verdict="unsupported", quote="")]
-    result = check_reply(FakeChecker([output(*items)]), TICKET, "We don't offer SEO.", ARTICLES, "taskwire")
+    result = check_reply(FakeChecker([output(*items)]), TICKET, "We don't offer SEO.", ARTICLES, "taskwire", "email")
     assert "SEO" not in result.log_fields()
 
 
 def test_the_stored_json_has_the_claims_for_the_reviewer():
-    stored = check_reply(FakeChecker(), TICKET, REPLY, ARTICLES, "taskwire").to_json()
+    stored = check_reply(FakeChecker(), TICKET, REPLY, ARTICLES, "taskwire", "email").to_json()
     assert stored["failure"] is None and stored["prompt_id"] == CHECK_PROMPT_ID
     assert stored["claims"][0]["span"] == REPLY and stored["claims"][0]["supported"] is True
 
@@ -293,7 +293,7 @@ def test_render_labels_articles_and_strips_our_tags_from_the_message_and_reply()
 
 def test_the_checker_gets_the_prompt_the_reply_and_the_schema():
     checker = FakeChecker()
-    check_reply(checker, TICKET, REPLY, ARTICLES, "taskwire")
+    check_reply(checker, TICKET, REPLY, ARTICLES, "taskwire", "email")
 
     (call,) = checker.calls
     assert call["reply"] == REPLY and call["system"].startswith("You check a customer-support reply")
@@ -305,13 +305,13 @@ def test_the_checker_gets_the_prompt_the_reply_and_the_schema():
 def test_blocks_sending():
     from app.pipeline.claims import blocks_sending
 
-    passed = check_reply(FakeChecker(), TICKET, REPLY, ARTICLES, "taskwire").to_json()
-    failed_check = check_reply(None, TICKET, REPLY, ARTICLES, "taskwire").to_json()
+    passed = check_reply(FakeChecker(), TICKET, REPLY, ARTICLES, "taskwire", "email").to_json()
+    failed_check = check_reply(None, TICKET, REPLY, ARTICLES, "taskwire", "email").to_json()
     flagged = check_reply(FakeChecker([output(item(REPLY, verdict="unsupported"))]), TICKET, REPLY, ARTICLES,
-                          "taskwire").to_json()
+                          "taskwire", "email").to_json()
     exempt_only = check_reply(
         FakeChecker([output(item(REPLY, kind="exempt", exempt_kind="thanks", verdict="unsupported"))]),
-        TICKET, REPLY, ARTICLES, "taskwire",
+        TICKET, REPLY, ARTICLES, "taskwire", "email",
     ).to_json()
 
     assert [blocks_sending(s) for s in (None, {}, passed, exempt_only)] == [False, False, False, False]
@@ -337,7 +337,7 @@ def test_check_reply_allows_the_order_number_and_the_messages_numbers():
     out = json.dumps({"items": [{"span": reply, "kind": "exempt", "exempt_kind": "thanks", "claim": reply,
                                  "article_id": "", "quote": "", "quote_subject": "", "verdict": "unsupported"}]})
     checker = FakeChecker([out])
-    result = check_reply(checker, ticket, reply, ARTICLES, "nordlight")
+    result = check_reply(checker, ticket, reply, ARTICLES, "nordlight", "email")
     assert result.passed and result.claims[0].exemption_dropped is None
     assert "Order: NL-30101" in checker.calls[0]["rendered"]
 
@@ -346,7 +346,7 @@ def test_a_quote_from_the_standing_rules_is_verified_like_an_article():
     """Fix 2: the brand's rules file is one more source, R1, read from the same file as the draft prompt."""
     from app.llm.prompts import load_rules
 
-    rules = load_rules("taskwire")
+    rules = load_rules("taskwire", "email")
     span = "We can't give a price by email."
     good = item(span, article_id="R1", quote="Taskwire doesn't give prices, rates or estimates in money by email")
     invented = item(span, article_id="R1", quote="Taskwire never discusses money with anyone")

@@ -185,7 +185,7 @@ def process(
             else:
                 draft, draft_model = result.text, result.stats.model
                 # Checked even when meta_talk escalates it: the reviewer sees which claims to fix.
-                checked = check_reply(backends.checker, text, draft, articles, collection)
+                checked = check_reply(backends.checker, text, draft, articles, collection, "email")
                 if checked.stats is not None:
                     calls.append(Call.of("claim_check", checked.stats))
                 if mentions_own_inputs(draft):  # kept for the reviewer, who rewrites it

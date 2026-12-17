@@ -181,7 +181,7 @@ def answer(
     if wrong_language(result.text, language, [a.title for a in articles], [a.body for a in articles]):
         return escalate(WRONG_LANGUAGE, articles, result.text)
     checked = check_reply(backends.checker, TicketText(customer_name, None, question, language), result.text,
-                          articles, collection)
+                          articles, collection, "chat")
     if checked.stats is not None:
         calls.append(Call.of("claim_check", checked.stats))
     if not checked.passed:

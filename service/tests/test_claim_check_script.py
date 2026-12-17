@@ -12,15 +12,15 @@ CASES = script.read_cases()
 
 
 def test_the_cases_are_complete_and_resolve_to_real_articles():
-    assert len({c["id"] for c in CASES}) == len(CASES) == 53
+    assert len({c["id"] for c in CASES}) == len(CASES) == 56
     first = [c for c in CASES if c["id"] in script.ROUND_1]  # round 2's pass bar is set on these, unchanged
     assert Counter(c["expected"] for c in first) == {"flag": 20, "pass": 12}
-    assert Counter(c["expected"] for c in CASES if c not in first) == {"flag": 11, "pass": 10}
+    assert Counter(c["expected"] for c in CASES if c not in first) == {"flag": 11, "pass": 13}
     # Round 2 (fix 3): rule traps where the customer's situation fails a condition, and both sides of handoff.
     assert Counter((c["kind"], c["expected"]) for c in CASES if c["kind"] in ("apply_rule", "handoff", "not_able")) == {
         ("apply_rule", "flag"): 4, ("apply_rule", "pass"): 2, ("handoff", "pass"): 2, ("not_able", "flag"): 2}
     assert Counter(c["kind"] for c in CASES)["misattributed"] == 6  # change 1
-    assert Counter(c["kind"] for c in CASES)["booking"] == 5  # change 3
+    assert Counter(c["kind"] for c in CASES)["booking"] == 6  # change 3; C54 is round 2's en10
     assert {c["lang"] for c in CASES} == {"en", "lt", "es"}
     for case in CASES:
         articles = script.articles_for(case)  # raises KeyError for a title not in kb/<collection>
@@ -34,7 +34,7 @@ def unsupported(span):
 
 def result_for(case, checker):
     return check_reply(checker, TicketText("", None, case["question"], case["lang"]), case["reply"],
-                       script.articles_for(case), case["collection"])
+                       script.articles_for(case), case["collection"], script.case_channel(case))
 
 
 def test_scoring_and_the_summary():

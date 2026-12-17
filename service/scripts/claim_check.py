@@ -56,6 +56,12 @@ def read_cases(path: Path = CASES) -> list[dict[str, str]]:
         return list(csv.DictReader(handle))
 
 
+def case_channel(case: dict[str, str]) -> str:
+    """The standing rules a case is checked with: a note starting "Chat:" is a website chat answer; every
+    other case is an email reply, as C01-C32 were (their rows stay as they are, so no channel column)."""
+    return "chat" if case["note"].startswith("Chat:") else "email"
+
+
 def articles_for(case: dict[str, str]) -> list[RetrievedArticle]:
     """The case's articles from kb/<collection>, in the order given. Raises KeyError for an unknown title."""
     by_title = {a.title: a for a in read_collection(case["collection"])}
@@ -215,7 +221,7 @@ def main(argv: list[str] | None = None) -> None:
     for run in range(1, args.runs + 1):
         for case in cases:
             ticket = TicketText("", None, case["question"], case["lang"])
-            result = check_reply(checker, ticket, case["reply"], articles_for(case), case["collection"])
+            result = check_reply(checker, ticket, case["reply"], articles_for(case), case["collection"], case_channel(case))
             rows.append(score(run, case, result))
             print(f"run {run} {case['id']}: {rows[-1]['got']}", flush=True)  # ids and verdicts only
     RESULTS.mkdir(exist_ok=True)

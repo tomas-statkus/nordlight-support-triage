@@ -192,3 +192,20 @@ We're sorry to hear that. Our couriers should never leave large items unattended
 
 Kind regards,
 Nordlight Home support",flag,Round 2 (18 Dec 2026). E06's invented rule
+C54,en,booking,taskwire,Booking a call and contact|Service: lead follow-up|Service: customer support,Where can I book a call with you?,"Book the free 15-minute discovery call at cal.com/taskwire/discovery-call, or use the contact form on taskwirehq.com. Taskwire replies within 1 business day.",pass,Chat: round 2's en10 (answers_v5). The booking line lost its exemption ('15') and the checker gave it no quote
+C55,en,correct,taskwire,Service: lead follow-up|Service: customer support|Service: client onboarding,"Hi, we get lots of leads from our web form and reply too slowly. Can you help with that, and how does a project with you start?","Hi,
+
+Yes, lead follow-up may fit what you need. New leads from your web form, ad replies, or info@ emails go into your CRM and get a personal reply within minutes, with a booking link. Your team receives a summary by Slack or email.
+
+As for how a project starts, I can't walk you through the exact steps from the information I have. Tomas will look into it and reply within 1 business day.
+
+Taskwire",pass,Round 2's T13 (drafts_taskwire_v3_cloud): the lead follow-up sentence spans two sentences of its article
+C56,en,correct,taskwire,How a project works|Safeguards and your data|Service: customer support,"Hi, roughly how much would it cost to automate our weekly reports? Is 500 euros enough?","Hi,
+
+Thanks for getting in touch. We don't give prices, rates or estimates in money by email, so we can't say whether 500 euros is enough.
+
+What we can tell you is how a project works. It starts with a free 15-minute call, where Tomas will tell you honestly if automation isn't worth it for your business. If it is, you get a written scope and a fixed price before anything is built, and the automation is tested with your real data.
+
+Tomas will look into whether weekly reports fit our services and reply within 1 business day.
+
+Taskwire",pass,Round 2's T7 (drafts_taskwire_v3_cloud): the lead-in 'What we can tell you is how a project works.' was judged alone

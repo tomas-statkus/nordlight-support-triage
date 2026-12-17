@@ -32,17 +32,33 @@ class PromptChanged(RuntimeError):
     pass
 
 
-def load_rules(collection: str, directory: Path = PROMPTS_DIR) -> str:
+EMAIL_ONLY = "email: "
+CHANNELS = ("email", "chat")
+
+
+def load_rules(collection: str, channel: str, directory: Path = PROMPTS_DIR) -> str:
     """A brand's standing rules (Part O), prompts/rules_<collection>.txt: what the business does that no
     article says, such as the follow-up promise or "no prices by email". One file for both readers: the
-    draft prompt gets them (with_rules) and the claim check quotes them like an article. Raises
-    FileNotFoundError for a collection without one."""
-    return (directory / f"rules_{collection}.txt").read_text(encoding="utf-8").strip()
+    draft prompt gets them (with_rules) and the claim check quotes them like an article. A line starting
+    "email: " holds only for email replies (tickets): "reply to this email" means nothing in the chat.
+    Raises FileNotFoundError for a collection without one, ValueError for an unknown channel."""
+    if channel not in CHANNELS:
+        raise ValueError(f"channel {channel!r} is not one of {CHANNELS}")
+    lines = []
+    for line in (directory / f"rules_{collection}.txt").read_text(encoding="utf-8").splitlines():
+        if line.startswith(EMAIL_ONLY):
+            if channel != "email":
+                continue
+            line = line[len(EMAIL_ONLY):]
+        if line.strip():
+            lines.append(line.strip())
+    return "\n".join(lines)
 
 
 def with_rules(prompt: str, collection: str, directory: Path = PROMPTS_DIR) -> str:
-    """A draft prompt with its brand's standing rules after it, as facts the reply may state."""
-    rules = "\n".join(f"- {line}" for line in load_rules(collection, directory).splitlines() if line.strip())
+    """A draft prompt with its brand's standing rules after it, as facts the reply may state. Draft prompts
+    write email replies, so the email-only rules are in."""
+    rules = "\n".join(f"- {line}" for line in load_rules(collection, "email", directory).splitlines())
     return f"{prompt}\n\nThese standing rules are facts too, and you may state them:\n{rules}"
 
 
