@@ -28,6 +28,12 @@ class Ticket(BaseModel):
     message: str = Field(min_length=1)
 
 
+class EmailTicket(Ticket):
+    """A ticket from an email (Part N): the sender may have no display name."""
+
+    customer_name: str = ""
+
+
 class Labels(BaseModel):
     """The classifier's output. Same fields, types, enums and required list as the
     JSON schema the n8n "Classify (Ollama)" node sends as `format` (tests/test_schemas.py
@@ -54,6 +60,9 @@ class Review(BaseModel):
 
     decision: Literal["approve", "edit", "reject"]
     final_reply: str | None = None
+    # Email tickets only (Part N), where approve and edit also send the reply (app/outbound.py).
+    send_flagged: bool = False  # send it although it talks about its sources or holds a placeholder
+    last_message_id: int | None = None  # the newest customer message the reviewer saw; 409 if it isn't the latest
 
     @model_validator(mode="after")
     def edit_needs_a_reply(self) -> "Review":
@@ -84,11 +93,24 @@ class ReviewRecord(BaseModel):
 
 
 class MessageRecord(BaseModel):
-    """One turn of a ticket's conversation (a chat's questions and the replies shown)."""
+    """One turn of a ticket's conversation: a chat's questions and the replies shown, or emails."""
 
+    id: int
     direction: Literal["in", "out"]
     sent_at: datetime
     text: str
+    note: str | None = None  # an email's: attachments, sender check
+
+
+class EmailSend(BaseModel):
+    """An approved reply's way out (Part N). sent: accepted by Resend, not proof of delivery."""
+
+    status: Literal["sending", "sent", "failed", "unknown", "superseded"]
+    created_at: datetime
+    updated_at: datetime
+    attempt: int
+    provider_id: str | None
+    error: str | None
 
 
 class TicketOut(BaseModel):
@@ -101,6 +123,7 @@ class TicketOut(BaseModel):
     customer_name: str | None
     customer_email: str | None
     order_number: str | None
+    subject: str | None
     message: str
     redacted_message: str | None
     labels: Labels | None
@@ -118,7 +141,8 @@ class TicketOut(BaseModel):
     output_tokens: int | None
     calls: list[ModelCall]
     reviews: list[ReviewRecord] = []
-    messages: list[MessageRecord] = []  # Part M2: a chat's conversation, oldest first
+    messages: list[MessageRecord] = []  # a chat's or an email thread's conversation, oldest first
+    sends: list[EmailSend] = []  # Part N
 
 
 class TicketCreated(BaseModel):
@@ -126,6 +150,14 @@ class TicketCreated(BaseModel):
     status: TicketStatus
     route: Route
     escalation_reason: str | None
+
+
+class EmailReceived(BaseModel):
+    """What became of an inbound email (Part N). reason: why there is no ticket."""
+
+    outcome: Literal["created", "attached", "duplicate", "ignored", "rate_limited"]
+    ticket: UUID | None
+    reason: str | None
 
 
 # -- the website chat (Part M2) ---------------------------------------------------------------------

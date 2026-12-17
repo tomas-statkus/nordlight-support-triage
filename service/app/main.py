@@ -10,6 +10,7 @@ runs sync routes in a thread pool, so a slow model call doesn't block the event 
 """
 
 import logging
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
@@ -28,6 +29,7 @@ from pydantic import ValidationError
 from app import db, log, notify, retention, tickets
 from app.auth import SECURITY_HEADERS, Reviewer, check_csrf, csrf_token
 from app.channels import chat
+from app.channels import email as email_channel
 from app.config import Settings, get_settings
 from app.db.migrate import migrate_url
 from app.kb import RetrievedArticle, retrieve_articles
@@ -42,6 +44,7 @@ from app.schemas import (
     ChatMessage,
     ChatWarm,
     ComponentStatus,
+    EmailReceived,
     Health,
     Review,
     Ticket,
@@ -387,11 +390,55 @@ def chat_email(
 # -- later Parts ----------------------------------------------------------------------------------
 
 
-@app.post("/inbound/email", responses=NOT_IMPLEMENTED)
-def inbound_email() -> None:
-    """Signed webhook from the email worker. No body model on purpose: the signature
-    is checked against the raw request bytes before anything is parsed."""
-    not_implemented("N")
+async def signed_email(request: Request, settings: SettingsDep) -> tuple[bytes, email_channel.Envelope]:
+    """The raw email and its envelope, if the worker signed them. The one async function here: reading
+    the body as it arrives is how a request over the cap is refused without holding it in memory.
+    An unsigned or stale request gets 401 before its body is read."""
+    if settings.inbound_hmac_secret is None:
+        raise HTTPException(status_code=503, detail="Inbound email is not configured (INBOUND_HMAC_SECRET)")
+    headers = request.headers
+    given, timestamp = headers.get("x-inbound-signature", ""), headers.get("x-inbound-timestamp", "")
+    try:
+        if not given:
+            raise email_channel.BadSignature("no signature")
+        email_channel.check_timestamp(timestamp, time.time())
+        raw = bytearray()
+        async for chunk in request.stream():
+            raw += chunk
+            if len(raw) > email_channel.MAX_BYTES:
+                raise HTTPException(status_code=413, detail="Email too large")
+        envelope = email_channel.verify(
+            settings.inbound_hmac_secret.get_secret_value(), given, timestamp, headers.get("x-inbound-from", ""),
+            headers.get("x-inbound-to", ""), headers.get("x-inbound-truncated", ""), bytes(raw),
+        )
+    except email_channel.BadSignature as error:
+        logger.warning("inbound email refused: %s", error)
+        raise HTTPException(status_code=401, detail="Not signed, or signed too long ago") from None
+    return bytes(raw), envelope
+
+
+INBOUND_ERRORS = {
+    401: {"description": "Missing, wrong or stale signature"},
+    413: {"description": "Over 1 MiB: the worker cuts emails at that size"},
+}
+
+
+# `signed` comes first: FastAPI resolves dependencies in order, so the signature is checked before the
+# pool and the models are looked up.
+@app.post("/inbound/email", responses=INBOUND_ERRORS)
+def inbound_email(
+    signed: Annotated[tuple[bytes, email_channel.Envelope], Depends(signed_email)],
+    pool: Pool,
+    backends: Annotated[Backends, Depends(get_backends)],
+) -> EmailReceived:
+    """An email to support@taskwirehq.com, as raw MIME, from infra/email-worker. Becomes a ticket with a
+    draft, joins the ticket it replies to, or is ignored. Sends nothing (app/channels/email.py)."""
+    raw, envelope = signed
+    received = email_channel.receive(pool, backends, raw, envelope)
+    return EmailReceived(outcome=received.outcome, ticket=received.ticket_id, reason=received.reason)
+
+
+# -- later Parts ----------------------------------------------------------------------------------
 
 
 @app.get("/stats", response_class=HTMLResponse, responses=NOT_IMPLEMENTED)

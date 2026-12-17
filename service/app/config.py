@@ -48,6 +48,11 @@ class Settings(BaseSettings):
     # notice and the widget posts it from the browser (the fallback if Formspree refuses server posts).
     formspree_form: str | None = Field(default="mvkrregv", pattern=r"^[A-Za-z0-9]+$")
 
+    # The email channel (Part N). Both are secrets. Without the first, /inbound/email answers 503; without
+    # the second, an email ticket can't be approved (503) and stays in the queue.
+    inbound_hmac_secret: SecretStr | None = Field(default=None, min_length=32)  # shared with infra/email-worker
+    resend_api_key: SecretStr | None = None  # a sending-only key, limited to taskwirehq.com
+
 
 @lru_cache
 def get_settings() -> Settings:

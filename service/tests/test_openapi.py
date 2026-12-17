@@ -9,7 +9,7 @@ from tests.conftest import REVIEWER
 client = TestClient(app)
 
 # The guide's endpoint table (10 operations on 9 paths), plus the review page's form post (Part E)
-# and the chat's warm-up and email posts (Part M2).
+# the chat's warm-up and email posts (Part M2).
 EXPECTED = {
     ("get", "/health"),
     ("post", "/tickets"),
@@ -28,7 +28,6 @@ EXPECTED = {
 
 # Placeholders for later Parts. /stats and /privacy/erase need the reviewer password already.
 PLACEHOLDERS = [
-    ("post", "/inbound/email"),
     ("get", "/stats"),
     ("post", "/privacy/erase"),
 ]

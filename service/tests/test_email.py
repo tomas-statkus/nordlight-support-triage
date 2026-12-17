@@ -1,0 +1,301 @@
+"""The email channel (Part N): POST /inbound/email and sending an approved reply, on a real Postgres with
+fake models and a fake Resend. People, addresses and emails are fictional."""
+
+import json
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.channels import email as channel
+from app.channels.email import Envelope, parse, signature
+from app.main import app, get_backends, get_pool
+from tests.conftest import REVIEWER
+from tests.fakes import FakeBackend, backends
+
+client = TestClient(app)
+VECTOR = Path(__file__).resolve().parents[2] / "infra" / "email-worker" / "vector.json"
+SECRET = "fictional-shared-secret-of-enough-length"
+RASA = "rasa.test@example.lt"
+DRAFT = "Yes, client onboarding can be automated.\n\nTaskwire"
+PASS = "mx.cloudflare.net; spf=pass smtp.mailfrom=example.lt; dkim=pass header.d=example.lt; dmarc=pass"
+
+
+def mime(body="Can you automate our onboarding?", *, sender=f"Rasa Testaitė <{RASA}>", message_id="<m1@example.lt>",
+         subject="Onboarding question", auth=PASS, **headers) -> bytes:
+    lines = {"Authentication-Results": auth, "From": sender, "To": "support@taskwirehq.com", "Subject": subject,
+             "Message-ID": message_id, "Content-Type": "text/plain; charset=utf-8",
+             **{k.replace("_", "-"): v for k, v in headers.items()}}
+    return ("".join(f"{k}: {v}\r\n" for k, v in lines.items() if v is not None) + "\r\n" + body).encode()
+
+
+ENVELOPE = Envelope(RASA, "support@taskwirehq.com", False)
+
+
+# -- the signature (no database) ------------------------------------------------------------------------
+
+
+def signed(raw: bytes, *, secret=SECRET, at=None, mail_from="rasa.test%40example.lt", truncated="0") -> dict:
+    timestamp = str(int(time.time() if at is None else at))
+    to = "support%40taskwirehq.com"
+    return {"X-Inbound-Timestamp": timestamp, "X-Inbound-From": mail_from, "X-Inbound-To": to,
+            "X-Inbound-Truncated": truncated,
+            "X-Inbound-Signature": signature(secret, timestamp, mail_from, to, truncated, raw)}
+
+
+def test_the_signature_matches_the_workers():
+    v = json.loads(VECTOR.read_text(encoding="utf-8"))
+    assert signature(v["secret"], v["timestamp"], v["from"], v["to"], v["truncated"], v["raw"].encode()) == v["signature"]
+
+
+@pytest.fixture
+def configured(app_settings):
+    """Pool and models that fail the test if a refused request gets as far as using them."""
+    app_settings["inbound_hmac_secret"] = SECRET
+    app.dependency_overrides[get_pool] = lambda: object()
+    app.dependency_overrides[get_backends] = lambda: object()
+    return app_settings
+
+
+@pytest.mark.parametrize("headers", [
+    {},
+    {"X-Inbound-Signature": "0" * 64},
+    signed(mime(), secret="another-secret-another-secret-another"),
+    signed(mime(), at=time.time() - 3600),
+    signed(mime(), at=time.time() + 3600),
+    signed(mime("a different email")),
+    {**signed(mime()), "X-Inbound-From": "someone.else%40example.com"},
+    {**signed(mime()), "X-Inbound-Truncated": "1"},
+    {**signed(mime()), "X-Inbound-Timestamp": "٣"},
+], ids=["unsigned", "no-timestamp", "wrong-secret", "stale", "future", "altered-body", "altered-sender",
+        "altered-flag", "odd-timestamp"])
+def test_an_unsigned_altered_or_stale_request_is_401(configured, headers):
+    headers = {k: v.encode() for k, v in headers.items()}
+    assert client.post("/inbound/email", content=mime(), headers=headers).status_code == 401
+
+
+def test_without_a_secret_the_route_is_closed_not_open(app_settings):
+    assert client.post("/inbound/email", content=mime(), headers=signed(mime())).status_code == 503
+
+
+def test_an_email_over_the_cap_is_413(configured):
+    raw = b"x" * (channel.MAX_BYTES + 1)
+    assert client.post("/inbound/email", content=raw, headers=signed(raw)).status_code == 413
+
+
+# -- parsing (no database) --------------------------------------------------------------------------------
+
+
+def test_a_plain_email():
+    got = parse(mime(References="<a@x.lt> <b@x.lt>", In_Reply_To="<b@x.lt>"), ENVELOPE)
+    assert (got.from_email, got.from_name, got.subject) == (RASA, "Rasa Testaitė", "Onboarding question")
+    assert (got.text, got.message_id, got.refs) == ("Can you automate our onboarding?", "<m1@example.lt>",
+                                                    ["<a@x.lt>", "<b@x.lt>"])
+    assert (got.ignore, got.dmarc) == (None, "pass")
+    assert got.note == "Sender check: SPF pass, DKIM pass, DMARC pass"
+
+
+def multipart(*parts: tuple[str, str]) -> bytes:
+    inner = "".join(f"--b1\r\n{headers}\r\n\r\n{body}\r\n" for headers, body in parts)
+    return mime(inner + "--b1--\r\n", Content_Type='multipart/mixed; boundary="b1"')
+
+
+def test_an_encoded_sender_and_subject_are_decoded():
+    got = parse(mime(sender=f"=?utf-8?q?R=C5=ABta?= <{RASA}>", subject="=?utf-8?b?UGFnYWxiYSDEjWlh?="), ENVELOPE)
+    assert (got.from_name, got.subject) == ("Rūta", "Pagalba čia")
+
+
+def test_an_html_only_email_becomes_text_without_scripts_or_styles():
+    html = "<html><head><style>p{}</style></head><body><p>Sveiki,</p><p>ar galite&nbsp;pad&#279;ti?</p><script>x()</script></body></html>"
+    assert parse(mime(html, Content_Type="text/html; charset=utf-8"), ENVELOPE).text == "Sveiki,\nar galite padėti?"
+
+
+def test_attachments_are_named_for_the_reviewer_and_not_kept():
+    got = parse(multipart(
+        ("Content-Type: text/plain; charset=utf-8", "See the file."),
+        ("Content-Type: application/pdf\r\nContent-Disposition: attachment; filename=scan.pdf", "SGVsbG8="),
+    ), ENVELOPE)
+    assert got.text == "See the file."
+    assert "Attachments not kept (see the copy in Gmail): scan.pdf" in got.note
+
+
+def test_an_email_cut_inside_an_attachment_still_parses():
+    raw = multipart(("Content-Type: text/plain", "See the photo."),
+                    ("Content-Disposition: attachment; filename=big.jpg\r\nContent-Transfer-Encoding: base64", "A" * 5000))
+    got = parse(raw[:-3000], Envelope(RASA, "support@taskwirehq.com", True))
+    assert got.text == "See the photo."
+    assert "big.jpg" in got.note and "only the first 1 MB was read" in got.note
+
+
+def test_text_is_capped_and_made_storable():
+    got = parse(mime("a\x00b" + "c" * 20_000), ENVELOPE)
+    assert got.text.startswith("abc") and len(got.text) == channel.MAX_CHARS and "cut at" in got.note
+    assert parse(mime("Hi", Content_Type="text/plain; charset=no-such-charset"), ENVELOPE).text == "Hi"
+
+
+@pytest.mark.parametrize(("raw", "envelope", "reason"), [
+    (mime(Auto_Submitted="auto-replied"), ENVELOPE, "auto_submitted"),
+    (mime(Auto_Submitted="auto-generated; type=x"), ENVELOPE, "auto_submitted"),
+    (mime(X_Autoreply="yes"), ENVELOPE, "auto_submitted"),
+    (mime(Precedence="bulk"), ENVELOPE, "bulk"),
+    (mime(List_Id="<news.example.com>"), ENVELOPE, "list"),
+    (mime(), Envelope("", "support@taskwirehq.com", False), "bounce"),
+    (mime(sender="MAILER-DAEMON@mail.example.com"), ENVELOPE, "bounce"),
+    (mime(Content_Type='multipart/report; boundary="b1"'), ENVELOPE, "report"),
+    (mime(sender="support@taskwirehq.com"), ENVELOPE, "own_domain"),
+    (mime(sender="x@send.taskwirehq.com"), ENVELOPE, "own_domain"),
+    (mime(sender="not an address"), ENVELOPE, "no_sender"),
+    (mime(Auto_Submitted="no"), ENVELOPE, None),
+    (mime(sender="a@nottaskwirehq.com"), ENVELOPE, None),
+])
+def test_automatic_mail_and_our_own_are_ignored(raw, envelope, reason):
+    assert parse(raw, envelope).ignore == reason
+
+
+@pytest.mark.parametrize("auth", [
+    None,
+    "mx.cloudflare.net; spf=pass; dkim=none; dmarc=fail",
+    "evil.example; spf=pass; dkim=pass; dmarc=pass",  # not Cloudflare's verdict
+])
+def test_an_unverified_sender_is_marked(auth):
+    assert "SENDER NOT VERIFIED" in parse(mime(auth=auth), ENVELOPE).note
+
+
+def test_only_the_top_authentication_result_counts():
+    raw = mime(auth="mx.cloudflare.net; dmarc=fail").replace(b"From:", f"Authentication-Results: {PASS}\r\nFrom:".encode(), 1)
+    assert parse(raw, ENVELOPE).dmarc == "fail"
+
+
+def test_an_email_without_a_message_id_gets_a_stable_one():
+    first, second = (parse(mime(message_id=None), ENVELOPE).message_id for _ in range(2))
+    assert first == second and first.endswith(f"@{channel.NO_ID_DOMAIN}>")
+
+# -- the whole path, on Postgres --------------------------------------------------------------------------
+
+
+class FakeResend:
+    """Scripted answers: an httpx.Response, or an exception to raise. Remembers every request."""
+
+    def __init__(self):
+        self.answers, self.requests = [], []
+
+    def __call__(self, request):
+        self.requests.append(request)
+        answer = self.answers.pop(0) if self.answers else httpx.Response(200, json={"id": f"re_{len(self.requests)}"})
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    @property
+    def keys(self):
+        return [r.headers["idempotency-key"] for r in self.requests]
+
+
+@pytest.fixture
+def pool(taskwire_pool, app_settings):
+    app_settings["inbound_hmac_secret"] = SECRET
+    app_settings["resend_api_key"] = "re_fictional"
+    app.dependency_overrides[get_pool] = lambda: taskwire_pool
+    yield taskwire_pool
+    with taskwire_pool.connection() as conn:
+        conn.execute("TRUNCATE chats, chat_turns, tickets, messages, reviews, email_sends")
+
+
+@pytest.fixture
+def model(pool):
+    """One fake model for classify and draft. Drafts run out after three: an unexpected call fails."""
+    fake = FakeBackend("claude-fake", drafts=[DRAFT, DRAFT, DRAFT])
+    app.dependency_overrides[get_backends] = lambda: backends(fake, cloud=fake)
+    return fake
+
+
+def receive(raw=None, status=200, **kwargs) -> dict:
+    raw = mime() if raw is None else raw
+    response = client.post("/inbound/email", content=raw, headers=signed(raw, **kwargs))
+    assert response.status_code == status, response.text
+    return response.json()
+
+
+def ticket(ticket_id) -> dict:
+    return client.get(f"/tickets/{ticket_id}", auth=REVIEWER).json()
+
+
+def execute(pool, sql, *params):
+    with pool.connection() as conn:
+        cur = conn.execute(sql, params)
+        return cur.fetchall() if cur.description else None
+
+
+@pytest.mark.db
+def test_the_same_email_again_is_one_ticket(pool, model):
+    first, again = receive(), receive()
+    assert (again["outcome"], again["ticket"]) == ("duplicate", first["ticket"])
+    assert execute(pool, "SELECT count(*) FROM tickets") == [(1,)]
+
+
+@pytest.mark.db
+def test_two_deliveries_at_once_are_one_ticket(pool, model, monkeypatch):
+    # The second delivery gets past the first check before the first one has stored its ticket.
+    real, unseen = channel._ticket_with, [None, None]
+    monkeypatch.setattr(channel, "_ticket_with", lambda conn, i: unseen.pop() if unseen else real(conn, i))
+    first, again = receive(), receive()
+    assert (first["outcome"], again["outcome"], again["ticket"]) == ("created", "duplicate", first["ticket"])
+    assert execute(pool, "SELECT count(*) FROM tickets") == [(1,)]
+
+
+@pytest.mark.db
+def test_an_ignored_email_leaves_nothing(pool, model):
+    assert receive(mime(Auto_Submitted="auto-replied")) == {"outcome": "ignored", "ticket": None, "reason": "auto_submitted"}
+    assert receive(mime(), mail_from="")["reason"] == "bounce"
+    assert execute(pool, "SELECT count(*) FROM tickets") == [(0,)] and model.classified == []
+
+
+@pytest.mark.db
+def test_a_sender_without_a_name_is_accepted(model):
+    assert ticket(receive(mime(sender=RASA))["ticket"])["customer_name"] == ""
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(("limit", "reason"), [("PER_SENDER_HOUR", "sender"), ("PER_SENDER_DAY", "sender"), ("PER_DAY", "total")])
+def test_over_a_limit_there_is_no_ticket_and_no_model_call(model, monkeypatch, limit, reason):
+    monkeypatch.setattr(channel, limit, 1)
+    receive()
+    got = receive(mime(message_id="<m2@example.lt>"))
+    assert (got["outcome"], got["reason"], len(model.classified)) == ("rate_limited", reason, 1)
+
+
+@pytest.mark.db
+def test_one_senders_limit_is_not_anothers(model, monkeypatch):
+    monkeypatch.setattr(channel, "PER_SENDER_HOUR", 1)
+    receive()
+    assert receive(mime(sender="jonas.test@example.lt", message_id="<j1@example.lt>"))["outcome"] == "created"
+
+# -- a failed or unclear send --------------------------------------------------------------------------------
+
+
+def only_send(pool):
+    [(send_id,)] = execute(pool, "SELECT id FROM email_sends")
+    return send_id
+
+
+# -- the customer writes back ---------------------------------------------------------------------------------
+
+
+def reply_from(sender=f"Rasa Testaitė <{RASA}>", message_id="<m2@example.lt>", **headers) -> bytes:
+    """As a mail program replies to our email: its References hold the customer's own first id and ours."""
+    return mime("Great, how do we start?", sender=sender, message_id=message_id, subject="Re: Onboarding question",
+                References="<m1@example.lt> <0100@eu-west-1.example>", In_Reply_To="<0100@eu-west-1.example>", **headers)
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("raw", [
+    reply_from(sender="someone.else@example.com"),
+    reply_from(auth="mx.cloudflare.net; spf=fail; dkim=none; dmarc=fail"),  # claims to be Rasa
+])
+def test_a_forged_reply_gets_its_own_ticket(model, raw):
+    first = receive()["ticket"]
+    got = receive(raw)
+    assert got["outcome"] == "created" and got["ticket"] != first
+    assert len(ticket(first)["messages"]) == 1

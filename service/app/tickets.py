@@ -17,7 +17,7 @@ from app.schemas import Review, Ticket, TicketStatus
 REVIEWABLE = ("pending_review", "escalated")
 DECISION_STATUS: dict[str, TicketStatus] = {"approve": "approved", "edit": "edited", "reject": "rejected"}
 
-COLUMNS = """id, created_at, channel, language, customer_name, customer_email, order_number, message,
+COLUMNS = """id, created_at, channel, language, customer_name, customer_email, order_number, subject, message,
              redacted_message, labels, route, retrieved_titles, draft, final_reply, status,
              escalation_reason, injection_flag, prompt_version, model, latency_ms, input_tokens,
              output_tokens, calls"""
@@ -40,14 +40,16 @@ def total(values: list[int | None]) -> int | None:
     return sum(known) if known else None
 
 
-def insert_ticket(conn: psycopg.Connection, ticket: Ticket, triaged: Triaged, channel: str = "form") -> UUID:
+def insert_ticket(
+    conn: psycopg.Connection, ticket: Ticket, triaged: Triaged, channel: str = "form", subject: str | None = None
+) -> UUID:
     calls = triaged.calls
     (ticket_id,) = conn.execute(
         """INSERT INTO tickets (channel, language, customer_name, customer_email, order_number, message,
                                 redacted_message, labels, route, retrieved_titles, draft, status,
                                 escalation_reason, injection_flag, prompt_version, model, latency_ms,
-                                input_tokens, output_tokens, calls)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                input_tokens, output_tokens, calls, subject)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
            RETURNING id""",
         (
             channel,
@@ -70,6 +72,7 @@ def insert_ticket(conn: psycopg.Connection, ticket: Ticket, triaged: Triaged, ch
             total([c.input_tokens for c in calls]),
             total([c.output_tokens for c in calls]),
             Jsonb(triaged.calls_json()),
+            subject,
         ),
     ).fetchone()
     return ticket_id
@@ -80,7 +83,7 @@ def _with_messages(cur: psycopg.Cursor, rows: list[dict[str, Any]]) -> list[dict
     by_ticket: dict[UUID, list[dict[str, Any]]] = {row["id"]: [] for row in rows}
     if by_ticket:
         cur.execute(
-            "SELECT ticket_id, direction, sent_at, text FROM messages WHERE ticket_id = ANY(%s) ORDER BY sent_at, id",
+            "SELECT ticket_id, id, direction, sent_at, text, note FROM messages WHERE ticket_id = ANY(%s) ORDER BY sent_at, id",
             (list(by_ticket),),
         )
         for message in cur.fetchall():
@@ -112,12 +115,17 @@ def get_ticket(conn: psycopg.Connection, ticket_id: UUID) -> dict[str, Any]:
             "SELECT decision, reviewer, reviewed_at FROM reviews WHERE ticket_id = %s ORDER BY reviewed_at, id",
             (ticket_id,),
         ).fetchall()
+        row["sends"] = cur.execute(
+            """SELECT status, created_at, updated_at, attempt, provider_id, error FROM email_sends
+               WHERE ticket_id = %s ORDER BY created_at""",
+            (ticket_id,),
+        ).fetchall()
         _with_messages(cur, [row])
     return row
 
 
 def apply_review(conn: psycopg.Connection, ticket_id: UUID, review: Review, reviewer: str) -> None:
-    """Writes the decision and the final reply. Sends nothing: sending is Part M (chat) and Part N (email).
+    """Writes the decision and the final reply. Sends nothing: app/outbound.py does, for email tickets.
 
     Raises TicketNotFound; ReviewConflict if the ticket was already reviewed or has no draft to
     approve (so an empty reply is never saved as approved); InvalidReview for an approve that
