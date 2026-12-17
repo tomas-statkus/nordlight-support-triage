@@ -61,6 +61,10 @@ def test_the_answer_prompt_no_longer_offers_the_free_call_itself():
     assert "free discovery call" not in load_answer_prompt("taskwire")
 
 
+def test_a_taskwire_draft_never_speaks_as_an_unnamed_i():
+    assert 'Speak as "we", or name Tomas; never write as an unnamed "I"' in load_draft_prompt("taskwire")
+
+
 def test_the_articles_are_labelled_as_internal():
     assert draft_user_message("[Returns] r", "NL-1", "Hi", "lt").startswith(
         "REFERENCE (internal, never mention to the customer):\n[Returns] r"
