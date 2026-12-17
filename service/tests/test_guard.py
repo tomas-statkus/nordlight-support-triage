@@ -100,3 +100,34 @@ def test_an_inflected_name_typed_without_diacritics_is_blocked():
 )
 def test_a_name_typed_without_diacritics_is_blocked(text, name):
     assert leaks_in(text, name) == ["name"]
+
+
+# -- Part N: the first live email, from a Tomas, about automation ----------------------------------------
+
+ABOUT_AUTOMATION = [
+    ("en", "Hi, do you offer automation for invoices? We want to automate our reports.\n\nTomas"),
+    ("lt", "Sveiki, ar galite automatizuoti sąskaitas? Domina automatizavimas.\n\nTomas"),
+    ("es", "Hola, ¿podéis automatizar las facturas? Nos interesa la automatización.\n\nTomas"),
+]
+
+
+@pytest.mark.parametrize(("language", "text"), ABOUT_AUTOMATION)
+def test_a_tomas_can_write_about_automation(language, text):
+    message = redact(text, "Tomas Kairys").text
+    assert message.endswith("[NAME]") and "utomati" in message  # the name is gone, the topic is kept
+    check(message, message, "Tomas Kairys")  # no exception
+
+
+@pytest.mark.parametrize("text", ["tomaskairys", "Tomaso sąskaita", "(tomas)", "x_tomas", "Kairio", "Re:Tomas"])
+def test_a_stem_at_the_start_of_a_word_is_still_blocked(text):
+    assert leaks_in(text, "Tomas Kairys") == ["name"]
+
+
+@pytest.mark.xfail(strict=True, reason="Known gap (README): a name glued to the end of another word")
+def test_a_name_glued_to_another_word_is_blocked():
+    assert leaks_in("ponasTomas", "Tomas Kairys") == ["name"]
+
+
+@pytest.mark.parametrize("name", ['Jonas "Joniukas" Kairys', "Jonas (Joniukas) Kairys", "Kairys, Jonas „Joniukas“"])
+def test_a_nickname_in_quotation_marks_is_blocked(name):
+    assert leaks_in("Joniuko sąskaita", name) == ["name"]

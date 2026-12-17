@@ -46,6 +46,16 @@ def test_name_parts_of_two_letters_or_fewer_are_skipped():
     assert redact("Li wrote this", "Li Wei").text == "Li wrote this"
 
 
+@pytest.mark.parametrize("name", ['Jonas "Joniukas" Kairys', "Jonas (Joniukas) Kairys", "Kairys, Jonas „Joniukas“"])
+def test_punctuation_around_a_part_of_the_name_is_ignored(name):
+    # Part N: a Gmail display name with a nickname in quotation marks.
+    assert redact("Ačiū, Joniukas (Jonas Kairys)", name).text == "Ačiū, [NAME] ([NAME] [NAME])"
+
+
+def test_a_hyphen_or_apostrophe_inside_a_name_is_kept():
+    assert redact("Ana O'Brien-Ruiz here", "Ana O'Brien-Ruiz").text == "[NAME] [NAME] here"
+
+
 def test_an_inflected_surname_is_not_redacted_so_the_guard_must_catch_it():
     # v1 finding 4: regex can't handle Lithuanian grammar; the guard's stem check is the second layer.
     assert redact("Petrauskienės order", "Ona Petrauskienė").text == "Petrauskienės order"

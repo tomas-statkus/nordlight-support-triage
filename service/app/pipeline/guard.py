@@ -6,19 +6,25 @@ customer's name. Names are matched on a stem (the part minus its last three lett
 letters), so inflected Lithuanian forms the redactor missed are still caught: "Petrauskienės".
 Since Part M both sides are accent-folded, so a name typed without diacritics is caught too.
 
+Since Part N the stem must start a word; v1 looked anywhere. The stem of "Tomas" is "toma", which is
+inside "automation", "automatizavimas" and "automatización", so any email about automation from a
+Tomas was blocked. Lithuanian and Spanish inflect the end of a name, so its start is enough.
+
 As in v1, the patterns are checked on everything that will be sent, and the name stem only on the
 customer's own (redacted) text: a stem as short as "ona" (Ona) would otherwise match our own words
 ("personal") and block every cloud call. v1 threw an n8n error; here a block is a PiiBlocked
 exception with the reasons.
 
 Known gaps, documented in README "Limitations": a short first name whose inflected form changes
-inside the stem gets past it ("Rūta" -> "Rūtos"), and other people's names are never checked.
+inside the stem gets past it ("Rūta" -> "Rūtos"), so does a name glued to the end of another word
+("ponasTomas"), and other people's names are never checked. A word that starts with the stem still
+blocks ("tomar" for a Tomas), which fails safe.
 """
 
 import re
 
 from app.pipeline.fold import fold
-from app.pipeline.redact import JS_SPACE, JS_SPACE_OR_DASH, name_parts
+from app.pipeline.redact import JS_SPACE, JS_SPACE_OR_DASH, NOT_A_LETTER_BEFORE, name_parts
 
 # Same as the v1 guard: no global flag, and the IBAN check has no optional tail or final \b.
 CHECKS: dict[str, re.Pattern[str]] = {
@@ -57,10 +63,11 @@ def name_stem(part: str) -> str:
 
 def find_leaks(outgoing: str, customer_text: str, customer_name: str) -> list[str]:
     """`outgoing`: the exact user content to be sent. `customer_text`: the part of it the customer
-    wrote, after redaction. The name stem is compared accent-folded on both sides."""
+    wrote, after redaction. The name stem is compared accent-folded on both sides, at the start of a word."""
     leaks = [kind for kind, pattern in CHECKS.items() if pattern.search(outgoing)]
     lower = fold(customer_text).lower()
-    if any(name_stem(part) in lower for part in name_parts(customer_name)):
+    stems = [re.escape(name_stem(part)) for part in name_parts(customer_name)]
+    if any(re.search(NOT_A_LETTER_BEFORE + stem, lower) for stem in stems):
         leaks.append("name")
     return leaks
 

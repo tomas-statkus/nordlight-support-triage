@@ -8,6 +8,9 @@ Names are compared accent-folded (Part M, app/pipeline/fold.py): "Ruta Kazlauska
 diacritics is redacted for "Rūta Kazlauskaitė". That has a cost that fails safe: a name that folds
 to an ordinary word ("Rūta" -> Spanish "ruta", route) also redacts that word.
 
+Punctuation around a part of the name is dropped first (Part N), which v1 didn't do: a Gmail display
+name such as `Jonas "Joniukas" Kairys` would otherwise only match text with the same quotation marks.
+
 It only knows the customer's own name. Anyone else named in the message (a neighbour, a courier)
 is not redacted; see README "Limitations".
 
@@ -60,8 +63,10 @@ class Redaction:
 
 
 def name_parts(customer_name: str) -> list[str]:
-    """The parts of a name that are matched: split on whitespace, longer than two characters."""
-    return [part for part in re.split(JS_SPACE + "+", customer_name.strip()) if len(part) > 2]
+    """The parts of a name that are matched: split on whitespace, without the punctuation around each
+    (quotation marks, brackets, commas), longer than two characters."""
+    parts = (re.sub(r"^[\W_]+|[\W_]+$", "", part) for part in re.split(JS_SPACE + "+", customer_name))
+    return [part for part in parts if len(part) > 2]
 
 
 def _replace_name(text: str, part: str) -> tuple[str, int]:
