@@ -758,7 +758,7 @@ customer -> Cloudflare Email Routing -> infra/email-worker --+-- copy -> Tomas's
 
 | | |
 |---|---|
-| email sent -> ticket in `/review`, api and embed cold | to be measured in the live test |
+| cold email: api starts waking -> ticket saved, both apps at zero | **79 s**, HTTP 200 on the Worker's first attempt (17 Dec 2026, 21:20:38 to 21:21:57 UTC, image `ccf9ce7`, one sample). `api` ready after about 18 s (pull 9.3 s); `embed` 39 s from scheduled to Ollama listening (pull 34.6 s). Not included: the time from pressing Send to the api starting to wake (Gmail, Cloudflare, the Worker). From ContainerAppSystemLogs and console logs; system-log timestamps are batched, so ±1–2 s |
 | SPF, DKIM and DMARC of a reply in Gmail | all **PASS**; in the inbox, in the same thread (17 Dec 2026) |
 | the customer's answer to that reply | joined the same ticket, no second one (17 Dec 2026) |
 
