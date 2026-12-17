@@ -3,6 +3,7 @@ fake models and a fake Resend. People, addresses and emails are fictional."""
 
 import json
 import logging
+import re
 import time
 from pathlib import Path
 
@@ -262,6 +263,14 @@ def review(ticket_id, status=200, **body) -> dict:
     return response.json()
 
 
+def page() -> str:
+    return client.get("/review", auth=REVIEWER).text
+
+
+def token_for(ticket_id, html) -> str:
+    return re.search(rf'action="/review/{ticket_id}[^"]*">\s*<input type="hidden" name="csrf_token" value="(\w+)"', html).group(1)
+
+
 def execute(pool, sql, *params):
     with pool.connection() as conn:
         cur = conn.execute(sql, params)
@@ -376,12 +385,104 @@ def test_without_a_resend_key_the_decision_is_refused_and_the_ticket_stays(model
     assert (ticket(ticket_id)["status"], ticket(ticket_id)["reviews"]) == ("pending_review", [])
 
 
+@pytest.mark.db
+def test_a_flagged_draft_is_shown_and_needs_a_tick(model, resend):
+    model.drafts[:] = ["The help articles provided to me are empty.\n\nTaskwire"]
+    ticket_id = receive()["ticket"]
+    html = page()
+    assert "Don&#39;t approve this draft" in html or "Don't approve this draft" in html
+    assert "<mark>help articles provided to me</mark>" in html
+
+    refused = review(ticket_id, 409, decision="approve")
+    assert "help articles provided to me" in refused["detail"]
+    review(ticket_id, 409, decision="edit", final_reply="Hi [NAME], we can help.")  # an edit is checked too
+    assert resend.requests == [] and ticket(ticket_id)["status"] == "escalated"
+    assert ticket(ticket_id)["reviews"] == []
+
+    assert review(ticket_id, decision="approve", send_flagged=True)["sends"][0]["status"] == "sent"
+
+
+@pytest.mark.db
+def test_the_review_form_sends(model, resend):
+    ticket_id = receive()["ticket"]
+    html = page()
+    assert "Approve and send" in html and "Send edited reply" in html
+    latest = re.search(r'name="last_message_id" value="(\d+)"', html).group(1)
+    response = client.post(f"/review/{ticket_id}", auth=REVIEWER, follow_redirects=False, data={
+        "decision": "approve", "csrf_token": token_for(ticket_id, html), "last_message_id": latest})
+    assert response.status_code == 303 and len(resend.requests) == 1
+    assert "Resend id re_1" in page()
+
+
 # -- a failed or unclear send --------------------------------------------------------------------------------
+
+
+def retry(ticket_id, send_id, **data) -> int:
+    data = {"csrf_token": token_for(ticket_id, page()), "send_id": str(send_id), **data}
+    return client.post(f"/review/{ticket_id}/retry-send", data=data, auth=REVIEWER, follow_redirects=False).status_code
 
 
 def only_send(pool):
     [(send_id,)] = execute(pool, "SELECT id FROM email_sends")
     return send_id
+
+
+@pytest.mark.db
+def test_a_refused_send_is_visible_and_a_retry_uses_a_new_key(pool, model, resend):
+    resend.answers = [httpx.Response(422, json={"name": "validation_error", "message": "The domain is not verified."})]
+    ticket_id = receive()["ticket"]
+    stored = review(ticket_id, decision="approve")
+    assert (stored["status"], stored["sends"][0]["status"]) == ("approved", "failed")
+    assert "Sending problems (1)" in page() and "The domain is not verified." in page()
+
+    assert retry(ticket_id, only_send(pool)) == 303
+    assert ticket(ticket_id)["sends"][0]["status"] == "sent" and "Sending problems" not in page()
+    assert len(set(resend.keys)) == 2 and resend.requests[0].content == resend.requests[1].content
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("answer", [httpx.ReadTimeout("slow"), httpx.Response(503, json={"name": "service_unavailable"}),
+                                    httpx.Response(200, text="not json")])
+def test_an_unclear_send_is_retried_with_the_same_key(pool, model, resend, answer):
+    resend.answers = [answer]
+    ticket_id = receive()["ticket"]
+    assert review(ticket_id, decision="approve")["sends"][0]["status"] == "unknown"
+    assert "it may have been sent" in page()
+
+    assert retry(ticket_id, only_send(pool)) == 303
+    assert resend.keys[0] == resend.keys[1]
+    assert ticket(ticket_id)["sends"][0]["status"] == "sent"
+    assert [m["direction"] for m in ticket(ticket_id)["messages"]] == ["in", "out"]
+
+
+@pytest.mark.db
+def test_an_old_unclear_send_needs_the_reviewer_to_check_first(pool, model, resend):
+    resend.answers = [httpx.ReadTimeout("slow")]
+    ticket_id = receive()["ticket"]
+    review(ticket_id, decision="approve")
+    execute(pool, "UPDATE email_sends SET key_since = now() - interval '25 hours'")
+
+    assert "Too old to retry safely" in page()
+    assert retry(ticket_id, only_send(pool)) == 409
+    assert len(resend.requests) == 1
+    assert retry(ticket_id, only_send(pool), checked="was_sent") == 303
+    assert len(resend.requests) == 1 and ticket(ticket_id)["sends"][0]["status"] == "sent"
+
+
+@pytest.mark.db
+def test_a_second_click_and_a_wrong_token_send_nothing_more(pool, model, resend):
+    ticket_id = receive()["ticket"]
+    review(ticket_id, decision="approve")
+    review(ticket_id, 409, decision="approve")
+    send_id = only_send(pool)
+    execute(pool, "UPDATE email_sends SET status = 'failed'")
+    page_token = token_for(ticket_id, page())
+    execute(pool, "UPDATE email_sends SET status = 'sending', updated_at = now()")  # the first click is running
+    for csrf, expected in [(page_token, 409), ("wrong", 403)]:
+        response = client.post(f"/review/{ticket_id}/retry-send", auth=REVIEWER, follow_redirects=False,
+                               data={"csrf_token": csrf, "send_id": str(send_id)})
+        assert response.status_code == expected
+    assert len(resend.requests) == 1
 
 
 # -- the customer writes back ---------------------------------------------------------------------------------

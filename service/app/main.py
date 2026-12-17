@@ -289,10 +289,18 @@ def review_page(request: Request, reviewer: Reviewer, pool: Pool, settings: Sett
     """The review queue: pending and escalated tickets, oldest first, each with its own form."""
     with pool.connection() as conn:
         rows = [TicketOut.model_validate(r) for r in tickets.list_tickets(conn, list(tickets.REVIEWABLE))]
-    tokens = {t.id: csrf_token(settings, reviewer, t.id) for t in rows}
-    return templates.TemplateResponse(
-        request, "review.html", {"tickets": rows, "tokens": tokens, "reviewer": reviewer}
-    )
+        unsent, sent = outbound.unsent(conn), outbound.recently_sent(conn)
+    ids = {t.id for t in rows} | {s["ticket_id"] for s in unsent}
+    context = {
+        "tickets": rows,
+        "tokens": {ticket_id: csrf_token(settings, reviewer, ticket_id) for ticket_id in ids},
+        "reviewer": reviewer,
+        "problems": {t.id: outbound.send_problems(t.draft) for t in rows},
+        "latest": {t.id: max((m.id for m in t.messages if m.direction == "in"), default=None) for t in rows},
+        "unsent": unsent,
+        "sent": sent,
+    }
+    return templates.TemplateResponse(request, "review.html", context)
 
 
 @app.post("/review/{ticket_id}", response_class=RedirectResponse, status_code=303, responses=REVIEW_ERRORS)
