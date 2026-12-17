@@ -50,7 +50,7 @@ US and UK first, then Lithuania and the rest of Europe. Fully remote.
 
 ## Privacy
 - Controller: Tomas Statkus, trading as Taskwire, Kaunas.
-- Processors: Cloudflare (hosting), the taskwirehq.com email provider, Formspree (contact form and chat follow-up notices), Cal.com (booking), Microsoft Azure (the website chat's server and database, in the EU), Anthropic (writes the website chat's answers).
+- Processors: Cloudflare (hosting), the taskwirehq.com email provider, Resend (sends replies to emails to support@taskwirehq.com; stores them in the US), Formspree (contact form and chat follow-up notices), Cal.com (booking), Microsoft Azure (the server and database for the website chat and support emails, in the EU), Anthropic (writes the website chat's answers and drafts replies to support emails, which Tomas checks before they are sent). A copy of each email to support@ also goes to Tomas's Gmail inbox (Google).
 - Inquiries that don't become clients are deleted within 12 months.
 - The site has no analytics and no tracking cookies.
 
