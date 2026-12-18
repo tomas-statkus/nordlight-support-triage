@@ -67,6 +67,21 @@ def refill_first_name(draft: str, customer_name: str) -> str:
     return draft.replace("[NAME]", parts[0]) if parts else draft
 
 
+
+MAX_ERROR_DETAIL = 300  # characters of Anthropic's error message in a log line
+
+
+def api_error_detail(error: anthropic.APIStatusError) -> str:
+    """Anthropic's error type and message from a 4xx body, on one line and capped, for the log: e.g.
+    "invalid_request_error: Your credit balance is too low to access the Anthropic API...". Empty when the
+    body has no error object (a proxy's HTML page, say)."""
+    body = getattr(error, "body", None)
+    detail = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(detail, dict):
+        return ""
+    message = " ".join(str(detail.get("message") or "").split())[:MAX_ERROR_DETAIL]
+    return f"{detail.get('type') or 'unknown'}: {message}"
+
 class AnthropicBackend(ModelBackend):
     def __init__(
         self,
@@ -172,8 +187,12 @@ class AnthropicBackend(ModelBackend):
             if status in (408, 409, 429) or status >= 500:
                 reason = f"HTTP {status} after retry"
                 raise ModelCallFailed(reason, Usage(self.model, attempts=MAX_RETRIES + 1)) from error
-            # 400/401/403/404/413: retrying won't help, and it's a configuration problem worth an alert.
-            logger.error("Anthropic rejected the request: HTTP %s (%s)", status, type(error).__name__)
+            # 400/401/403/404/413: retrying won't help, and it's a configuration problem worth an alert. Anthropic's
+            # error type and message describe the request (19 Dec 2026: "Your credit balance is too low..."
+            # showed only as "HTTP 400"), never the ticket's text, which isn't echoed back.
+            logger.error(
+                "Anthropic rejected the request: HTTP %s (%s) %s", status, type(error).__name__, api_error_detail(error)
+            )
             raise ModelCallFailed(f"model rejected the request ({status})", Usage(self.model)) from error
 
         message = raw.parse()

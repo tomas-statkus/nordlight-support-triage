@@ -40,8 +40,8 @@ def message(text, stop_reason="end_turn", **extra):
     return httpx2.Response(200, json=body)
 
 
-def api_error(status, kind="api_error"):
-    body = {"type": "error", "error": {"type": kind, "message": "fake"}}
+def api_error(status, kind="api_error", message="fake"):
+    body = {"type": "error", "error": {"type": kind, "message": message}}
     return httpx2.Response(status, json=body, headers={"retry-after-ms": "1"})  # so the retry is instant
 
 
@@ -151,6 +151,28 @@ def test_a_bad_request_is_not_retried_and_says_so(caplog):
     assert (result.failed_closed, result.reason, len(fake.requests)) == (True, "model rejected the request (400)", 1)
     assert "Anthropic rejected the request: HTTP 400" in caplog.text
     assert "test-key" not in caplog.text
+
+
+def test_a_rejected_request_logs_anthropics_error_type_and_message_but_never_the_ticket(caplog):
+    """19 Dec 2026: the credit balance ran out and the api log said only "HTTP 400"."""
+    credit = "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing."
+    result = FakeApi(api_error(400, "invalid_request_error", credit)).backend().classify(TICKET)
+
+    assert result.reason == "model rejected the request (400)"  # the stored reason is unchanged
+    assert f"HTTP 400 (BadRequestError) invalid_request_error: {credit}" in caplog.text
+    assert TICKET.message not in caplog.text and "test-key" not in caplog.text
+
+
+def test_a_long_error_message_is_cut_and_kept_on_one_line(caplog):
+    FakeApi(api_error(400, "invalid_request_error", "first line\n" + "x" * 1000)).backend().classify(TICKET)
+
+    (line,) = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Anthropic rejected")]
+    assert "\n" not in line and "first line xxx" in line and len(line) < 450
+
+
+def test_an_error_body_without_an_error_object_logs_just_the_status(caplog):
+    FakeApi(httpx2.Response(403, text="<html>Forbidden</html>")).backend().classify(TICKET)
+    assert "Anthropic rejected the request: HTTP 403 (PermissionDeniedError) " in caplog.text
 
 
 def test_a_timeout_is_retried_once_then_fails_closed(instant_backoff):
