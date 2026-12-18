@@ -136,8 +136,8 @@
     "metrics": {
       "drafts": {
         "baseline": 18,
-        "min": 18,
-        "why": "Model drafts written, of 26 tickets and cases (the rest escalate before drafting). 19 in the baseline run, as in the one before it. Two allowed below 20: a sensitive label flips between runs; fewer means more tickets reach a person without a draft. Part O (18 Dec 2026): 18 in drafts_v7_cloud, draft prompt with standing rules and no promised actions."
+        "min": 17,
+        "why": "Model drafts written, of 26 tickets and cases (the rest escalate before drafting). 19 in the baseline run, as in the one before it. Two allowed below 20: a sensitive label flips between runs; fewer means more tickets reach a person without a draft. Part O (18 Dec 2026): 18 in drafts_v7_cloud, draft prompt with standing rules and no promised actions. Min 17 since PR #38 (18 Dec 2026): the baseline has been 18 since Part O PR 1, and this limit allows one sensitive-label flip. In #38's gate run E12 (\"charged twice\") flipped to sensitive, the safe direction: a person got it without a draft. The classify prompt was unchanged (98522427) and so was the draft prompt (bd7e9d1f)."
       },
       "meta_talk": {
         "baseline": 5,
