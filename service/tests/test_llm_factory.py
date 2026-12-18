@@ -113,3 +113,14 @@ def test_local_mode_with_a_key_still_checks_on_anthropic(settings):
 def test_without_a_key_there_is_no_checker(settings):
     backends = make_backends(settings(model_backend="ollama", ollama_chat_model="qwen3.5:4b", **OLLAMA), load_prompts())
     assert backends.checker is None  # every model reply then fails the check safe: check_unavailable
+
+
+@pytest.mark.parametrize(("model", "thinking", "effort"), [
+    ("claude-haiku-5-5", {"type": "disabled"}, None),
+    # Sonnet 5.5 rejects "disabled"; its lowest setting is "between_tools", at effort high or below.
+    ("claude-sonnet-5-5", {"type": "between_tools"}, "medium"),
+])
+def test_the_checker_runs_without_up_front_thinking_on_either_model(model, thinking, effort):
+    from app.llm.anthropic_backend import thinking_options
+
+    assert thinking_options(model) == {"thinking": thinking, "effort": effort}

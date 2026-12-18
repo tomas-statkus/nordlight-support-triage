@@ -306,3 +306,22 @@ def test_a_timeout_on_the_claim_check_is_retried_once_then_fails(instant_backoff
     with pytest.raises(ModelCallFailed, match="^timeout$"):
         fake.backend().check_claims("check prompt", TICKET, "We can help.", render_check, CHECK_SCHEMA)
     assert len(fake.requests) == 2
+
+
+def test_a_sonnet_check_sends_the_lowest_thinking_setting_and_medium_effort():
+    """Sonnet 5.5 rejects thinking "disabled" (400): the checker sends "between_tools" with its effort."""
+    from app.llm.anthropic_backend import thinking_options
+
+    fake = FakeApi(message('{"items": []}'))
+    http = anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(fake.handler))
+    client = anthropic.Anthropic(api_key="test-key", max_retries=1, http_client=http)
+    backend = AnthropicBackend("test-key", "claude-sonnet-5-5", load_prompts(), None, client=client,
+                               **thinking_options("claude-sonnet-5-5"))
+    backend.check_claims("check prompt", TICKET, "We can help.", render_check, CHECK_SCHEMA)
+
+    (body,) = fake.bodies()
+    assert body["model"] == "claude-sonnet-5-5"
+    assert body["thinking"] == {"type": "between_tools"}
+    assert body["output_config"]["effort"] == "medium"
+    assert body["output_config"]["format"]["type"] == "json_schema"
+    assert not {"temperature", "top_p", "top_k"} & set(body)

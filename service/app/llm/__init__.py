@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from app.config import Settings
-from app.llm.anthropic_backend import AnthropicBackend
+from app.llm.anthropic_backend import AnthropicBackend, thinking_options
 from app.llm.base import ModelBackend
 from app.llm.ollama_backend import OllamaBackend, OllamaEmbedder
 from app.llm.prompts import Prompts
@@ -78,7 +78,9 @@ def _checker(settings: Settings, prompts: Prompts, embedder: OllamaEmbedder) -> 
     if settings.anthropic_api_key is None:
         return None
     key = settings.anthropic_api_key.get_secret_value()
-    return AnthropicBackend(key, settings.claim_check_model, prompts, embedder)
+    return AnthropicBackend(
+        key, settings.claim_check_model, prompts, embedder, **thinking_options(settings.claim_check_model)
+    )
 
 
 def make_backends(settings: Settings, prompts: Prompts) -> Backends:

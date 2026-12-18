@@ -31,7 +31,7 @@ from pathlib import Path
 from app.config import get_settings
 from app.cost import price
 from app.kb import RetrievedArticle, read_collection
-from app.llm.anthropic_backend import AnthropicBackend
+from app.llm.anthropic_backend import AnthropicBackend, thinking_options
 from app.llm.base import TicketText
 from app.llm.prompts import load_prompts
 from app.pipeline.claims import CHECK_PROMPT_ID, ClaimCheck, check_reply
@@ -211,7 +211,8 @@ def main(argv: list[str] | None = None) -> None:
     if settings.anthropic_api_key is None:
         sys.exit("ANTHROPIC_API_KEY is not set")
     checker = AnthropicBackend(
-        settings.anthropic_api_key.get_secret_value(), settings.claim_check_model, load_prompts(), None
+        settings.anthropic_api_key.get_secret_value(), settings.claim_check_model, load_prompts(), None,
+        **thinking_options(settings.claim_check_model),
     )
     cases = read_cases()
     if args.only:

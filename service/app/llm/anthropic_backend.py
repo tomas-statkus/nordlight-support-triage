@@ -36,6 +36,17 @@ MAX_TOKENS = 4096  # case study 2: a low cap truncated output, and truncated JSO
 TIMEOUT_S = 60.0
 MAX_RETRIES = 1
 NO_THINKING = {"type": "disabled"}
+# Sonnet 5.5 rejects "disabled" (400); its lowest setting is "between_tools": no up-front thinking, accepted
+# at effort high or below (platform.claude.com/docs/en/models/sonnet-5-5/migration-guide, checked 18 Dec 2026).
+LOWEST_THINKING = {"type": "between_tools"}
+CHECK_EFFORT = "medium"  # the docs' start for latency-sensitive work; the default, high, would add latency
+
+
+def thinking_options(model: str) -> dict:
+    """The thinking and effort a model needs to run without up-front thinking (Part O's checker)."""
+    if model == "claude-sonnet-5-5" or model.startswith("claude-sonnet-5-5-"):
+        return {"thinking": LOWEST_THINKING, "effort": CHECK_EFFORT}
+    return {"thinking": NO_THINKING, "effort": None}
 # Part O's claim check runs while a chat visitor waits: 15 s per attempt, still with the one retry.
 CHECK_TIMEOUT_S = 15.0
 
