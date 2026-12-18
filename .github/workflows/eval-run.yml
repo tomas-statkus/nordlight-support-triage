@@ -86,6 +86,14 @@ jobs:
             echo "::error::Repository secret ANTHROPIC_API_KEY is not set (fork pull requests get no secrets)"
             exit 1
           fi
+      - name: Classify smoke test (one fictional Taskwire ticket, Haiku; under $0.001)
+        # First paid step, so an account or prompt problem stops the run before the ~$0.22 of evaluations.
+        # 19 Dec 2026: the credit balance ran out and every call failed with HTTP 400.
+        working-directory: service
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}  # only the steps that call the API get it
+        run: python -m scripts.classify_smoke --brand taskwire
+
       - name: A review password for this run only
         # pipeline_parity posts tickets through the real API, which needs HTTP Basic.
         run: |
