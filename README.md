@@ -764,9 +764,9 @@ customer -> Cloudflare Email Routing -> infra/email-worker --+-- copy -> Tomas's
 | api env after `deploy.sh` | `RESEND_API_KEY` and `INBOUND_HMAC_SECRET` are secret references, not values; the init container logged `0 applied` once migration 005 was in |
 | SPF, DKIM and DMARC of a reply in Gmail | all **PASS**; in the inbox, in the same thread (17 Dec 2026) |
 | the customer's answer to that reply | joined the same ticket, no second one (17 Dec 2026) |
-| an email about "automation" from a customer named Tomas | first try, before #33: **no draft** ("PII guard blocked the cloud call: name", see Known issues). After #33, the cold run above: `status=pending_review`, no escalation reason, so the draft was made (17 Dec 2026) |
+| an email about "automation" from a customer named Tomas | first try, before #33: **no draft** ("PII guard blocked the cloud call: name", see Known issues). After #33, the cold run above: `status=pending_review`, no escalation reason, so the draft was made (17 Dec 2026). The draft (ticket `e33cf658`) was read in `/review` and rejected, not sent |
 | api log for an email | ids, route, status and reason only: no address, subject or text (checked in the live test's log lines, 17 Dec 2026) |
-| forwarded copy, for an email from an address other than the `FORWARD_TO` one | not checked yet |
+| forwarded copy, for an email from an address other than the `FORWARD_TO` one | arrived in Gmail (checked by hand) |
 
 ### The claim check (Part O, PR 1)
 
@@ -792,7 +792,7 @@ customer -> Cloudflare Email Routing -> infra/email-worker --+-- copy -> Tomas's
 - **Per checked reply:** about **$0.0007** (2,900 input and 470-1,200 output tokens, measured over 53 checks). That about doubles the model cost of a Nordlight ticket ($0.00035 for classify and draft).
 - **Per gate run:** the 61 fixed cases add about **$0.03**, the checks inside the draft and answer runs about **$0.035**.
 - **Check call:** **1.73 s** median on Haiku (5 runs, local to the API). In shadow mode it runs after the chat's response, so it adds nothing to what the visitor waits for; with `enforce` it would add about this much.
-- **Warm chat, before this PR:** **1.28 s** median for the question (10 runs on production, 18 Dec 2026, `scripts.chat_live latency --runs 10 --version o_before`, `eval/results/chat_latency_warm_o_before.csv`). Run 1 woke the api from zero replicas: its `/chat/warm` took 86.5 s, the question after it 1.53 s. The same command after the deploy gives the "after" median.
+- **Warm chat, before and after this PR** (`scripts.chat_live latency --runs 10`, production, 18 Dec 2026): the question's median was **1.28 s** before (`chat_latency_warm_o_before.csv`, image `d4f71c3`) and **1.16 s** after (`chat_latency_warm_o_after.csv`, image `e18ad51`). The check adds nothing the visitor waits for, because in shadow mode it runs after the response; the 0.12 s difference is run-to-run noise. In both runs, run 1 woke the api from zero replicas (`/chat/warm` 86.5 s and 82.9 s), and the question after it took 1.53 s and 1.43 s. The api log shows the shadow check ran on all 10 "after" turns and flagged 3 of them, all answers to the same question ("How does a project with Taskwire start?"): the first real-traffic sample for the shadow flag rate.
 
 **Deploying this PR:** after the api deploy, run step 4 of Deploying (`load-kb --collection=taskwire`): the Taskwire KB has a new line.
 
