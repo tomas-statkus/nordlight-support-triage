@@ -9,7 +9,7 @@ import pytest
 from app.kb import RetrievedArticle
 from app.llm import Backends
 from app.llm.ollama_backend import OllamaBackend, OllamaEmbedder
-from app.llm.prompts import load_draft_prompt, load_prompts
+from app.llm.prompts import CLASSIFY_PROMPT_ID, load_classify_prompt, load_draft_prompt, load_prompts, prompt_id
 from app.pipeline.holding import holding_reply
 from app.pipeline.triage import context_of, process
 from app.schemas import Ticket
@@ -360,3 +360,27 @@ def test_a_ticket_with_no_draft_is_not_checked():
     checker = FakeChecker([])
     result = run(backends(classifier=FakeBackend("qwen-fake", classify_raw=labels_json(sensitive=True)), checker=checker))
     assert (result.escalation_reason, result.claim_check, checker.calls) == ("sensitive ticket", None, [])
+
+
+# -- the classify prompt's brand (smoke test, 18 Dec 2026) ----------------------------------------------
+
+
+def test_a_taskwire_ticket_is_classified_with_a_prompt_that_never_names_nordlight():
+    """Tests never call a real model, so this checks what the classifier is told: a summary can only name
+    Nordlight on a Taskwire ticket if the prompt does (ticket b0e85720: "...whether Nordlight Home offers
+    SEO..."). The live resend checks a real summary."""
+    local = FakeBackend("qwen-fake")
+    result = process(TICKET, backends(classifier=local), FakeRetrieve(), collection="taskwire")
+
+    (system,) = local.classify_systems
+    assert "Nordlight" not in system and "home and garden" not in system
+    assert "for Taskwire, which builds automation" in system and "action Taskwire must take" in system
+    assert result.prompt_version == prompt_id(load_classify_prompt("taskwire")) != CLASSIFY_PROMPT_ID
+
+
+def test_a_nordlight_ticket_keeps_the_v3_classify_prompt_byte_for_byte():
+    local = FakeBackend("qwen-fake")
+    result = process(TICKET, backends(classifier=local), FakeRetrieve())
+
+    assert local.classify_systems == [load_prompts().classify]
+    assert result.prompt_version == CLASSIFY_PROMPT_ID == "98522427"

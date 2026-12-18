@@ -61,8 +61,8 @@ class Recorder:
         self.inner = inner
         self.results: list[Classification] = []
 
-    def classify(self, ticket: TicketText) -> Classification:
-        result = self.inner.classify(ticket)
+    def classify(self, ticket: TicketText, *, prompt: str | None = None) -> Classification:
+        result = self.inner.classify(ticket, prompt=prompt)
         self.results.append(result)
         return result
 

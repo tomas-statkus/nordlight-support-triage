@@ -34,7 +34,7 @@ from dataclasses import asdict, dataclass
 from app.kb import RetrievedArticle
 from app.llm import Backends
 from app.llm.base import CallStats, TicketText
-from app.llm.prompts import CLASSIFY_PROMPT_ID, load_draft_prompt
+from app.llm.prompts import CLASSIFY_PROMPT_ID, load_classify_prompt, load_draft_prompt, prompt_id
 from app.pipeline.claims import ClaimCheck, check_reply
 from app.pipeline.guard import BLOCKED_PREFIX
 from app.pipeline.holding import holding_reply
@@ -132,12 +132,14 @@ def context_of(articles: list[RetrievedArticle]) -> str:
 def process(
     ticket: Ticket, backends: Backends, retrieve: Retrieve, collection: str = KB_COLLECTION
 ) -> Triaged:
-    """`collection` is the business the ticket was sent to (Part N): its draft prompt and the signature
-    on the fixed holding reply. The caller's `retrieve` must search the same collection. The classify
-    prompt is Nordlight's for every collection (README Known issues, Part P)."""
+    """`collection` is the business the ticket was sent to (Part N): its classify prompt's brand, its draft
+    prompt and the signature on the fixed holding reply. The caller's `retrieve` must search the same
+    collection. Nordlight gets the v3 classify prompt unchanged; another collection gets it with its own
+    brand sentences (load_classify_prompt), still with Nordlight's categories (README Known issues, Part P)."""
     # None: the backend's own draft prompt, draft.txt. Loaded before any model call, so a collection
     # without a prompt fails here and is never drafted as Nordlight.
     draft_prompt = None if collection == KB_COLLECTION else load_draft_prompt(collection)
+    classify_prompt = load_classify_prompt(collection)
     calls: list[Call] = []
 
     # 1. Redact, and detect the language on the redacted text (a customer's name can't tip it).
@@ -147,7 +149,7 @@ def process(
 
     # 2-3. Classify; parse or fail closed. The backend gets the raw text: Ollama is local, and the
     # Anthropic backend redacts and guards inside its only path to the API.
-    classification = backends.classifier.classify(text)
+    classification = backends.classifier.classify(text, prompt=classify_prompt)
     calls.append(Call.of("classify", classification.stats))
 
     # 4-5. Injection and requests rules, in code.
@@ -212,4 +214,5 @@ def process(
         escalation_reason=reason,
         calls=calls,
         claim_check=checked,
+        prompt_version=prompt_id(classify_prompt),
     )

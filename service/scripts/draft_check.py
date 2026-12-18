@@ -79,6 +79,11 @@ COLUMNS = [
 TASKWIRE_COLUMNS = [*COLUMNS, "price", "names_nordlight", "signed"]
 
 
+# The cases sent again against an empty collection. Taskwire's T10-T12 (web design and SEO) were
+# not_covered until "What Taskwire doesn't do" (18 Dec 2026); they're still the empty-KB cases.
+EMPTY_KB_KINDS = ("not_covered", "not_offered")
+
+
 def read_rows(path: Path) -> list[dict[str, str]]:
     with path.open(newline="", encoding="utf-8") as handle:
         return list(csv.DictReader(handle))
@@ -303,7 +308,8 @@ def main() -> None:
     cases = [{"id": t["id"], "kind": "ticket", "order_number": t["order_number"], "message": t["message"]}
              for t in read_rows(TICKETS)]
     extra = read_rows(CASES)
-    cases += extra + [{**c, "id": f"{c['id']}-empty", "kind": "empty_kb"} for c in extra if c["kind"] == "not_covered"]
+    cases += extra + [{**c, "id": f"{c['id']}-empty", "kind": "empty_kb"} for c in extra
+              if c["kind"] in EMPTY_KB_KINDS]
 
     rows = []
     with TestClient(app) as client:  # `with` runs the lifespan: migrations, pool, backends

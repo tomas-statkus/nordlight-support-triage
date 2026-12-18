@@ -36,11 +36,13 @@ class FakeBackend(ModelBackend):
         self.classify_raw = json.dumps(SIMPLE) if classify_raw is None else classify_raw
         self.drafts = list(drafts)
         self.classified: list[TicketText] = []
+        self.classify_systems: list[str] = []
         self.drafted: list[tuple[TicketText, str]] = []
         self.systems: list[str] = []
 
-    def _classify_raw(self, ticket):
+    def _classify_raw(self, ticket, system):
         self.classified.append(ticket)
+        self.classify_systems.append(system)
         if isinstance(self.classify_raw, Exception):
             raise self.classify_raw
         return self.classify_raw, Usage(self.model, 100, 20)

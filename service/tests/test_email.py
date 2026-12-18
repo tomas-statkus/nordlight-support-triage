@@ -456,6 +456,17 @@ def test_a_flagged_draft_is_shown_and_needs_a_tick(model, resend):
 
 
 @pytest.mark.db
+def test_the_one_send_anyway_tick_also_covers_a_meta_talk_flag(model, resend):
+    model.drafts[:] = ["The help articles provided to me are empty.\n\nTaskwire"]
+    ticket_id = receive()["ticket"]
+    html = page()
+    assert "Send anyway: I&#39;ve checked the flagged parts" in html or "Send anyway: I've checked the flagged parts" in html
+    assert 'name="send_flagged"' not in html and 'class="approve-blocked"' in html
+
+    assert review(ticket_id, decision="approve", send_anyway=True)["sends"][0]["status"] == "sent"
+
+
+@pytest.mark.db
 def test_the_review_form_sends(model, resend):
     ticket_id = receive()["ticket"]
     html = page()
@@ -625,6 +636,7 @@ def test_an_unsupported_claim_is_highlighted_and_approve_needs_send_anyway(model
     ticket_id = receive()["ticket"]
     html = page()
     assert "No retrieved article states this claim" in html
+    assert "Claim check: <strong>unsupported: 1 of 1 claim, highlighted below</strong>" in html
     assert "<mark>Yes, client onboarding can be automated.</mark>" in html
     assert 'class="send-anyway" name="send_anyway"' in html and 'class="approve-blocked"' in html
 
@@ -653,7 +665,9 @@ def test_a_failed_check_is_shown_and_blocks_like_an_unsupported_claim(model, res
     check_with(model, ModelCallFailed("timeout", Usage("claude-haiku-5-5", attempts=2)))
     ticket_id = receive()["ticket"]
     assert ticket(ticket_id)["escalation_reason"] == "unsupported_claim: check_timeout"
-    assert "Claim check failed: timeout. Nothing in this draft was verified." in page()
+    html = page()
+    assert "Claim check failed: timeout. Nothing in this draft was verified." in html
+    assert "Claim check: <strong>failed: timeout</strong>" in html
 
     review(ticket_id, 409, decision="approve")
     review(ticket_id, decision="approve", send_anyway=True)
@@ -663,7 +677,9 @@ def test_a_failed_check_is_shown_and_blocks_like_an_unsupported_claim(model, res
 @pytest.mark.db
 def test_a_draft_that_passed_needs_no_override(model, resend):
     ticket_id = receive()["ticket"]  # the default fake checker passes every reply
-    assert "send_anyway" not in page()
+    html = page()
+    assert "send_anyway" not in html
+    assert "Claim check: <strong>passed with 1 claim</strong>" in html
     review(ticket_id, decision="approve")
     assert [r["override"] for r in ticket(ticket_id)["reviews"]] == [None]
 

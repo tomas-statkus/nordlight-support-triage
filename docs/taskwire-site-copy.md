@@ -18,6 +18,12 @@ Automation for small and medium-sized businesses, so every inquiry, email, new c
 3. **Client onboarding.** "No more chasing for documents." New clients get a clear list of what's needed. Each document they send is identified and filed in their folder. Reminders go only for what's still missing, and if a client goes quiet, a person takes over.
 4. **Customer support.** AI answers routine questions from the business's own FAQs and policies. Unusual cases go to a person with the whole conversation. By email or website chat; WhatsApp on request.
 
+## What Taskwire doesn't do (Tomas's decision, 18 Dec 2026; not on the website)
+- Taskwire doesn't offer SEO, website design, ads or marketing.
+- Taskwire neteikia SEO, svetainių dizaino, reklamos ir rinkodaros paslaugų.
+- Taskwire no ofrece SEO, diseño web, publicidad ni marketing.
+- Custom apps, including mobile apps: only case by case, on a free 15-minute discovery call (see below).
+
 ## Custom apps (Tomas's decision, 17 Dec 2026; not on the website)
 - Custom apps, including mobile apps, aren't a standard Taskwire service; Tomas can discuss them case by case on a free 15-minute call.
 - Individualios programėlės, įskaitant mobiliąsias, nėra standartinė Taskwire paslauga; Tomas gali jas aptarti kiekvienu atveju atskirai per nemokamą 15 minučių skambutį.

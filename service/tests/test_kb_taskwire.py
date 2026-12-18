@@ -13,8 +13,9 @@ SOURCE = Path(__file__).resolve().parents[2] / "docs" / "taskwire-site-copy.md"
 ARTICLES = read_collection("taskwire")
 
 
-def test_the_collection_has_8_to_12_articles_each_one_chunk():
-    assert 8 <= len(ARTICLES) <= 12
+def test_the_collection_has_8_to_13_articles_each_one_chunk():
+    # 13 since "What Taskwire doesn't do" (18 Dec 2026, smoke test: an SEO email had no article to answer from).
+    assert 8 <= len(ARTICLES) <= 13
     assert all(len(a.body) <= CHUNK_SIZE for a in ARTICLES)
 
 

@@ -300,6 +300,7 @@ def review_page(request: Request, reviewer: Reviewer, pool: Pool, settings: Sett
         "reviewer": reviewer,
         "problems": {t.id: outbound.send_problems(t.draft) for t in rows},
         "claims_blocked": {t.id: claims.blocks_sending(t.claim_check) for t in rows},
+        "claim_status": {t.id: claims.review_status(t.claim_check) for t in rows},
         "latest": {t.id: max((m.id for m in t.messages if m.direction == "in"), default=None) for t in rows},
         "unsent": unsent,
         "sent": sent,
