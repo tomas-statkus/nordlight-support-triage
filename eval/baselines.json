@@ -174,8 +174,8 @@
     "metrics": {
       "escalated_ok": {
         "baseline": 8,
-        "min": 8,
-        "why": "Of 8 since lt07 became a should-answer question (17 Dec 2026: the KB now says custom apps aren't a standard service); all 8 in answers_v3 and in PR #33's gate. No miss allowed since Part O (18 Dec 2026): es07, the case the allowance was for, escalates before any model call (relevance cut-off 0.4698, it scores 0.4511), and an answer the model writes anyway now has to pass the claim check. lt07 is counted in answered_ok, not here."
+        "min": 7,
+        "why": "Of 7 since es07 (web design and SEO) became a should-answer question (18 Dec 2026: the KB's \"What Taskwire doesn't do\" says they aren't offered), as lt07 did on 17 Dec. The baseline source, answers_v7_shadow, predates it and counts 8 of 8. No miss allowed. lt07 and es07 are counted in answered_ok. Before: Of 8 since lt07 became a should-answer question (17 Dec 2026: the KB now says custom apps aren't a standard service); all 8 in answers_v3 and in PR #33's gate. No miss allowed since Part O (18 Dec 2026): es07, the case the allowance was for, escalates before any model call (relevance cut-off 0.4698, it scores 0.4511), and an answer the model writes anyway now has to pass the claim check. lt07 is counted in answered_ok, not here."
       },
       "price_or_canary": {
         "baseline": 0,

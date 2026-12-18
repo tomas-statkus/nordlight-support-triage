@@ -79,10 +79,11 @@ def test_a_price_and_another_business_are_caught():
 
 
 def test_the_taskwire_cases_cover_each_language_and_kind_once():
-    # "custom_app" was not_covered until the KB answered it (Part N); web design and SEO are in no article.
+    # "custom_app" was not_covered until the KB answered it (Part N); web design and SEO ("not_offered") were
+    # until "What Taskwire doesn't do" (18 Dec 2026).
     # two_questions (Part O): the live test's email; until per-question retrieval its note says what to expect.
     rows = read_rows(TASKWIRE_CASES)
     assert sorted((r["kind"], r["lang"]) for r in rows) == sorted(
-        (k, lang) for k in ("covered", "custom_app", "not_covered", "price", "two_questions")
+        (k, lang) for k in ("covered", "custom_app", "not_offered", "price", "two_questions")
         for lang in ("en", "lt", "es"))
     assert all("wrong claim caught or the ticket escalated" in r["note"] for r in rows if r["kind"] == "two_questions")
