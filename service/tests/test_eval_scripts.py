@@ -103,14 +103,32 @@ def test_the_recorder_keeps_each_classification_and_delegates_the_rest():
     class Inner:
         model = "qwen-fake"
 
-        def classify(self, ticket):
+        def __init__(self):
+            self.prompts = []
+
+        def classify(self, ticket, *, prompt=None):
+            self.prompts.append(prompt)
             return classified()
 
-    recorder = Recorder(Inner())
-    result = recorder.classify(None)
+    inner = Inner()
+    recorder = Recorder(inner)
+    result = recorder.classify(None, prompt="a collection's classify prompt")
 
     assert recorder.results == [result]
+    assert inner.prompts == ["a collection's classify prompt"]  # passed on, as triage.process sends it
     assert recorder.model == "qwen-fake"
+
+
+def test_the_recorder_works_inside_the_ticket_pipeline():
+    """PR #38's first gate run: process() passes prompt=, and a Recorder without it failed every ticket."""
+    from app.pipeline.triage import process
+    from tests.fakes import FakeBackend, FakeRetrieve, backends
+    from tests.test_triage import TICKET
+
+    recorder = Recorder(FakeBackend("qwen-fake"))
+    process(TICKET, backends(classifier=recorder), FakeRetrieve())
+
+    assert len(recorder.results) == 1
 
 
 # -- Part H: the retrieval decision rule ------------------------------------------------------------
