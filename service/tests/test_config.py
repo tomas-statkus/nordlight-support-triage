@@ -8,6 +8,7 @@ NAMES = [
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_MODEL",
     "CLAIM_CHECK_MODEL",
+    "CLAIM_CHECK_CHAT_MODE",
     "OLLAMA_URL",
     "OLLAMA_CHAT_MODEL",
     "OLLAMA_EMBED_MODEL",
@@ -51,6 +52,7 @@ def test_empty_values_count_as_unset(monkeypatch):
     assert values.pop("chat_daily_cap_eur") == 2.0
     assert values.pop("formspree_form") == "mvkrregv"
     assert values.pop("claim_check_model") == "claude-haiku-5-5"
+    assert values.pop("claim_check_chat_mode") == "shadow"  # Part O: the chat never escalates on the check
     assert all(value is None for value in values.values())
 
 

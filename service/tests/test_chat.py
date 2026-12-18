@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from app.channels.chat import BOOKING_URL, HOLDING, MAX_MESSAGES, fixed_text
 from app.main import app, get_backends, get_pool, limiter
 from tests.conftest import REVIEWER
-from tests.fakes import FakeBackend, FakeEmbedder, backends
+from tests.fakes import FakeBackend, FakeChecker, FakeEmbedder, backends
 
 pytestmark = pytest.mark.db
 client = TestClient(app, headers={"Origin": "https://taskwirehq.com"})
@@ -279,3 +279,41 @@ def test_no_notice_when_there_is_nothing_to_follow_up(pool, drafts, app_settings
     conversation = send("How does a project start?")["conversation_id"]
     client.post("/chat/email", json={"conversation_id": conversation, "email": "visitor@example.com"})
     assert sent == []
+
+
+# -- the claim check's chat mode (Part O) ---------------------------------------------------------------
+
+UNSUPPORTED = (
+    '{"items": [{"span": "It starts with a free 15-minute call.", "kind": "claim", "exempt_kind": "none", '
+    '"claim": "It starts with a free 15-minute call.", "quote_subject": "", "verdict": "unsupported", '
+    '"article_id": "", "quote": ""}]}'
+)
+
+
+def flagging(pool):
+    cloud = FakeBackend("claude-fake", drafts=(ANSWER,))
+    app.dependency_overrides[get_backends] = lambda: backends(cloud=cloud, checker=FakeChecker([UNSUPPORTED]))
+
+
+def test_by_default_the_chat_shows_a_flagged_answer_and_stores_the_verdict(pool, caplog):
+    flagging(pool)
+    with caplog.at_level(logging.INFO, logger="app.channels.chat"):
+        reply = send("How does a project start?")
+
+    assert (reply["kind"], reply["reply"], reply["ask_email"]) == ("answer", ANSWER, False)
+    assert rows(pool, "SELECT count(*) FROM tickets") == [(0,)]
+    [(calls,)] = rows(pool, "SELECT calls FROM chat_turns")
+    assert [(c["step"], c["verdict"]) for c in calls][-1] == ("claim_check", "unsupported_claim")
+    log = "\n".join(r.getMessage() for r in caplog.records)
+    assert "claims=1 unsupported=1 reason=unsupported_claim mode=shadow" in log
+    assert "15-minute" not in log  # counts only, never the claim
+
+
+def test_with_enforce_a_flagged_chat_answer_gets_the_holding_text_and_a_ticket(pool, app_settings):
+    app_settings["claim_check_chat_mode"] = "enforce"
+    flagging(pool)
+    reply = send("How does a project start?")
+
+    assert (reply["kind"], reply["reply"]) == ("escalated", fixed_text(HOLDING, "en"))
+    [(reason, claim_check)] = rows(pool, "SELECT escalation_reason, claim_check FROM tickets")
+    assert reason == "unsupported_claim" and claim_check["claims"][0]["supported"] is False

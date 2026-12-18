@@ -406,7 +406,7 @@ def chat_message(
     try:
         reply = chat.respond(
             pool, backends, message.message, message.page_language, message.conversation_id,
-            settings.chat_daily_cap_eur,
+            settings.chat_daily_cap_eur, settings.claim_check_chat_mode,
         )
     except chat.UnknownConversation:
         raise HTTPException(status_code=404, detail="Unknown conversation") from None

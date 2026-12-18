@@ -304,3 +304,39 @@ def test_a_reply_escalated_by_code_is_never_sent_to_the_checker():
 
     assert result.reason == "price stated" and checker.calls == [] and result.claim_check is None
     assert [c.step for c in result.calls] == ["embed", "draft"]
+
+
+# -- shadow mode (CLAIM_CHECK_CHAT_MODE=shadow, the chat's default) -------------------------------------
+
+
+def test_in_shadow_mode_an_unsupported_claim_is_stored_but_the_answer_goes_out():
+    result, _ = run("Unused items can be returned within 30 days.", checker=FakeChecker([UNSUPPORTED]),
+                    claim_mode="shadow")
+
+    assert (result.outcome, result.text, result.reason) == ("answer", "Unused items can be returned within 30 days.", None)
+    assert [c.span for c in result.claim_check.unsupported] == ["Unused items can be returned within 30 days."]
+    assert [(c.step, c.verdict) for c in result.calls][-1] == ("claim_check", "unsupported_claim")
+
+
+@pytest.mark.parametrize(
+    ("checker", "verdict"),
+    [(FakeChecker([failed("timeout")]), "unsupported_claim: check_timeout"), (None, None)],
+)
+def test_in_shadow_mode_a_failed_check_never_escalates_either(checker, verdict):
+    result, _ = run("Unused items can be returned within 30 days.", checker=checker, claim_mode="shadow")
+
+    assert (result.outcome, result.reason) == ("answer", None)
+    assert result.claim_check.reason.startswith("unsupported_claim: check_")
+    # No checker: no call was made, so no claim_check entry; the verdict is on result.claim_check.
+    assert [(c.step, c.verdict) for c in result.calls if c.step == "claim_check"] == (
+        [] if verdict is None else [("claim_check", verdict)])
+
+
+def test_the_passed_verdict_is_stored_in_the_claim_check_call():
+    result, _ = run("Unused items can be returned within 30 days.")
+    assert [(c.step, c.verdict) for c in result.calls] == [("embed", None), ("draft", None), ("claim_check", "passed")]
+
+
+def test_shadow_mode_doesnt_change_what_code_escalates():
+    result, _ = run("That costs 200 EUR.", checker=FakeChecker([]), claim_mode="shadow")
+    assert result.reason == "price stated" and result.claim_check is None

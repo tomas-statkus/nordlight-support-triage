@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     # Part O's claim check (app/pipeline/claims.py). A default, not a Bicep setting: the check stays Haiku
     # whatever ANTHROPIC_MODEL drafts with, so its evaluation (eval/data/claim_cases.csv) keeps applying.
     claim_check_model: str = "claude-haiku-5-5"
+    # In the chat, "shadow" runs the check and stores its verdict but never escalates on it; "enforce"
+    # escalates an unsupported claim. Shadow until real-traffic false flags are low (README, Part O).
+    # Email always enforces: a person reviews every draft anyway.
+    claim_check_chat_mode: Literal["shadow", "enforce"] = "shadow"
 
     ollama_url: str | None = None
     ollama_chat_model: str | None = None

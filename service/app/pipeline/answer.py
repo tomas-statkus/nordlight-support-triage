@@ -14,8 +14,10 @@ an escalation with the reason, for a person. It reuses the ticket pipeline's ste
    (unsupported_number, Part M2), or a reply confidently in another language than the question
    (wrong_language) escalates.
 6. The claim check (Part O, app/pipeline/claims.py), last, on an answer that passed everything else, so
-   it costs nothing when the reply is escalated anyway: a claim no retrieved article states, or a check
-   that couldn't be done, escalates as unsupported_claim (with the failure's detail).
+   it costs nothing when the reply is escalated anyway. With claim_mode="enforce", a claim no retrieved
+   article states, or a check that couldn't be done, escalates as unsupported_claim (with the failure's
+   detail). With "shadow" (the chat's default, CLAIM_CHECK_CHAT_MODE) the verdict is stored in the
+   claim_check call and the answer goes out.
 
 No classifier: the v3 classify prompt is Nordlight's (its categories and hash are fixed), and a
 chat question either has an answer in the articles or goes to a person.
@@ -123,6 +125,7 @@ def answer(
     *,
     customer_name: str = "",
     fallback_language: str | None = None,
+    claim_mode: Literal["shadow", "enforce"] = "enforce",
 ) -> Answered:
     """`fallback_language` is the chat page's language (Part M2): the question's own language is used
     only when it's clear (question_language), else the page's. The evaluation passes none and keeps
@@ -183,7 +186,7 @@ def answer(
     checked = check_reply(backends.checker, TicketText(customer_name, None, question, language), result.text,
                           articles, collection, "chat")
     if checked.stats is not None:
-        calls.append(Call.of("claim_check", checked.stats))
-    if not checked.passed:
+        calls.append(Call.of("claim_check", checked.stats, checked.reason or "passed"))
+    if not checked.passed and claim_mode == "enforce":
         return escalate(checked.reason, articles, result.text, checked)
     return Answered("answer", result.text.strip(), None, language, articles, result.text, calls, checked)

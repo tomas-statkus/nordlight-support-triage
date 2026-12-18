@@ -167,6 +167,7 @@ def respond(
     page_language: str,
     conversation_id: UUID | None,
     daily_cap_eur: float,
+    claim_mode: Literal["shadow", "enforce"] = "enforce",
 ) -> ChatReply:
     """Answers or escalates one visitor message and stores it. Raises UnknownConversation for an id
     that isn't ours (the widget then starts again)."""
@@ -189,8 +190,9 @@ def respond(
         with pool.connection() as conn:
             return retrieve_articles(conn, collection, vector, TOP_K, query=query)
 
-    result = answer(message, COLLECTION, backends, retrieve, fallback_language=page_language)
-    return _store(pool, chat_id, ticket_id, message, page_language, result)
+    result = answer(message, COLLECTION, backends, retrieve, fallback_language=page_language,
+                    claim_mode=claim_mode)
+    return _store(pool, chat_id, ticket_id, message, page_language, result, claim_mode=claim_mode)
 
 
 def _store(
@@ -202,6 +204,7 @@ def _store(
     result: Answered,
     *,
     capped: bool = False,
+    claim_mode: str = "enforce",
 ) -> ChatReply:
     language = result.language or page_language
     redacted = redact(message, "").text  # anonymous: patterns only, no name to match
@@ -246,7 +249,7 @@ def _store(
     # IDs, outcome and reason only: never the question or the reply (app/log.py).
     logger.info("chat %s: outcome=%s reason=%s ticket=%s", chat_id, result.outcome, result.reason, ticket_id)
     if result.claim_check is not None:
-        logger.info("claim check chat %s: %s", chat_id, result.claim_check.log_fields())
+        logger.info("claim check chat %s: %s mode=%s", chat_id, result.claim_check.log_fields(), claim_mode)
     return ChatReply(chat_id, kind, reply, ask_email=ticket_id is not None)
 
 

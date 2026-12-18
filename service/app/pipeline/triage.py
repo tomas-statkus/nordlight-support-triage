@@ -67,10 +67,14 @@ class Call:
     input_tokens: int | None
     output_tokens: int | None
     attempts: int
+    # The claim check's result (Part O): passed, unsupported_claim or unsupported_claim: <failure>. In
+    # the chat's shadow mode this is the only record of a flag, so /stats can count the shadow flag rate.
+    verdict: str | None = None
 
     @classmethod  # a named constructor: like a static factory method in Java
-    def of(cls, step: str, stats: CallStats) -> "Call":
-        return cls(step, stats.model, stats.latency_s, stats.input_tokens, stats.output_tokens, stats.attempts)
+    def of(cls, step: str, stats: CallStats, verdict: str | None = None) -> "Call":
+        return cls(step, stats.model, stats.latency_s, stats.input_tokens, stats.output_tokens, stats.attempts,
+                   verdict)
 
 
 @dataclass(frozen=True)
@@ -187,7 +191,7 @@ def process(
                 # Checked even when meta_talk escalates it: the reviewer sees which claims to fix.
                 checked = check_reply(backends.checker, text, draft, articles, collection, "email")
                 if checked.stats is not None:
-                    calls.append(Call.of("claim_check", checked.stats))
+                    calls.append(Call.of("claim_check", checked.stats, checked.reason or "passed"))
                 if mentions_own_inputs(draft):  # kept for the reviewer, who rewrites it
                     reason = META_TALK
                 else:
