@@ -1,0 +1,11 @@
+run,cold,warm_status,warm_s,chat_status,kind,chat_s,first_reply_s
+1,no,200,82.88,200,answer,1.43,84.31
+2,no,200,0.4,200,answer,1.16,1.56
+3,no,200,0.38,200,answer,1.03,1.41
+4,no,200,0.38,200,answer,1.15,1.53
+5,no,200,0.39,200,answer,1.06,1.45
+6,no,200,0.41,200,answer,1.13,1.54
+7,no,200,0.39,200,answer,1.19,1.58
+8,no,429,0.37,200,answer,1.13,1.5
+9,no,429,0.31,200,answer,1.45,1.76
+10,no,200,0.35,200,answer,1.25,1.6
