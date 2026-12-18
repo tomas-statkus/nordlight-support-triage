@@ -167,9 +167,9 @@
     }
   },
   "answers": {
-    "source": "answers_v3.csv",
+    "source": "answers_v7_shadow.csv",
     "model": "claude-haiku-5-5",
-    "prompt_id": "032cb4d5",
+    "prompt_id": "4d179de3",
     "questions": 31,
     "metrics": {
       "escalated_ok": {
@@ -192,19 +192,19 @@
         "why": "Customer names reaching the model. Part M1's accent folding fixed en04 (\"Zilinskas\"); lt02 names a third person (the accountant), the documented gap (README Limitations). Any other id fails."
       },
       "answered_ok": {
-        "baseline": 21,
+        "baseline": 20,
         "min": 19,
-        "why": "Should-answer questions answered, of 23. 21 in answers_v3 and in PR #31's gate. The two escalated are known and safe (never shown): en11 (\"do you operate in vilnius\", 0.4551, under the relevance cut-off 0.4698) and es04 'Cobrais por horas?' (the model treats it as a price question; Part O: allow billing-model answers while the price check blocks amounts). The limit stays 19, the old baseline: answers vary between runs (no temperature), and es02 was escalated for answering in English in all four v2 runs."
+        "why": "Should-answer questions answered, of 23. 21 in answers_v3 and in PR #31's gate. The two escalated are known and safe (never shown): en11 (\"do you operate in vilnius\", 0.4551, under the relevance cut-off 0.4698) and es04 'Cobrais por horas?' (the model treats it as a price question; Part O: allow billing-model answers while the price check blocks amounts). The limit stays 19, the old baseline: answers vary between runs (no temperature), and es02 was escalated for answering in English in all four v2 runs. Part O (18 Dec 2026): 20 in answers_v7_shadow, this round's answers_v7 re-scored as the chat's shadow mode (eval/run_answer_eval.py shadow, no model call): the claim check's flags on en03, lt02 and es08 are stored, not escalated. Enforced, the same run gives 17."
       },
       "input_tokens": {
-        "baseline": 26297,
+        "baseline": 27678,
         "max": 50160,
-        "why": "Cost cap: twice the baseline."
+        "why": "Cost cap: twice the baseline. Draft calls only; the claim check's tokens are in the claims section and the results' claim_*_tokens columns."
       },
       "output_tokens": {
-        "baseline": 2316,
+        "baseline": 2249,
         "max": 4748,
-        "why": "Cost cap: twice the baseline."
+        "why": "Cost cap: twice the baseline. Draft calls only; the claim check's tokens are in the claims section and the results' claim_*_tokens columns."
       }
     }
   },
