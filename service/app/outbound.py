@@ -109,10 +109,12 @@ def review(
         to_email, subject, body = conn.execute(
             "SELECT customer_email, subject, final_reply FROM tickets WHERE id = %s", (ticket_id,)
         ).fetchone()
-        if not decision.send_flagged and (problems := send_problems(body)):
+        # The page's one tick ("Send anyway: I've checked the flagged parts") is send_anyway; send_flagged
+        # is still accepted from API clients.
+        if not (decision.send_flagged or decision.send_anyway) and (problems := send_problems(body)):
             raise tickets.ReviewConflict(
                 f"not sent: the reply contains {', '.join(repr(p) for p in problems)}. "
-                "Change it, or tick the box to send it as it is"
+                "Change it, or tick \"Send anyway\" to send it as it is"
             )
         message_id, refs = conn.execute(
             "SELECT email_message_id, refs FROM messages WHERE id = %s", (latest,)

@@ -7,6 +7,7 @@ import pytest
 from app.brands import brand
 from app.kb import RetrievedArticle
 from app.llm.base import ModelCallFailed, TicketText, Usage
+from app.pipeline import claims
 from app.pipeline.claims import (
     CHECK_PROMPT_ID,
     UNSUPPORTED_CLAIM,
@@ -389,3 +390,25 @@ def test_a_lead_in_may_be_exempt_only_when_short():
     long = item(long_span, kind="exempt", exempt_kind="lead_in", verdict="unsupported", article_id="")
     claims, _ = verify([short, long], ARTICLES, short.span + " " + long_span, TASKWIRE)
     assert [(c.kind, c.exemption_dropped) for c in claims] == [("exempt", None), ("claim", "exempt_too_long")]
+
+
+# -- the status line on /review --------------------------------------------------------------------------
+
+
+def _stored(*claims, failure=None):
+    return {"prompt_id": "x", "model": "m", "failure": failure,
+            "claims": [{"kind": k, "supported": s, "span": "s"} for k, s in claims]}
+
+
+@pytest.mark.parametrize(
+    ("stored", "line"),
+    [
+        (None, "not run"),
+        (_stored(failure="check_api_error"), "failed: api error"),
+        (_stored(("claim", True), ("claim", True), ("exempt", True)), "passed with 2 claims"),
+        (_stored(("exempt", True)), "passed with 0 claims"),
+        (_stored(("claim", True), ("claim", False)), "unsupported: 1 of 2 claims, highlighted below"),
+    ],
+)
+def test_every_ticket_gets_a_claim_check_status_line(stored, line):
+    assert claims.review_status(stored) == line

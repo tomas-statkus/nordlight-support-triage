@@ -372,6 +372,21 @@ def blocks_sending(stored: dict[str, Any] | None) -> bool:
     )
 
 
+def review_status(stored: dict[str, Any] | None) -> str:
+    """The claim check's line on /review, for every ticket: so "passed" and "never ran" never look alike.
+    The unsupported spans themselves are listed under it by the page."""
+    if not stored:
+        return "not run"
+    if stored.get("failure"):
+        return f"failed: {stored['failure'].removeprefix('check_').replace('_', ' ')}"
+    counted = [c for c in stored.get("claims", []) if c["kind"] == "claim"]
+    unsupported = [c for c in counted if not c["supported"]]
+    plural = "claim" if len(counted) == 1 else "claims"
+    if unsupported:
+        return f"unsupported: {len(unsupported)} of {len(counted)} {plural}, highlighted below"
+    return f"passed with {len(counted)} {plural}"
+
+
 def failure_detail(reason: str) -> str:
     """The FAILURES detail for a ModelCallFailed reason (app/llm/anthropic_backend.py words them)."""
     if reason == "timeout":

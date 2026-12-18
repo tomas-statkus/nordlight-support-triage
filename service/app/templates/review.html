@@ -66,6 +66,7 @@
     {% if t.labels %}{% if t.channel != "email" %} · {{ t.labels.category }}{% endif %} · urgency {{ t.labels.urgency }}{% endif %}
     {% if t.injection_flag %} · injection rule fired{% endif %}
   </div>
+  <p class="meta claim-status" id="claim-status-{{ t.id }}">Claim check: <strong>{{ claim_status[t.id] }}</strong></p>
   {% if t.escalation_reason %}<p class="reason">Escalated: {{ t.escalation_reason }}{% if t.escalation_reason == "customer_reply" %} (the customer wrote again: read the conversation){% endif %}</p>{% endif %}
   {% if problems[t.id] %}
   <div class="warning" role="alert"><strong>Don't approve this draft as it is.</strong> It talks about its own sources or still has a placeholder:
@@ -83,7 +84,7 @@
       {% endfor %}
     </ul>
     {% endif %}
-    {% if t.channel == "email" %}Edit the reply, or tick "Send anyway" to send it as it is.{% endif %}
+    {% if t.channel == "email" %}Edit the reply, or tick "Send anyway: I've checked the flagged parts" to send it as it is.{% endif %}
   </div>
   {% endif %}
   <dl>
@@ -104,11 +105,10 @@
     <textarea id="reply-{{ t.id }}" name="final_reply">{{ t.draft or "" }}</textarea>
     {% if t.channel == "email" %}
     {% if latest[t.id] %}<input type="hidden" name="last_message_id" value="{{ latest[t.id] }}">{% endif %}
-    <p><label><input type="checkbox" name="send_flagged" value="true"> Send even if it mentions its sources or has a placeholder</label></p>
-    {% if claims_blocked[t.id] %}<p><label><input type="checkbox" class="send-anyway" name="send_anyway" value="true"> Send anyway: no article states the highlighted claims</label></p>{% endif %}
+    {% if claims_blocked[t.id] or problems[t.id] %}<p><label><input type="checkbox" class="send-anyway" name="send_anyway" value="true"> Send anyway: I've checked the flagged parts</label></p>{% endif %}
     {% endif %}
     <p>
-      {% if t.draft %}<button name="decision" value="approve"{% if t.channel == "email" and claims_blocked[t.id] %} class="approve-blocked"{% endif %}>{{ "Approve and send" if t.channel == "email" else "Approve draft" }}</button>{% endif %}
+      {% if t.draft %}<button name="decision" value="approve"{% if t.channel == "email" and (claims_blocked[t.id] or problems[t.id]) %} class="approve-blocked"{% endif %}>{{ "Approve and send" if t.channel == "email" else "Approve draft" }}</button>{% endif %}
       <button name="decision" value="edit">{{ "Send edited reply" if t.channel == "email" else "Save edited reply" }}</button>
       <button name="decision" value="reject">Reject</button>
     </p>
