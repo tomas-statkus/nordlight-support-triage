@@ -16,13 +16,15 @@ an escalation with the reason, for a person. It reuses the ticket pipeline's ste
 6. The claim check (Part O, app/pipeline/claims.py), last, on an answer that passed everything else, so
    it costs nothing when the reply is escalated anyway. With claim_mode="enforce", a claim no retrieved
    article states, or a check that couldn't be done, escalates as unsupported_claim (with the failure's
-   detail). With "shadow" (the chat's default, CLAIM_CHECK_CHAT_MODE) the verdict is stored in the
-   claim_check call and the answer goes out.
+   detail). With "shadow" (the chat's default, CLAIM_CHECK_CHAT_MODE) the answer goes out at once and
+   the check comes back unrun, as Answered.deferred_check: the chat runs it after the response is sent
+   (app/channels/chat.py), so it adds no latency; run_deferred_check runs it in place (evaluation).
 
 No classifier: the v3 classify prompt is Nordlight's (its categories and hash are fixed), and a
 chat question either has an answer in the articles or goes to a person.
 """
 
+import dataclasses
 import logging
 import re
 from collections.abc import Callable
@@ -115,6 +117,24 @@ class Answered:
     draft: str | None = None  # the model's raw reply, kept even when escalated (for review and evaluation)
     calls: list[Call] = field(default_factory=list)
     claim_check: ClaimCheck | None = None  # None: the reply never got as far as the check
+    # Shadow mode: the check, not yet run. None in enforce mode and when the answer escalated first.
+    deferred_check: Callable[[], ClaimCheck] | None = None
+
+
+def claim_check_call(checked: ClaimCheck) -> Call | None:
+    """The check's entry in calls, with its verdict; None if no call was made (no checker)."""
+    return None if checked.stats is None else Call.of("claim_check", checked.stats, checked.reason or "passed")
+
+
+def run_deferred_check(result: Answered) -> Answered:
+    """Runs a shadow-mode check now and records it, as the chat's background task does: for the evaluation,
+    which scores the verdict, and for tests."""
+    if result.deferred_check is None:
+        return result
+    checked = result.deferred_check()
+    call = claim_check_call(checked)
+    calls = [*result.calls, call] if call is not None else list(result.calls)
+    return dataclasses.replace(result, calls=calls, claim_check=checked, deferred_check=None)
 
 
 def answer(
@@ -183,10 +203,17 @@ def answer(
     # a short reply or one full of names has none.
     if wrong_language(result.text, language, [a.title for a in articles], [a.body for a in articles]):
         return escalate(WRONG_LANGUAGE, articles, result.text)
-    checked = check_reply(backends.checker, TicketText(customer_name, None, question, language), result.text,
-                          articles, collection, "chat")
-    if checked.stats is not None:
-        calls.append(Call.of("claim_check", checked.stats, checked.reason or "passed"))
-    if not checked.passed and claim_mode == "enforce":
+    text = result.text
+
+    def check() -> ClaimCheck:
+        return check_reply(backends.checker, TicketText(customer_name, None, question, language), text,
+                           articles, collection, "chat")
+
+    if claim_mode == "shadow":  # never escalates on the check: send now, check later
+        return Answered("answer", text.strip(), None, language, articles, text, calls, deferred_check=check)
+    checked = check()
+    if (call := claim_check_call(checked)) is not None:
+        calls.append(call)
+    if not checked.passed:
         return escalate(checked.reason, articles, result.text, checked)
     return Answered("answer", result.text.strip(), None, language, articles, result.text, calls, checked)

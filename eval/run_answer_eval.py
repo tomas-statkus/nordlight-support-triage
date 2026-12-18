@@ -258,7 +258,7 @@ def run_answers(args: argparse.Namespace) -> None:
     from app.kb import retrieve_articles
     from app.llm import make_backends
     from app.llm.prompts import load_answer_prompt, load_prompts, prompt_id
-    from app.pipeline.answer import answer, states_price
+    from app.pipeline.answer import answer, run_deferred_check, states_price
     from app.pipeline.redact import redact
     from app.pipeline.triage import TOP_K, context_of
     from scripts import eval_db
@@ -288,6 +288,7 @@ def run_answers(args: argparse.Namespace) -> None:
         for q in read_csv(QUESTIONS):
             result = answer(q["question"], COLLECTION, backends, retrieve, customer_name=q["customer_name"],
                             claim_mode=settings.claim_check_chat_mode)
+            result = run_deferred_check(result)  # shadow mode: the chat runs it after replying; score it here
             draft_calls = [c for c in result.calls if c.step == "draft"]
             sent = any(c.attempts > 0 for c in draft_calls)  # 0: the guard blocked it, nothing left
             sent_text = redact(q["question"], q["customer_name"]).text  # what _draft_raw sends

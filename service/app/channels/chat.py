@@ -15,8 +15,9 @@ No database connection is held during a model call: one connection before, one a
 
 import logging
 import threading
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from typing import Literal
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
 import psycopg
@@ -28,7 +29,8 @@ from app.brands import brand
 from app.kb import RetrievedArticle, retrieve_articles
 from app.llm import Backends
 from app.llm.prompts import load_answer_prompt, prompt_id
-from app.pipeline.answer import Answered, answer
+from app.pipeline.answer import Answered, answer, claim_check_call
+from app.pipeline.claims import ClaimCheck
 from app.pipeline.language import question_language
 from app.pipeline.redact import redact
 from app.pipeline.triage import TOP_K
@@ -122,12 +124,13 @@ def insert_turn(
     reply: str,
     articles: list[RetrievedArticle],
     calls: list[dict],
-) -> None:
+) -> int:
+    """Returns the turn's id, for a shadow-mode claim check that finishes later (record_claim_check)."""
     draft_models = [c["model"] for c in calls if c["step"] == "draft"]
-    conn.execute(
+    return conn.execute(
         """INSERT INTO chat_turns (chat_id, outcome, reason, language, question_redacted, reply, retrieved_titles,
                                    model, input_tokens, output_tokens, calls)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
         (
             chat_id,
             outcome,
@@ -141,7 +144,34 @@ def insert_turn(
             tickets.total([c["output_tokens"] for c in calls]),
             Jsonb(calls),
         ),
-    )
+    ).fetchone()[0]
+
+
+def record_claim_check(pool: ConnectionPool, chat_id: UUID, turn_id: int, check: Callable[[], ClaimCheck]) -> None:
+    """Shadow mode (Part O): runs the claim check after the response has gone out, then adds its call (with
+    the verdict) and its tokens to the stored turn, so the daily cap counts them. Never raises: a background
+    task has nobody to report to, so a failure is logged by type only."""
+    checked = check()
+    call = claim_check_call(checked)
+    if call is not None:
+        try:
+            with pool.connection() as conn:
+                conn.execute(
+                    """UPDATE chat_turns SET calls = calls || %s,
+                              input_tokens = coalesce(input_tokens, 0) + %s,
+                              output_tokens = coalesce(output_tokens, 0) + %s
+                       WHERE id = %s""",
+                    (Jsonb([asdict(call)]), call.input_tokens or 0, call.output_tokens or 0, turn_id),
+                )
+        except Exception as error:  # noqa: BLE001  the type only: a driver message can name the host
+            logger.warning("claim check chat %s: not stored (%s)", chat_id, type(error).__name__)
+    logger.info("claim check chat %s: %s mode=shadow", chat_id, checked.log_fields())
+
+
+class Background(Protocol):
+    """What respond needs from FastAPI's BackgroundTasks: add_task runs the function after the response."""
+
+    def add_task(self, func: Callable[..., Any], *args: Any) -> None: ...
 
 
 def earlier_turns(conn: psycopg.Connection, chat_id: UUID) -> list[tuple[str, str]]:
@@ -168,6 +198,7 @@ def respond(
     conversation_id: UUID | None,
     daily_cap_eur: float,
     claim_mode: Literal["shadow", "enforce"] = "enforce",
+    background: Background | None = None,
 ) -> ChatReply:
     """Answers or escalates one visitor message and stores it. Raises UnknownConversation for an id
     that isn't ours (the widget then starts again)."""
@@ -184,7 +215,7 @@ def respond(
         # No model call at all: the message is kept as a ticket so Tomas can still reply.
         language = question_language(redact(message, "").text, page_language)
         return _store(pool, chat_id, ticket_id, message, page_language,
-                      Answered("escalate", None, DAILY_CAP, language, []), capped=True)
+                      Answered("escalate", None, DAILY_CAP, language, []), capped=True)[0]
 
     def retrieve(collection: str, query: str, vector: list[float]) -> list[RetrievedArticle]:
         with pool.connection() as conn:
@@ -192,7 +223,13 @@ def respond(
 
     result = answer(message, COLLECTION, backends, retrieve, fallback_language=page_language,
                     claim_mode=claim_mode)
-    return _store(pool, chat_id, ticket_id, message, page_language, result, claim_mode=claim_mode)
+    reply, turn_id = _store(pool, chat_id, ticket_id, message, page_language, result, claim_mode=claim_mode)
+    if result.deferred_check is not None:  # shadow mode: the visitor already has the answer
+        if background is None:
+            record_claim_check(pool, chat_id, turn_id, result.deferred_check)
+        else:
+            background.add_task(record_claim_check, pool, chat_id, turn_id, result.deferred_check)
+    return reply
 
 
 def _store(
@@ -205,7 +242,7 @@ def _store(
     *,
     capped: bool = False,
     claim_mode: str = "enforce",
-) -> ChatReply:
+) -> tuple[ChatReply, int]:
     language = result.language or page_language
     redacted = redact(message, "").text  # anonymous: patterns only, no name to match
     calls = [asdict(c) for c in result.calls]
@@ -235,7 +272,7 @@ def _store(
         elif ticket_id is not None:
             # Already escalated once: every later turn joins the same review item.
             tickets.append_messages(conn, ticket_id, [("in", message), ("out", reply)])
-        insert_turn(
+        turn_id = insert_turn(
             conn,
             chat_id,
             outcome="capped" if capped else result.outcome,
@@ -250,7 +287,7 @@ def _store(
     logger.info("chat %s: outcome=%s reason=%s ticket=%s", chat_id, result.outcome, result.reason, ticket_id)
     if result.claim_check is not None:
         logger.info("claim check chat %s: %s mode=%s", chat_id, result.claim_check.log_fields(), claim_mode)
-    return ChatReply(chat_id, kind, reply, ask_email=ticket_id is not None)
+    return ChatReply(chat_id, kind, reply, ask_email=ticket_id is not None), turn_id
 
 
 @dataclass(frozen=True)

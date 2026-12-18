@@ -7,7 +7,7 @@ import pytest
 
 from app.kb import RetrievedArticle
 from app.llm.prompts import load_answer_prompt
-from app.pipeline.answer import answer, escalation_requested, states_price, unsupported_numbers
+from app.pipeline.answer import answer, escalation_requested, run_deferred_check, states_price, unsupported_numbers
 from tests.fakes import ARTICLES, FakeBackend, FakeChecker, FakeEmbedder, backends, failed
 
 QUESTION = "How does a project with you start?"
@@ -309,9 +309,19 @@ def test_a_reply_escalated_by_code_is_never_sent_to_the_checker():
 # -- shadow mode (CLAIM_CHECK_CHAT_MODE=shadow, the chat's default) -------------------------------------
 
 
+def test_in_shadow_mode_the_answer_comes_back_before_the_check_runs():
+    checker = FakeChecker([UNSUPPORTED])
+    result, _ = run("Unused items can be returned within 30 days.", checker=checker, claim_mode="shadow")
+
+    assert (result.outcome, result.text) == ("answer", "Unused items can be returned within 30 days.")
+    assert checker.calls == [] and result.claim_check is None and result.deferred_check is not None
+    assert [c.step for c in result.calls] == ["embed", "draft"]
+
+
 def test_in_shadow_mode_an_unsupported_claim_is_stored_but_the_answer_goes_out():
     result, _ = run("Unused items can be returned within 30 days.", checker=FakeChecker([UNSUPPORTED]),
                     claim_mode="shadow")
+    result = run_deferred_check(result)
 
     assert (result.outcome, result.text, result.reason) == ("answer", "Unused items can be returned within 30 days.", None)
     assert [c.span for c in result.claim_check.unsupported] == ["Unused items can be returned within 30 days."]
@@ -324,6 +334,7 @@ def test_in_shadow_mode_an_unsupported_claim_is_stored_but_the_answer_goes_out()
 )
 def test_in_shadow_mode_a_failed_check_never_escalates_either(checker, verdict):
     result, _ = run("Unused items can be returned within 30 days.", checker=checker, claim_mode="shadow")
+    result = run_deferred_check(result)
 
     assert (result.outcome, result.reason) == ("answer", None)
     assert result.claim_check.reason.startswith("unsupported_claim: check_")
@@ -339,4 +350,4 @@ def test_the_passed_verdict_is_stored_in_the_claim_check_call():
 
 def test_shadow_mode_doesnt_change_what_code_escalates():
     result, _ = run("That costs 200 EUR.", checker=FakeChecker([]), claim_mode="shadow")
-    assert result.reason == "price stated" and result.claim_check is None
+    assert result.reason == "price stated" and result.claim_check is None and result.deferred_check is None

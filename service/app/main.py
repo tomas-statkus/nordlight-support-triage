@@ -399,14 +399,15 @@ CHAT_ERRORS = {
 
 @app.post("/chat", responses=CHAT_ERRORS, dependencies=[Depends(chat_origin), Depends(rate_limit("chat"))])
 def chat_message(
-    message: ChatMessage, pool: Pool, backends: Annotated[Backends, Depends(get_backends)], settings: SettingsDep
+    message: ChatMessage, pool: Pool, backends: Annotated[Backends, Depends(get_backends)], settings: SettingsDep,
+    background: BackgroundTasks,
 ) -> ChatAnswer:
     """A visitor's message on taskwirehq.com. Public. A grounded answer is shown at once; anything
     else gets the holding text, the booking link and a ticket for /review (app/channels/chat.py)."""
     try:
         reply = chat.respond(
             pool, backends, message.message, message.page_language, message.conversation_id,
-            settings.chat_daily_cap_eur, settings.claim_check_chat_mode,
+            settings.chat_daily_cap_eur, settings.claim_check_chat_mode, background,
         )
     except chat.UnknownConversation:
         raise HTTPException(status_code=404, detail="Unknown conversation") from None
