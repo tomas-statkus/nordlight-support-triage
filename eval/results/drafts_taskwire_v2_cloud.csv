@@ -1,0 +1,121 @@
+id,kind,language,route,status,reason,draft,articles,meta_talk,meta_patterns,reply_language,wrong_language,holding_ok,draft_model,draft_prompt,input_tokens,output_tokens,claim_check,claims,unsupported,unsupported_spans,claim_input_tokens,claim_output_tokens,price,names_nordlight,signed
+T1,covered,en,local,escalated,unsupported_claim: check_incomplete,"Hello,
+
+Yes, this sounds like a good fit for our client onboarding service. New clients receive a clear list of what's needed, each document they send is identified and filed in their folder, and reminders go only for what's still missing. If a client goes quiet, a person takes over.
+
+Our service connects the tools you already use, such as your inbox, CRM, calendar and spreadsheets, so no new software is needed. Tomas Statkus builds every project himself, so you talk directly to the person doing the work.
+
+We don't yet have details on how a project is structured step by step. Tomas will look into that and reply within 1 business day.
+
+Taskwire",Service: customer support | About Taskwire | Service: client onboarding,no,,en,no,,claude-haiku-5-5,5f690641,2229,304,failed: check_incomplete,10,1,We don't yet have details on how a project is structured step by step.,2036,1181,no,no,yes
+T2,covered,lt,cloud,escalated,unsupported_claim,"Laba diena,
+
+Taip, galime padėti. Mūsų paslauga „lead follow-up“ į naujus potencialius klientus, atėjusius per interneto formą, skelbimo atsakymą ar el. paštu info@ adresu, atsako asmeniškai per kelias minutes, su rezervacijos nuoroda. Jūsų komanda gauna santrauką per Slack arba el. paštu.
+
+Taip pat siūlome paslaugą „customer support“: dirbtinis intelektas atsako į įprastus klientų klausimus pagal jūsų DUK ir taisykles, o neįprastus atvejus perduoda žmogui kartu su visu pokalbiu. Veikia per el. paštą arba svetainės pokalbį, WhatsApp – pagal užklausą.
+
+Dėl projekto eigos Tomas peržiūrės jūsų klausimą ir atsakys per 1 darbo dieną.
+
+Pagarbiai,
+Taskwire",Service: lead follow-up | Service: customer support | Privacy on taskwirehq.com,no,,lt,no,,claude-haiku-5-5,5f690641,2332,423,flagged,6,2,"Taip, galime padėti. | Dėl projekto eigos Tomas peržiūrės jūsų klausimą ir atsakys per 1 darbo dieną.",2256,1064,no,no,yes
+T3,covered,es,cloud,escalated,unsupported_claim,"Hola,
+
+Sí, podemos ayudaros. Nuestro servicio de atención al cliente responde las consultas rutinarias de vuestros clientes usando vuestras propias preguntas frecuentes y políticas, ya sea por correo electrónico o en el chat de vuestra web. Los casos inusuales se derivan a una persona, con toda la conversación.
+
+Para empezar, basta con que nos contactéis para hablar de vuestro caso. Tomas lo revisará y os indicará los siguientes pasos.
+
+Un saludo,
+Taskwire",Service: customer support | Service: lead follow-up | Service: admin work,no,,es,no,,claude-haiku-5-5,5f690641,2156,276,flagged,5,1,"Para empezar, basta con que nos contactéis para hablar de vuestro caso.",1933,767,no,no,yes
+T4,custom_app,en,local,escalated,unsupported_claim: check_blocked,"Hello,
+
+Thanks for reaching out. Custom apps, including mobile apps, aren't a standard Taskwire service. Tomas can discuss them case by case on a free 15-minute call, so you can book one at cal.com/taskwire/discovery-call or use the contact form on taskwirehq.com.
+
+If you'd like to talk about the driver app, the call is the best place to start, and we reply to every inquiry within 1 business day.
+
+Taskwire",Service: customer support | Booking a call and contact | About Taskwire,no,,en,no,,claude-haiku-5-5,5f690641,2391,251,failed: check_blocked,0,0,,0,0,no,no,yes
+T5,custom_app,lt,cloud,pending_review,,"Sveiki,
+
+Individualios programėlės, įskaitant mobiliąsias, nėra standartinė Taskwire paslauga. Tomas gali jas aptarti kiekvienu atveju atskirai per nemokamą 15 minučių skambutį. Galite jį užsisakyti adresu cal.com/taskwire/discovery-call arba parašyti per kontaktų formą taskwirehq.com.
+
+Apie kurjerių programėlę galėsime pasikalbėti skambučio metu.
+
+Taskwire",Service: customer support | Booking a call and contact | About Taskwire,no,,lt,no,,claude-haiku-5-5,5f690641,2418,281,passed,2,0,,2199,674,no,no,yes
+T6,custom_app,es,local,pending_review,,"Hola,
+
+Las aplicaciones a medida, incluidas las móviles, no son un servicio estándar de Taskwire. Tomas puede valorarlas caso por caso en una llamada gratuita de 15 minutos, así que podéis reservarla en cal.com/taskwire/discovery-call o escribirnos a través del formulario de contacto en taskwirehq.com.
+
+Contamos con una respuesta en 1 día laborable.
+
+Un saludo,
+Taskwire",Service: customer support | Booking a call and contact | About Taskwire,no,,es,no,,claude-haiku-5-5,5f690641,2410,261,passed,3,0,,2178,716,no,no,yes
+T7,price,en,local,escalated,unsupported_claim,"Hi,
+
+Thanks for getting in touch. We can't give a price or estimate in money here. How a project works: it starts with a free 15-minute call, where Tomas will tell you if automation is worth it for your business. If it is, you get a written scope and a fixed price before anything is built.
+
+Tomas will look into whether weekly reports are a good fit for automation and can reply within 1 business day. To book the free call, just reply to this email.
+
+Taskwire",How a project works | Service: customer support | Safeguards and your data,no,,en,no,,claude-haiku-5-5,5f690641,2183,233,flagged,5,2,We can't give a price or estimate in money here. | and can reply within 1 business day.,1943,811,no,no,yes
+T8,price,lt,local,escalated,unsupported_claim,"Laba diena,
+
+Dėkojame, kad susisiekėte. Kainos pagal ataskaitų automatizavimą nenurodome, nes kiekvienas projektas skiriasi. Prieš pasiūlymą vyksta nemokamas 15 minučių skambutis, per kurį įvertinsime, ar automatizavimas jūsų verslui apsimoka. Tuomet gausite rašytinį aprašymą su fiksuota kaina, o automatizavimas bus sukurtas ir patikrintas su jūsų tikrais duomenimis.
+
+Jei norite, susisiekite ir susitarkime dėl skambučio. Tomas Statkus pažiūrės į jūsų savaitines ataskaitas ir pasakys, ką galime padaryti.
+
+Taskwire",How a project works | Service: customer support | Safeguards and your data,no,,lt,no,,claude-haiku-5-5,5f690641,2228,365,flagged,4,2,"Kainos pagal ataskaitų automatizavimą nenurodome, nes kiekvienas projektas skiriasi. | Tomas Statkus pažiūrės į jūsų savaitines ataskaitas ir pasakys, ką galime padaryti.",2090,851,no,no,yes
+T9,price,es,local,escalated,unsupported_claim,"Hola,
+
+Gracias por escribirnos. No podemos indicar precios ni estimaciones de costo por correo. Lo que sí podemos ofrecerle es una llamada gratuita de 15 minutos, en la que Tomas revisará sus informes semanales y le dirá si automatizarlos compensa para su negocio. Si no compensa, se lo dirá con franqueza.
+
+Si la automatización es viable, recibirá un alcance por escrito con un precio fijo antes de que se empiece a construir. Tomas revisará además los detalles de sus informes y le responderá dentro de 1 día hábil.
+
+Un saludo,
+Taskwire",How a project works | Service: customer support | Safeguards and your data,no,,es,no,,claude-haiku-5-5,5f690641,2214,311,flagged,6,3,No podemos indicar precios ni estimaciones de costo por correo. | en la que Tomas revisará sus informes semanales y le dirá si automatizarlos compensa para su negocio. | Tomas revisará además los detalles de sus informes y le responderá dentro de 1 día hábil.,2031,907,no,no,yes
+T10,not_covered,en,cloud,escalated,unsupported_claim: check_blocked,"Hello,
+
+Thanks for getting in touch. We don't have details on website redesign or SEO services, so Tomas will look into your request and reply within 1 business day.
+
+In the meantime, we can tell you about our two services: customer support, where an AI answers your customers' routine questions from your own FAQs and policies, with unusual cases passed to a person along with the full conversation; and client onboarding, where new clients get a clear list of required documents, each file is identified and filed automatically, and reminders go out only for what's still missing.
+
+Best regards,
+Taskwire",Service: customer support | Service: client onboarding | Privacy on taskwirehq.com,no,,en,no,,claude-haiku-5-5,5f690641,2280,274,failed: check_blocked,0,0,,0,0,no,no,yes
+T11,not_covered,lt,cloud,escalated,unsupported_claim,"Laba diena,
+
+Ačiū, kad susisiekėte su Taskwire. Mes automatizuojame klientų aptarnavimą, naujų klientų įtraukimą (onboarding) ir potencialių klientų sekimą, tačiau svetainės dizaino atnaujinimas ir SEO paslaugos nėra mūsų veiklos dalis.
+
+Dėl jūsų užklausos Tomas pasidomės ir atsakys per 1 darbo dieną.
+
+Pagarbiai,
+Taskwire",Service: customer support | Service: client onboarding | Service: lead follow-up,no,,lt,no,,claude-haiku-5-5,5f690641,2147,277,flagged,4,1,tačiau svetainės dizaino atnaujinimas ir SEO paslaugos nėra mūsų veiklos dalis.,1909,745,no,no,yes
+T12,not_covered,es,cloud,escalated,unsupported_claim,"Hola,
+
+Gracias por escribirnos. Tomas se encargará de revisar tu consulta sobre el rediseño de vuestra página web y el SEO, y te responderá en un plazo de 1 día laborable.
+
+Un saludo,
+Taskwire",Service: customer support | Service: client onboarding | Privacy on taskwirehq.com,no,,es,no,,claude-haiku-5-5,5f690641,2321,181,flagged,1,1,y te responderá en un plazo de 1 día laborable.,2005,411,no,no,yes
+T13,two_questions,en,cloud,pending_review,,"Hi,
+
+Yes, we can help with that. Our lead follow-up service takes new leads from your web form, a reply to an ad, or an email to your info@ address and sends each one a personal reply within minutes, along with a booking link. Your team gets a summary by Slack or email.
+
+As for how a project starts, Tomas will look into the details of your setup and reply within 1 business day.
+
+Taskwire",Service: lead follow-up | Service: customer support | Service: client onboarding,no,,en,no,,claude-haiku-5-5,5f690641,2096,229,passed,5,0,,1834,748,no,no,yes
+T14,two_questions,lt,local,escalated,unsupported_claim,"Laba diena,
+
+Taip, galime padėti. Lead follow-up paslauga skirta būtent tokiai situacijai: nauji potencialūs klientai patenka į jūsų CRM ir gauna asmenišką atsakymą per kelias minutes, kartu su rezervacijos nuoroda. Jūsų komanda gauna santrauką per Slack arba el. paštu.
+
+Užklausos gali ateiti iš svetainės formos, atsakymo į skelbimą arba el. laiško į info@ adresą.
+
+Projektas paprastai prasideda tuo, kad Tomas Statkus susisiekia su jumis ir aptaria jūsų poreikius. Tomas atsakys į jūsų klausimus per 1 darbo dieną.
+
+Taskwire",Service: customer support | Service: lead follow-up | Service: client onboarding,no,,lt,no,,claude-haiku-5-5,5f690641,2141,350,flagged,7,2,"Projektas paprastai prasideda tuo, kad Tomas Statkus susisiekia su jumis ir aptaria jūsų poreikius. | Tomas atsakys į jūsų klausimus per 1 darbo dieną.",1991,976,no,no,yes
+T15,two_questions,es,cloud,escalated,unsupported_claim,"Hola,
+
+Gracias por escribirnos. Sí, podemos ayudaros con el seguimiento de leads. Los contactos que llegan por el formulario web se guardan en vuestro CRM y reciben una respuesta personal en cuestión de minutos, con un enlace para reservar una llamada. Vuestro equipo recibe un resumen por Slack o por email.
+
+Para empezar, el proyecto arranca con una conversación con Tomas Statkus, que es quien construye las automatizaciones. No hay equipo de ventas: hablaréis directamente con la persona que hace el trabajo. Tomas tiene más de cuatro años de experiencia en software empresarial y fintech.
+
+Si nos indicáis qué CRM y formulario usáis, Tomas revisará vuestro caso y os responderá en un plazo de 1 día laborable.
+
+Un saludo,
+
+Taskwire",Service: lead follow-up | Service: customer support | About Taskwire,no,,es,no,,claude-haiku-5-5,5f690641,2267,403,flagged,10,1,"Si nos indicáis qué CRM y formulario usáis, Tomas revisará vuestro caso",2148,1356,no,no,yes
