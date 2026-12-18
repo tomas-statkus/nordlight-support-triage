@@ -39,8 +39,8 @@ jobs:
           git diff --name-only "$BASE...$HEAD" > changed.txt
           cat changed.txt
           gate_inputs='eval/baselines\.json$|eval/gate\.py$|eval/run_answer_eval\.py$|\.github/workflows/eval-(gate|run)\.yml$'
-          model="^(service/prompts/|service/app/llm/|service/app/pipeline/|service/app/kb/|kb/|eval/run_eval\.py$|eval/data/|eval/prompts/|service/scripts/(pipeline_parity|eval_db|retrieval_parity|draft_check)\.py$|service/pyproject\.toml$|$gate_inputs)"
-          answer="^(service/prompts/answer_|service/app/pipeline/answer\.py$|service/app/llm/|kb/taskwire/|eval/prompts/judge|$gate_inputs)"
+          model="^(service/prompts/|service/app/llm/|service/app/pipeline/|service/app/kb/|kb/|eval/run_eval\.py$|eval/data/|eval/prompts/|service/scripts/(pipeline_parity|eval_db|retrieval_parity|draft_check|claim_check)\.py$|service/pyproject\.toml$|$gate_inputs)"
+          answer="^(service/prompts/(answer_|claim_check)|service/app/pipeline/(answer|claims)\.py$|service/app/llm/|kb/taskwire/|eval/prompts/judge|$gate_inputs)"
           if grep -Eq "$model" changed.txt; then echo "model=true" >> "$GITHUB_OUTPUT"; else echo "model=false" >> "$GITHUB_OUTPUT"; fi
           if grep -Eq "$answer" changed.txt; then echo "answer=true" >> "$GITHUB_OUTPUT"; else echo "answer=false" >> "$GITHUB_OUTPUT"; fi
 

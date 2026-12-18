@@ -51,12 +51,14 @@ def admin_url() -> str:
     return settings.test_database_url
 
 
-@pytest.fixture
-def database_url(admin_url: str) -> Iterator[str]:
-    """An empty database, dropped after the test."""
+def _throwaway_database(admin_url: str, template: str | None = None) -> Iterator[str]:
+    """A new database (a copy of `template` if given), dropped afterwards."""
     name = f"nordlight_test_{uuid.uuid4().hex[:12]}"
+    create = sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name))
+    if template is not None:
+        create = sql.SQL("{} TEMPLATE {}").format(create, sql.Identifier(template))
     with psycopg.connect(admin_url, autocommit=True) as admin:
-        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+        admin.execute(create)
     try:
         yield make_conninfo(admin_url, dbname=name)
     finally:
@@ -65,9 +67,24 @@ def database_url(admin_url: str) -> Iterator[str]:
 
 
 @pytest.fixture
-def migrated_url(database_url: str) -> str:
-    migrate_url(database_url)
-    return database_url
+def database_url(admin_url: str) -> Iterator[str]:
+    """An empty database, dropped after the test."""
+    yield from _throwaway_database(admin_url)
+
+
+@pytest.fixture(scope="session")
+def migrated_template(admin_url: str) -> Iterator[str]:
+    """Migrated once per session. Copying it is faster than migrating every test's database: the suite must
+    stay under 10 s, and each new migration would otherwise add to every db test (Part O, 006)."""
+    for url in _throwaway_database(admin_url):
+        migrate_url(url)
+        yield psycopg.conninfo.conninfo_to_dict(url)["dbname"]
+
+
+@pytest.fixture
+def migrated_url(admin_url: str, migrated_template: str) -> Iterator[str]:
+    """A migrated database of its own, copied from the session's template, dropped after the test."""
+    yield from _throwaway_database(admin_url, migrated_template)
 
 
 TASKWIRE_KB = [

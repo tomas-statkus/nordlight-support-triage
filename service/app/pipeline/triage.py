@@ -17,7 +17,10 @@ Part E adds reasons for outcomes v1 had no path for (each one escalates rather t
 another model): "classification failed: <why>", "retrieval failed", "cloud backend not configured",
 "draft failed: <why>". Part M adds `no_articles` (retrieval worked but found nothing): no draft
 is tried and the stored draft is a fixed holding reply (app/pipeline/holding.py), and `meta_talk`:
-a draft that mentions its articles, instructions or itself is kept but escalated. Evaluation runs (Part G) switch drafting off with Backends.no_drafts_reason
+a draft that mentions its articles, instructions or itself is kept but escalated. Part O adds the claim
+check (app/pipeline/claims.py) on every model draft: a claim no retrieved article states, or a check that
+couldn't be done, escalates as `unsupported_claim` (`unsupported_claim: <detail>` for a failed check),
+unless an earlier reason applies. The draft is kept, with the check, for the reviewer. Evaluation runs (Part G) switch drafting off with Backends.no_drafts_reason
 ("eval run: drafting disabled"); the app never does.
 
 `route` is always the router's decision. When a draft can't be written, the ticket keeps its route
@@ -32,6 +35,7 @@ from app.kb import RetrievedArticle
 from app.llm import Backends
 from app.llm.base import CallStats, TicketText
 from app.llm.prompts import CLASSIFY_PROMPT_ID, load_draft_prompt
+from app.pipeline.claims import ClaimCheck, check_reply
 from app.pipeline.guard import BLOCKED_PREFIX
 from app.pipeline.holding import holding_reply
 from app.pipeline.language import detect_language
@@ -63,10 +67,14 @@ class Call:
     input_tokens: int | None
     output_tokens: int | None
     attempts: int
+    # The claim check's result (Part O): passed, unsupported_claim or unsupported_claim: <failure>. In
+    # the chat's shadow mode this is the only record of a flag, so /stats can count the shadow flag rate.
+    verdict: str | None = None
 
     @classmethod  # a named constructor: like a static factory method in Java
-    def of(cls, step: str, stats: CallStats) -> "Call":
-        return cls(step, stats.model, stats.latency_s, stats.input_tokens, stats.output_tokens, stats.attempts)
+    def of(cls, step: str, stats: CallStats, verdict: str | None = None) -> "Call":
+        return cls(step, stats.model, stats.latency_s, stats.input_tokens, stats.output_tokens, stats.attempts,
+                   verdict)
 
 
 @dataclass(frozen=True)
@@ -86,6 +94,7 @@ class Triaged:
     escalation_reason: str | None
     calls: list[Call]
     prompt_version: str = CLASSIFY_PROMPT_ID
+    claim_check: ClaimCheck | None = None  # None: no model draft to check
 
     @property
     def status(self) -> str:
@@ -161,6 +170,7 @@ def process(
     decided = route(labels)
     reason = classification_reason(classification.failed_closed, classification.reason, injection, labels.sensitive)
     draft = draft_model = None
+    checked: ClaimCheck | None = None
     if reason is None:  # only non-sensitive tickets reach here, so decided is cloud or local
         drafter = backends.cloud if decided == "cloud" else backends.local
         if articles is None:
@@ -178,8 +188,14 @@ def process(
                 reason = draft_failure_reason(result.reason)
             else:
                 draft, draft_model = result.text, result.stats.model
+                # Checked even when meta_talk escalates it: the reviewer sees which claims to fix.
+                checked = check_reply(backends.checker, text, draft, articles, collection, "email")
+                if checked.stats is not None:
+                    calls.append(Call.of("claim_check", checked.stats, checked.reason or "passed"))
                 if mentions_own_inputs(draft):  # kept for the reviewer, who rewrites it
                     reason = META_TALK
+                else:
+                    reason = checked.reason
 
     # 8. The caller stores it as pending_review (a draft to check) or escalated (a person writes it).
     return Triaged(
@@ -195,4 +211,5 @@ def process(
         draft_model=draft_model,
         escalation_reason=reason,
         calls=calls,
+        claim_check=checked,
     )

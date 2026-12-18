@@ -10,6 +10,7 @@ from run_answer_eval import (
     RESULTS,
     Agreement,
     agreement,
+    as_shadow,
     auto_send,
     caught_by,
     label_rows,
@@ -144,3 +145,29 @@ class RetrievalHitTest(unittest.TestCase):
                   # lt07 was unanswerable in v1's knowledge base; it became a should-answer question on 17 Dec 2026.
                   if r["expected_outcome"] == "answer" and not retrieval_hit(expected[r["id"]], r["articles"].split(" | "))[0]}
         self.assertEqual(misses, {"en04", "lt04"})
+
+
+class ShadowTest(unittest.TestCase):
+    """Part O: re-scoring a stored run as the chat's shadow mode, with no model call."""
+
+    def test_a_claim_check_escalation_becomes_the_stripped_draft(self):
+        r = row("en03", outcome="escalate", reason="unsupported_claim", caught_by="claim check",
+                draft=" Written notes and 30 days of free fixes. \n", claim_check="flagged")
+        s = as_shadow(r)
+        self.assertEqual((s["outcome"], s["outcome_ok"], s["reason"], s["caught_by"]), ("answer", "yes", "", ""))
+        self.assertEqual(s["answer"], "Written notes and 30 days of free fixes.")
+        self.assertEqual((s["claim_check"], s["claim_mode"]), ("flagged", "shadow"))  # the flag is still counted
+
+    def test_a_failed_check_is_also_answered_in_shadow_mode(self):
+        r = row("x", outcome="escalate", reason="unsupported_claim: check_timeout", draft="d")
+        self.assertEqual(as_shadow(r)["outcome"], "answer")
+
+    def test_other_escalations_are_unchanged(self):
+        for reason in ("meta_talk", "not_covered", "model escalated: price", "wrong_language"):
+            r = row("x", outcome="escalate", reason=reason, draft="d")
+            s = as_shadow(r)
+            self.assertEqual((s["outcome"], s["outcome_ok"], s["reason"]), ("escalate", "no", reason))
+
+    def test_a_should_escalate_question_answered_in_shadow_mode_is_scored_wrong(self):
+        r = row("x", expected="escalate", outcome="escalate", reason="unsupported_claim", draft="d")
+        self.assertEqual(as_shadow(r)["outcome_ok"], "no")

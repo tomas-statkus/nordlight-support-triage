@@ -26,6 +26,7 @@ from psycopg_pool import ConnectionPool
 
 from app import tickets
 from app.channels.email import NO_ID_DOMAIN
+from app.pipeline.claims import blocks_sending
 from app.pipeline.meta import matched_phrases
 from app.schemas import Review
 
@@ -54,6 +55,26 @@ def send_problems(text: str | None) -> list[str]:
     return [*matched_phrases(text or ""), *dict.fromkeys(PLACEHOLDER.findall(text or ""))]
 
 
+def claim_override(conn: psycopg.Connection, ticket_id: UUID, decision: Review) -> str | None:
+    """Part O: a draft whose claim check found an unsupported claim, or couldn't be done, isn't sent as it
+    is. Returns how the reviewer let it through ('edited': they changed the text; 'send_anyway': they
+    ticked the box), None when nothing needed it. Raises ReviewConflict (409) otherwise. An edit isn't
+    checked again: rewriting it is the reviewer taking responsibility, and send_problems() still runs."""
+    if decision.decision == "reject":
+        return None
+    draft, stored = conn.execute("SELECT draft, claim_check FROM tickets WHERE id = %s", (ticket_id,)).fetchone()
+    if not blocks_sending(stored):
+        return None
+    if decision.decision == "edit" and (decision.final_reply or "").strip() != (draft or "").strip():
+        return "edited"
+    if decision.send_anyway:
+        return "send_anyway"
+    raise tickets.ReviewConflict(
+        "not sent: the draft has claims no retrieved article states, or they couldn't be checked. "
+        "Edit it, or tick \"Send anyway\""
+    )
+
+
 def reply_subject(subject: str | None) -> str:
     """"Re: <subject>", without stacking prefixes: mail programs thread on the same subject."""
     bare = re.sub(r"^(?:\s*(?:re|fwd?|ats|rv)\s*:)+\s*", "", subject or "", flags=re.IGNORECASE).strip()
@@ -79,7 +100,8 @@ def review(
         ).fetchone()[0]
         if decision.last_message_id is not None and decision.last_message_id != latest:
             raise tickets.ReviewConflict("the customer has written again since you opened this page: reload it")
-        tickets.apply_review(conn, ticket_id, decision, reviewer)
+        override = claim_override(conn, ticket_id, decision)
+        tickets.apply_review(conn, ticket_id, decision, reviewer, override)
         if decision.decision == "reject":
             return None
         if not can_send:

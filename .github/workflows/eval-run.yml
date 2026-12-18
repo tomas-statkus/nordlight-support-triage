@@ -127,6 +127,11 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}  # only the steps that call the API get it
         run: python -m scripts.draft_check --backend anthropic --out drafts_gate --no-md --overwrite
+      - name: Claim check (32 fixed cases, Haiku; Part O)
+        working-directory: service
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}  # only the steps that call the API get it
+        run: python -m scripts.claim_check --out claims_gate --overwrite
       - name: Retrieval (bge-m3, en / lt / es)
         working-directory: service
         run: python -m scripts.retrieval_parity
@@ -150,6 +155,8 @@ jobs:
           name: evaluation-results
           path: |
             eval/results/gate_classify.csv
+            eval/results/claims_gate.csv
+            eval/results/claims_gate.md
             eval/results/answers_gate.csv
             eval/results/drafts_gate.csv
             eval/results/retrieval_results_service_*.csv

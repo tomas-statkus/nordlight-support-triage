@@ -20,7 +20,7 @@ DECISION_STATUS: dict[str, TicketStatus] = {"approve": "approved", "edit": "edit
 COLUMNS = """id, created_at, channel, language, customer_name, customer_email, order_number, subject, message,
              redacted_message, labels, route, retrieved_titles, draft, final_reply, status,
              escalation_reason, injection_flag, prompt_version, model, latency_ms, input_tokens,
-             output_tokens, calls"""
+             output_tokens, calls, claim_check"""
 
 
 class TicketNotFound(LookupError):
@@ -48,8 +48,8 @@ def insert_ticket(
         """INSERT INTO tickets (channel, language, customer_name, customer_email, order_number, message,
                                 redacted_message, labels, route, retrieved_titles, draft, status,
                                 escalation_reason, injection_flag, prompt_version, model, latency_ms,
-                                input_tokens, output_tokens, calls, subject)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                input_tokens, output_tokens, calls, subject, claim_check)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
            RETURNING id""",
         (
             channel,
@@ -73,6 +73,7 @@ def insert_ticket(
             total([c.output_tokens for c in calls]),
             Jsonb(triaged.calls_json()),
             subject,
+            Jsonb(triaged.claim_check.to_json()) if triaged.claim_check is not None else None,
         ),
     ).fetchone()
     return ticket_id
@@ -112,7 +113,7 @@ def get_ticket(conn: psycopg.Connection, ticket_id: UUID) -> dict[str, Any]:
         if row is None:
             raise TicketNotFound(ticket_id)
         row["reviews"] = cur.execute(
-            "SELECT decision, reviewer, reviewed_at FROM reviews WHERE ticket_id = %s ORDER BY reviewed_at, id",
+            "SELECT decision, reviewer, reviewed_at, override FROM reviews WHERE ticket_id = %s ORDER BY reviewed_at, id",
             (ticket_id,),
         ).fetchall()
         row["sends"] = cur.execute(
@@ -124,12 +125,15 @@ def get_ticket(conn: psycopg.Connection, ticket_id: UUID) -> dict[str, Any]:
     return row
 
 
-def apply_review(conn: psycopg.Connection, ticket_id: UUID, review: Review, reviewer: str) -> None:
+def apply_review(
+    conn: psycopg.Connection, ticket_id: UUID, review: Review, reviewer: str, override: str | None = None
+) -> None:
     """Writes the decision and the final reply. Sends nothing: app/outbound.py does, for email tickets.
 
     Raises TicketNotFound; ReviewConflict if the ticket was already reviewed or has no draft to
     approve (so an empty reply is never saved as approved); InvalidReview for an approve that
-    carries a different reply (that's an edit)."""
+    carries a different reply (that's an edit). `override` (Part O) records how a reply with an
+    unsupported claim was let through: app/outbound.py decides it for email tickets."""
     with conn.transaction():
         row = conn.execute("SELECT status, draft FROM tickets WHERE id = %s FOR UPDATE", (ticket_id,)).fetchone()
         if row is None:
@@ -152,8 +156,8 @@ def apply_review(conn: psycopg.Connection, ticket_id: UUID, review: Review, revi
             (DECISION_STATUS[review.decision], final_reply, ticket_id),
         )
         conn.execute(
-            "INSERT INTO reviews (ticket_id, decision, reviewer) VALUES (%s, %s, %s)",
-            (ticket_id, review.decision, reviewer),
+            "INSERT INTO reviews (ticket_id, decision, reviewer, override) VALUES (%s, %s, %s, %s)",
+            (ticket_id, review.decision, reviewer, override),
         )
 
 
@@ -172,6 +176,7 @@ def insert_chat_ticket(
     injection: bool,
     prompt_version: str | None,
     calls: list[dict],
+    claim_check: dict | None = None,
 ) -> UUID:
     """An escalated chat conversation, for review: anonymous (no name; the email comes later, if the
     visitor leaves it), with the visitor's raw message and the model's draft if one was written."""
@@ -179,8 +184,8 @@ def insert_chat_ticket(
     (ticket_id,) = conn.execute(
         """INSERT INTO tickets (channel, language, message, redacted_message, retrieved_titles, draft, status,
                                 escalation_reason, injection_flag, prompt_version, model, latency_ms,
-                                input_tokens, output_tokens, calls)
-           VALUES ('chat', %s, %s, %s, %s, %s, 'escalated', %s, %s, %s, %s, %s, %s, %s, %s)
+                                input_tokens, output_tokens, calls, claim_check)
+           VALUES ('chat', %s, %s, %s, %s, %s, 'escalated', %s, %s, %s, %s, %s, %s, %s, %s, %s)
            RETURNING id""",
         (
             language,
@@ -196,6 +201,7 @@ def insert_chat_ticket(
             total([c["input_tokens"] for c in calls]),
             total([c["output_tokens"] for c in calls]),
             Jsonb(calls),
+            Jsonb(claim_check) if claim_check is not None else None,
         ),
     ).fetchone()
     return ticket_id

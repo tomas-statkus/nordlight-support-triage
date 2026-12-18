@@ -19,6 +19,10 @@
   .warning { background: #fce8e6; border: 2px solid #b3261e; border-radius: 4px; padding: 0.6rem 0.8rem; }
   .warning mark { background: #f6c7c3; padding: 0 0.2rem; }
   .note { color: #555; font-size: 0.85rem; margin: 0.2rem 0 0.8rem; }
+  .claims li { margin: 0.3rem 0; }
+  /* Part O: Approve stays unusable until "Send anyway" is ticked (CSS only: the page has no script). The
+     server refuses it with 409 anyway, so a keyboard or an old page can't get round it. */
+  form:has(.send-anyway:not(:checked)) .approve-blocked { opacity: 0.4; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -67,6 +71,21 @@
   <div class="warning" role="alert"><strong>Don't approve this draft as it is.</strong> It talks about its own sources or still has a placeholder:
     {% for phrase in problems[t.id] %}<mark>{{ phrase }}</mark>{% if not loop.last %}, {% endif %}{% endfor %}</div>
   {% endif %}
+  {% if t.claim_check and claims_blocked[t.id] %}
+  <div class="warning" role="alert" id="claims-{{ t.id }}">
+    {% if t.claim_check.failure %}
+    <strong>Claim check failed: {{ t.claim_check.failure | replace("check_", "") | replace("_", " ") }}. Nothing in this draft was verified.</strong>
+    {% else %}
+    <strong>No retrieved article states {{ "this claim" if (t.claim_check.claims | rejectattr("supported") | selectattr("kind", "equalto", "claim") | list | length) == 1 else "these claims" }}:</strong>
+    <ul class="claims">
+      {% for c in t.claim_check.claims if c.kind == "claim" and not c.supported %}
+      <li><mark>{{ c.span }}</mark>{% if c.claim and c.claim != c.span %}<br><span class="note">read as: {{ c.claim }}</span>{% endif %}{% if c.exemption_dropped %} <span class="note">(not just a greeting or booking line: it has a number or a link)</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% if t.channel == "email" %}Edit the reply, or tick "Send anyway" to send it as it is.{% endif %}
+  </div>
+  {% endif %}
   <dl>
     <dt>Customer</dt><dd>{{ t.customer_name or "anonymous" }} &lt;{{ t.customer_email or "no email left" }}&gt;{% if t.order_number %}, order {{ t.order_number }}{% endif %}</dd>
     {% if t.subject %}<dt>Subject</dt><dd>{{ t.subject }}</dd>{% endif %}
@@ -86,9 +105,10 @@
     {% if t.channel == "email" %}
     {% if latest[t.id] %}<input type="hidden" name="last_message_id" value="{{ latest[t.id] }}">{% endif %}
     <p><label><input type="checkbox" name="send_flagged" value="true"> Send even if it mentions its sources or has a placeholder</label></p>
+    {% if claims_blocked[t.id] %}<p><label><input type="checkbox" class="send-anyway" name="send_anyway" value="true"> Send anyway: no article states the highlighted claims</label></p>{% endif %}
     {% endif %}
     <p>
-      {% if t.draft %}<button name="decision" value="approve">{{ "Approve and send" if t.channel == "email" else "Approve draft" }}</button>{% endif %}
+      {% if t.draft %}<button name="decision" value="approve"{% if t.channel == "email" and claims_blocked[t.id] %} class="approve-blocked"{% endif %}>{{ "Approve and send" if t.channel == "email" else "Approve draft" }}</button>{% endif %}
       <button name="decision" value="edit">{{ "Send edited reply" if t.channel == "email" else "Save edited reply" }}</button>
       <button name="decision" value="reject">Reject</button>
     </p>

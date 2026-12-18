@@ -7,10 +7,10 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
-from app.channels.chat import BOOKING_URL, HOLDING, MAX_MESSAGES, fixed_text
+from app.channels.chat import BOOKING_URL, HOLDING, MAX_MESSAGES, fixed_text, respond
 from app.main import app, get_backends, get_pool, limiter
 from tests.conftest import REVIEWER
-from tests.fakes import FakeBackend, FakeEmbedder, backends
+from tests.fakes import FakeBackend, FakeChecker, FakeEmbedder, backends
 
 pytestmark = pytest.mark.db
 client = TestClient(app, headers={"Origin": "https://taskwirehq.com"})
@@ -279,3 +279,93 @@ def test_no_notice_when_there_is_nothing_to_follow_up(pool, drafts, app_settings
     conversation = send("How does a project start?")["conversation_id"]
     client.post("/chat/email", json={"conversation_id": conversation, "email": "visitor@example.com"})
     assert sent == []
+
+
+# -- the claim check's chat mode (Part O) ---------------------------------------------------------------
+
+UNSUPPORTED = (
+    '{"items": [{"span": "It starts with a free 15-minute call.", "kind": "claim", "exempt_kind": "none", '
+    '"claim": "It starts with a free 15-minute call.", "quote_subject": "", "verdict": "unsupported", '
+    '"article_id": "", "quote": ""}]}'
+)
+
+
+def flagging(pool):
+    cloud = FakeBackend("claude-fake", drafts=(ANSWER,))
+    app.dependency_overrides[get_backends] = lambda: backends(cloud=cloud, checker=FakeChecker([UNSUPPORTED]))
+
+
+def test_by_default_the_chat_shows_a_flagged_answer_and_stores_the_verdict(pool, caplog):
+    flagging(pool)
+    with caplog.at_level(logging.INFO, logger="app.channels.chat"):
+        reply = send("How does a project start?")
+
+    assert (reply["kind"], reply["reply"], reply["ask_email"]) == ("answer", ANSWER, False)
+    assert rows(pool, "SELECT count(*) FROM tickets") == [(0,)]
+    [(calls,)] = rows(pool, "SELECT calls FROM chat_turns")
+    assert [(c["step"], c["verdict"]) for c in calls][-1] == ("claim_check", "unsupported_claim")
+    log = "\n".join(r.getMessage() for r in caplog.records)
+    assert "claims=1 unsupported=1 reason=unsupported_claim mode=shadow" in log
+    assert "15-minute" not in log  # counts only, never the claim
+
+
+def test_with_enforce_a_flagged_chat_answer_gets_the_holding_text_and_a_ticket(pool, app_settings):
+    app_settings["claim_check_chat_mode"] = "enforce"
+    flagging(pool)
+    reply = send("How does a project start?")
+
+    assert (reply["kind"], reply["reply"]) == ("escalated", fixed_text(HOLDING, "en"))
+    [(reason, claim_check)] = rows(pool, "SELECT escalation_reason, claim_check FROM tickets")
+    assert reason == "unsupported_claim" and claim_check["claims"][0]["supported"] is False
+
+
+class Collected:
+    """Stands in for FastAPI's BackgroundTasks: keeps the tasks, so a test can look before they run."""
+
+    def __init__(self):
+        self.tasks = []
+
+    def add_task(self, func, *args):
+        self.tasks.append((func, args))
+
+    def run(self):
+        for func, args in self.tasks:
+            func(*args)
+
+
+def test_a_shadow_mode_check_runs_after_the_reply_and_still_records_its_verdict(pool, caplog):
+    checker = FakeChecker([UNSUPPORTED])
+    b = backends(cloud=FakeBackend("claude-fake", drafts=(ANSWER,)), checker=checker)
+    later = Collected()
+
+    reply = respond(pool, b, "How does a project start?", "en", None, 2.0, "shadow", later)
+
+    # The reply is complete and stored before the check has been called at all: it adds no latency.
+    assert (reply.kind, reply.reply) == ("answer", ANSWER)
+    assert checker.calls == [] and len(later.tasks) == 1
+    [(calls, tokens_in, tokens_out)] = rows(pool, "SELECT calls, input_tokens, output_tokens FROM chat_turns")
+    assert [c["step"] for c in calls] == ["embed", "draft"]
+
+    with caplog.at_level(logging.INFO, logger="app.channels.chat"):
+        later.run()
+
+    assert len(checker.calls) == 1
+    [(calls, after_in, after_out)] = rows(pool, "SELECT calls, input_tokens, output_tokens FROM chat_turns")
+    check = calls[-1]
+    assert (check["step"], check["verdict"]) == ("claim_check", "unsupported_claim")
+    # Its tokens are added to the turn, so the daily cap counts them.
+    assert after_in == (tokens_in or 0) + check["input_tokens"] and after_out == (tokens_out or 0) + check["output_tokens"]
+    assert check["input_tokens"] > 0
+    assert rows(pool, "SELECT count(*) FROM tickets") == [(0,)]
+    log = "\n".join(r.getMessage() for r in caplog.records)
+    assert f"claim check chat {reply.conversation_id}: claims=1 unsupported=1 reason=unsupported_claim mode=shadow" in log
+
+
+def test_enforce_mode_checks_before_replying(pool):
+    checker = FakeChecker([UNSUPPORTED])
+    b = backends(cloud=FakeBackend("claude-fake", drafts=(ANSWER,)), checker=checker)
+    later = Collected()
+
+    reply = respond(pool, b, "How does a project start?", "en", None, 2.0, "enforce", later)
+
+    assert reply.kind == "escalated" and len(checker.calls) == 1 and later.tasks == []

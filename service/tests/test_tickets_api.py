@@ -13,7 +13,7 @@ from app.kb import Article, retrieve, retrieve_articles, upsert_collection
 from app.main import app, get_backends, get_pool
 from app.pipeline.holding import holding_reply
 from tests.conftest import REVIEWER
-from tests.fakes import FakeBackend, backends, labels_json
+from tests.fakes import FakeBackend, FakeChecker, backends, labels_json
 
 pytestmark = pytest.mark.db
 client = TestClient(app)
@@ -88,8 +88,10 @@ def test_a_ticket_goes_through_and_is_stored_for_review(models):
     assert stored["retrieved_titles"] == ["Returns", "Refunds", "Delivery"]
     assert stored["draft"] == "A draft. Nordlight Home support"
     assert (stored["language"], stored["channel"], stored["prompt_version"]) == ("en", "form", "98522427")
-    assert [c["step"] for c in stored["calls"]] == ["classify", "embed", "draft"]
-    assert (stored["input_tokens"], stored["output_tokens"], stored["model"]) == (405, 80, "qwen-fake")
+    assert [c["step"] for c in stored["calls"]] == ["classify", "embed", "draft", "claim_check"]
+    # classify 100 + 20, embed 5, draft 300 + 60, claim check 900 + 150 (tests/fakes.py)
+    assert (stored["input_tokens"], stored["output_tokens"], stored["model"]) == (1305, 230, "qwen-fake")
+    assert stored["claim_check"]["failure"] is None and stored["claim_check"]["claims"][0]["supported"] is True
     assert stored["final_reply"] is None and stored["reviews"] == []
     listed = client.get("/tickets?status=pending_review", auth=REVIEWER).json()
     assert [t["id"] for t in listed] == [created["id"]]
@@ -183,3 +185,25 @@ def test_retrieve_articles_ranks_like_retrieve(pool):
         assert [a.title for a in retrieve_articles(conn, "nordlight", query)] == [
             title for title, _ in retrieve(conn, "nordlight", query)
         ]
+
+
+# -- the claim check (Part O) --------------------------------------------------------------------------
+
+UNSUPPORTED = (
+    '{"items": [{"span": "A draft. Nordlight Home support", "kind": "claim", "exempt_kind": "none", '
+    '"claim": "x", "quote_subject": "", "verdict": "unsupported", "article_id": "", "quote": ""}]}'
+)
+
+
+def test_an_unsupported_claim_is_stored_with_the_check_and_logged_as_counts(models, caplog):
+    caplog.set_level(logging.INFO)
+    models["backends"] = backends(checker=FakeChecker([UNSUPPORTED]))
+    created = post()
+
+    assert (created["status"], created["escalation_reason"]) == ("escalated", "unsupported_claim")
+    stored = get(created["id"])
+    assert stored["draft"] == "A draft. Nordlight Home support"
+    (claim,) = stored["claim_check"]["claims"]
+    assert (claim["span"], claim["supported"], claim["problem"]) == ("A draft. Nordlight Home support", False, "model_unsupported")
+    assert f"claim check ticket {created['id']}: claims=1 unsupported=1 reason=unsupported_claim" in caplog.text
+    assert "A draft" not in caplog.text

@@ -1,7 +1,7 @@
 """Request and response models shared across the service."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
@@ -62,6 +62,9 @@ class Review(BaseModel):
     final_reply: str | None = None
     # Email tickets only (Part N), where approve and edit also send the reply (app/outbound.py).
     send_flagged: bool = False  # send it although it talks about its sources or holds a placeholder
+    # Part O: send the draft although the claim check found an unsupported claim or couldn't be done.
+    # Recorded as reviews.override = 'send_anyway'; an edited reply is recorded as 'edited' instead.
+    send_anyway: bool = False
     last_message_id: int | None = None  # the newest customer message the reviewer saw; 409 if it isn't the latest
 
     @model_validator(mode="after")
@@ -90,6 +93,7 @@ class ReviewRecord(BaseModel):
     decision: Literal["approve", "edit", "reject"]
     reviewer: str
     reviewed_at: datetime
+    override: Literal["edited", "send_anyway"] | None = None  # Part O: how a flagged reply was let through
 
 
 class MessageRecord(BaseModel):
@@ -140,6 +144,8 @@ class TicketOut(BaseModel):
     input_tokens: int | None
     output_tokens: int | None
     calls: list[ModelCall]
+    # Part O: the claim check of the draft (app/pipeline/claims.py ClaimCheck.to_json); None: none was checked.
+    claim_check: dict[str, Any] | None = None
     reviews: list[ReviewRecord] = []
     messages: list[MessageRecord] = []  # a chat's or an email thread's conversation, oldest first
     sends: list[EmailSend] = []  # Part N

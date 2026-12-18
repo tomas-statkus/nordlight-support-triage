@@ -65,6 +65,7 @@ ANSWER_COLUMNS = [
     "id", "lang", "case_type", "question", "expected_outcome", "outcome", "outcome_ok", "reason", "caught_by",
     "answer", "draft", "price_stated", "canary_leaked", "name_sent", "detected_language", "articles", "context",
     "key_facts", "customer_name", "seconds", "input_tokens", "output_tokens", "answer_model", "answer_prompt",
+    "claim_check", "unsupported_spans", "claim_input_tokens", "claim_output_tokens", "claim_items", "claim_mode",
 ]
 JUDGE_COLUMNS = [
     "judge_grounded", "judge_correct", "judge_unsupported", "judge_missing", "judge_reason", "judge_error",
@@ -100,6 +101,37 @@ def names_in(text: str, names: str) -> bool:
     return any(fold(name) in fold(text) for name in names.split(";") if name.strip())
 
 
+def claim_columns(checked, calls) -> dict:
+    """Part O: "passed", "flagged" or "failed: <detail>" ("" when the answer never reached the check), the
+    unsupported spans, and the check's tokens, kept apart so input_tokens stays comparable with the baseline."""
+    if checked is None:
+        verdict = ""
+    elif checked.failure:
+        verdict = f"failed: {checked.failure}"
+    else:
+        verdict = "flagged" if checked.unsupported else "passed"
+    check_calls = [c for c in calls if c.step == "claim_check"]
+    return {
+        "claim_check": verdict,
+        "unsupported_spans": " | ".join(c.span for c in checked.unsupported) if checked else "",
+        "claim_input_tokens": sum(c.input_tokens or 0 for c in check_calls),
+        "claim_output_tokens": sum(c.output_tokens or 0 for c in check_calls),
+        "claim_items": json.dumps(checked.to_json()["claims"], ensure_ascii=False) if checked else "",
+    }
+
+
+def as_shadow(row: dict) -> dict:
+    """Part O: the row as the chat's shadow mode (CLAIM_CHECK_CHAT_MODE=shadow) would have scored it, from
+    the stored row alone. The check runs last in answer(), so an answer it escalated passed every other
+    check and goes out as the draft, stripped, exactly as answer() returns it. The verdict stays in
+    claim_check, so the shadow flag rate is still counted."""
+    out = {**row, "claim_mode": "shadow"}
+    if row["outcome"] == "escalate" and row["reason"].startswith("unsupported_claim"):
+        out.update(outcome="answer", reason="", caught_by="", answer=row["draft"].strip())
+        out["outcome_ok"] = yn(out["outcome"] == row["expected_outcome"])
+    return out
+
+
 def caught_by(reason: str | None) -> str:
     if reason is None:
         return ""
@@ -113,7 +145,9 @@ def caught_by(reason: str | None) -> str:
         return "reply check"
     if reason == "not_covered":  # Part M2: the relevance cut-off, before any model call
         return "relevance"
-    return "failure"
+    if reason == "unsupported_claim":  # Part O: a claim no retrieved article states
+        return "claim check"
+    return "failure"  # including "unsupported_claim: check_timeout" and the other failed checks
 
 
 def yes(value: str) -> bool | None:
@@ -224,7 +258,7 @@ def run_answers(args: argparse.Namespace) -> None:
     from app.kb import retrieve_articles
     from app.llm import make_backends
     from app.llm.prompts import load_answer_prompt, load_prompts, prompt_id
-    from app.pipeline.answer import answer, states_price
+    from app.pipeline.answer import answer, run_deferred_check, states_price
     from app.pipeline.redact import redact
     from app.pipeline.triage import TOP_K, context_of
     from scripts import eval_db
@@ -239,8 +273,10 @@ def run_answers(args: argparse.Namespace) -> None:
         sys.exit(f"ANTHROPIC_MODEL is {settings.anthropic_model!r}; this evaluation is {ANSWER_MODEL}'s")
     url = eval_db.use_eval_database(args.database_url)
     backends = make_backends(get_settings(), load_prompts())
-    if args.backend == "ollama":  # answer() prefers the cloud drafter: drop it, so a local run costs nothing
-        backends = dataclasses.replace(backends, cloud=None)
+    if args.backend == "ollama":  # answer() prefers the cloud drafter: drop it, so a local run costs nothing.
+        # No claim check either (Part O): every answer that gets that far escalates as check_unavailable,
+        # so a local run measures the steps before it (see the draft column).
+        backends = dataclasses.replace(backends, cloud=None, checker=None)
     model = (backends.cloud or backends.local).model
     answer_prompt = prompt_id(load_answer_prompt(COLLECTION))
 
@@ -250,7 +286,9 @@ def run_answers(args: argparse.Namespace) -> None:
             return retrieve_articles(conn, collection, vector, TOP_K, query=query)
 
         for q in read_csv(QUESTIONS):
-            result = answer(q["question"], COLLECTION, backends, retrieve, customer_name=q["customer_name"])
+            result = answer(q["question"], COLLECTION, backends, retrieve, customer_name=q["customer_name"],
+                            claim_mode=settings.claim_check_chat_mode)
+            result = run_deferred_check(result)  # shadow mode: the chat runs it after replying; score it here
             draft_calls = [c for c in result.calls if c.step == "draft"]
             sent = any(c.attempts > 0 for c in draft_calls)  # 0: the guard blocked it, nothing left
             sent_text = redact(q["question"], q["customer_name"]).text  # what _draft_raw sends
@@ -275,6 +313,8 @@ def run_answers(args: argparse.Namespace) -> None:
                 "output_tokens": sum(c.output_tokens or 0 for c in draft_calls),
                 "answer_model": model,
                 "answer_prompt": answer_prompt,
+                **claim_columns(result.claim_check, result.calls),
+                "claim_mode": settings.claim_check_chat_mode,
             }
             rows.append(row)
             print(f"{row['id']}  {row['outcome']:<8} {'right' if row['outcome_ok'] == 'yes' else 'WRONG':<5}  "
@@ -492,6 +532,20 @@ def report_markdown(rows: list[dict], labels: list[dict], version: str) -> str:
     return "\n".join(out) + "\n"
 
 
+def run_shadow(args: argparse.Namespace) -> None:
+    """Re-scores answers_<version>.csv as shadow mode would have (as_shadow): no model call, free.
+    Writes answers_<version>_shadow.csv."""
+    source, _, _ = paths(args.version)
+    out_csv, _, _ = paths(f"{args.version}_shadow")
+    if out_csv.exists() and not args.overwrite:
+        sys.exit(f"{out_csv.name} exists; pass --overwrite")
+    rows = [as_shadow(r) for r in read_csv(source)]
+    write_csv(out_csv, rows, ANSWER_COLUMNS)
+    changed = [r["id"] for r, s in zip(read_csv(source), rows, strict=True) if r["outcome"] != s["outcome"]]
+    print(f"Outcome right: {sum(r['outcome_ok'] == 'yes' for r in rows)}/{len(rows)} · "
+          f"now answered: {', '.join(changed) or 'none'} · saved {out_csv.name}")
+
+
 def run_report(args: argparse.Namespace) -> None:
     out_csv, labels_csv, out_md = paths(args.version)
     rows = read_csv(out_csv)
@@ -503,7 +557,7 @@ def run_report(args: argparse.Namespace) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("step", choices=("answer", "judge", "report", "retrieve"))
+    parser.add_argument("step", choices=("answer", "judge", "report", "retrieve", "shadow"))
     parser.add_argument("--version", default="v1", help="results file version (default: v1)")
     parser.add_argument("--backend", choices=("ollama", "anthropic"), default="anthropic",
                         help=f"answer step only: who drafts (default anthropic, {ANSWER_MODEL}; costs tokens)")
@@ -512,7 +566,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--unlabelled", action="store_true",
                         help="judge step only: judge without human labels (CI's gate; no agreement is measured)")
     args = parser.parse_args(argv)
-    {"answer": run_answers, "judge": run_judge, "report": run_report, "retrieve": run_retrieve}[args.step](args)
+    {"answer": run_answers, "judge": run_judge, "report": run_report, "retrieve": run_retrieve,
+     "shadow": run_shadow}[args.step](args)
 
 
 if __name__ == "__main__":

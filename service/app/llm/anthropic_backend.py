@@ -36,6 +36,23 @@ MAX_TOKENS = 4096  # case study 2: a low cap truncated output, and truncated JSO
 TIMEOUT_S = 60.0
 MAX_RETRIES = 1
 NO_THINKING = {"type": "disabled"}
+# Sonnet 5.5 rejects "disabled" (400); its lowest setting is "between_tools": no up-front thinking, accepted
+# at effort high or below (platform.claude.com/docs/en/models/sonnet-5-5/migration-guide, checked 18 Dec 2026).
+LOWEST_THINKING = {"type": "between_tools"}
+CHECK_EFFORT = "medium"  # the docs' start for latency-sensitive work; the default, high, would add latency
+
+
+def thinking_options(model: str) -> dict:
+    """The thinking and effort a model needs to run without up-front thinking (Part O's checker)."""
+    if model == "claude-sonnet-5-5" or model.startswith("claude-sonnet-5-5-"):
+        return {"thinking": LOWEST_THINKING, "effort": CHECK_EFFORT}
+    return {"thinking": NO_THINKING, "effort": None}
+# Part O's claim check runs while a chat visitor waits: 15 s per attempt, still with the one retry.
+CHECK_TIMEOUT_S = 15.0
+
+
+def _json_output(schema: dict[str, Any]) -> dict[str, Any]:
+    return {"format": {"type": "json_schema", "schema": {**schema, "additionalProperties": False}}}
 
 
 def labels_output_format() -> dict[str, Any]:
@@ -90,8 +107,31 @@ class AnthropicBackend(ModelBackend):
         message, through the same redaction and guard as every other call. `render` gets the redacted
         message and returns the whole user content. Raises ModelCallFailed, as `_send` does."""
         message = redact(ticket.message, ticket.customer_name).text
-        output = {"format": {"type": "json_schema", "schema": {**schema, "additionalProperties": False}}}
-        return self._send(system, render(message), message, ticket, output_config=output)
+        return self._send(system, render(message), message, ticket, output_config=_json_output(schema))
+
+    def check_claims(
+        self, system: str, ticket: TicketText, reply: str, render: Callable[[str, str], str], schema: dict[str, Any]
+    ) -> tuple[str, Usage]:
+        """Part O's claim check (app/pipeline/claims.py): a structured-output call about a reply to the
+        customer. The reply is redacted too: a draft has the customer's first name put back
+        (refill_first_name), and the guard checks the name on the message and the reply, both the
+        customer's. `render(message, reply)` gets both redacted and returns the whole user content.
+        Its own timeout (CHECK_TIMEOUT_S), so a slow check can't hold a chat visitor for minutes.
+        Raises ModelCallFailed, as `_send` does."""
+        message = redact(ticket.message, ticket.customer_name).text
+        redacted_reply = redact(reply, ticket.customer_name).text
+        # The guard's patterns (emails, phones, ...) run on everything sent and its name stem on the
+        # customer's message; on our reply only a stem of guard.REPLY_MIN_STEM letters or more. Matched with
+        # every stem, our own words blocked the check: "marketing" for a Mark, "billing" for a Bill (round 2).
+        return self._send(
+            system,
+            render(message, redacted_reply),
+            message,
+            ticket,
+            output_config=_json_output(schema),
+            timeout=CHECK_TIMEOUT_S,
+            reply_text=redacted_reply,
+        )
 
     def embed(self, texts: list[str]) -> Embeddings:
         """The Messages API has no embeddings. bge-m3 is used in both modes (Part A, decision 3),
@@ -104,11 +144,12 @@ class AnthropicBackend(ModelBackend):
     # -- the only path to the API --------------------------------------------------------------
 
     def _send(
-        self, system: str, outgoing: str, customer_text: str, ticket: TicketText, **extra: Any
+        self, system: str, outgoing: str, customer_text: str, ticket: TicketText, reply_text: str = "", **extra: Any
     ) -> tuple[str, Usage]:
-        """`outgoing` is the exact user content; `customer_text` the redacted message inside it."""
+        """`outgoing` is the exact user content; `customer_text` the redacted message inside it;
+        `reply_text` our own reply inside it, if any (the claim check)."""
         try:
-            guard.check(outgoing, customer_text, ticket.customer_name)
+            guard.check(outgoing, customer_text, ticket.customer_name, reply_text)
         except guard.PiiBlocked as blocked:
             raise ModelCallFailed(blocked.reason, Usage(self.model, attempts=0)) from blocked
 

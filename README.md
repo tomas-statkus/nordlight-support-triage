@@ -628,7 +628,7 @@ The budget alert (€10, plus an added €5 threshold) covers Azure only. The `n
 2. The api: merge to `main`. Once only: in GitHub, create the environment `production` with **deployment branches: `main` only** (see the deploy identity above), add its secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`, and set the repository variable `AZURE_DEPLOY_ENABLED=true`. After CI passes, `deploy.yml` builds, pushes and deploys `:<sha>`, then waits for `/health` to be all ok.
    - **The OIDC subject must match GitHub's exactly.** This repo presents GitHub's immutable subject, with owner and repo IDs: `repo:tomas-statkus@122392826/nordlight-support-triage@1470609076:environment:production`. The first pipeline deploy failed at `azure/login` with AADSTS700213 because the credential expected the name-only form. `githubOidcSubjectPrefix` in `main.bicepparam` holds the prefix. `deploy.sh` compares it with `gh api repos/tomas-statkus/nordlight-support-triage/actions/oidc/customization/sub --jq .sub_claim_prefix` and refuses a mismatch. The credential stays one exact subject, never a wildcard. The IDs also mean a renamed, or deleted and re-created, repo with the same name gets no token.
 3. The embed image: `embed-image.yml` pushes it when `embed/` changes on `main`. Roll it out with `deploy.sh`.
-4. The KB: run the `load-kb` job **with the live api image**. The job keeps the image of the last `deploy.sh` run, which can be older than the KB in the live api image. Pass the image, the command and its environment on every start; no Bicep change is needed (Part M2):
+4. The KB: **after every api deploy that changes `kb/`**, run the `load-kb` job for that collection **with the live api image**. Part O's first PR is one: it adds the "no service in Spanish" line to `kb/taskwire/10-countries-and-languages.md`, so run it with `--collection=taskwire`; until then the live chat answers without that line and es02 escalates. The job keeps the image of the last `deploy.sh` run, which can be older than the KB in the live api image. Pass the image, the command and its environment on every start; no Bicep change is needed (Part M2):
    ```
    TAG=$(az containerapp show -n api -g rg-nordlight-prod --query "properties.template.containers[0].image" -o tsv)
    EMBED=https://$(az containerapp show -n embed -g rg-nordlight-prod --query properties.configuration.ingress.fqdn -o tsv)
@@ -768,6 +768,76 @@ customer -> Cloudflare Email Routing -> infra/email-worker --+-- copy -> Tomas's
 | api log for an email | ids, route, status and reason only: no address, subject or text (checked in the live test's log lines, 17 Dec 2026) |
 | forwarded copy, for an email from an address other than the `FORWARD_TO` one | not checked yet |
 
+### The claim check (Part O, PR 1)
+
+**Goal: no draft or chat answer states a fact that isn't in the retrieved articles.** After every model reply, a second Haiku call checks it, and code decides the verdict.
+
+**How it works**
+- **The call** (`service/app/pipeline/claims.py`, prompt `service/prompts/claim_check.txt`) gets the retrieved articles, the brand's standing rules (`service/prompts/rules_<brand>.txt`, the same file the draft prompt reads), the customer's message as context only, and the reply. All of it is redacted and goes through `AnthropicBackend._send`, so the PII guard runs first.
+- **The model splits the reply into items.** Each claim is rewritten to stand alone ("Yes, we can do that" becomes what it promises) and gets an article id, the exact quote that proves it, what the quote is about, and a verdict, in that order. Greetings, thanks, apologies, sign-offs, booking lines, the reply-time promise, handoffs ("we can't confirm X; a colleague will check"), questions back and short lead-ins are exempt.
+- **Code decides.** A claim is unsupported if the model says so, if the article id wasn't sent, or if the quote has fewer than four words or isn't in that article after normalising both sides (markdown, quotes, dashes and spaces; accents kept). An exempt sentence loses its exemption if it has a link, or a number the customer didn't give, or is too long (25 words; 12 for a lead-in). If the items skip part of the reply, the check fails.
+- **Email and tickets enforce; the chat runs in shadow mode.** `CLAIM_CHECK_CHAT_MODE` is `shadow` by default: the chat sends the answer first and runs the check after the response, as a background task, so the visitor waits for nothing. The check then stores its verdict in the turn's `claim_check` call (`passed`, `unsupported_claim` or `unsupported_claim: <failure>`) and logs the counts with `mode=shadow`, and adds its tokens to the turn so the daily cap counts them, but never escalates on it. `enforce` checks before replying. `/stats` (PR 3) will show the shadow flag rate. With `enforce`, an answer with any unsupported claim gets the holding reply and becomes a ticket, reason `unsupported_claim`.
+- **Why the two channels differ.** A flagged email draft costs a reviewer one look, because a person reviews every draft anyway. A flagged chat answer costs the visitor their answer and turns a correct reply into a ticket. On this round's 23 should-answer chat questions, the check flagged three answers that were correct or nearly so (en03, lt02, es08, below), which would push `answered_ok` from 20 to 17. The chat switches to `enforce` once real traffic shows its false-flag rate is low. Until then the chat keeps its code checks (meta-talk, price, numbers, language, relevance cut-off), which escalate as before.
+- **Email and tickets:** the draft stays on `/review` with the unsupported spans highlighted. Approve and send is disabled until the draft is edited or "Send anyway" is ticked; `reviews.override` records which.
+- **Fail safe:** a timeout (15 s, one retry), an API error, unparsable output, a guard block or no key escalates as `unsupported_claim: <detail>` (`check_timeout`, `check_api_error`, `check_unparsable`, `check_blocked`, `check_unavailable`, `check_incomplete`, `check_error`), so alerts can count failures apart from findings.
+- **Logs** hold ids, the claim count, the unsupported count and the reason: never claim text.
+
+**Results** (18 Dec 2026, Haiku 5.5, four rounds on the `nordlight_eval` database; files in `eval/results`)
+- **Fixed cases** (`eval/data/claim_cases.csv`, 61 cases, `claims_v4`, 3 runs): bad replies caught 32, 31, 31 of 33; misattributed quotes 6 of 6 every run; good replies flagged 5, 0, 1 of 28, none of them among the first 32 cases.
+- **Real drafts** (`drafts_v7_cloud`, `drafts_taskwire_v5_cloud`): the remaining flags are real claims the articles don't state, or the drafts' own breaches of their prompts. The draft prompts now carry the standing rules and "never promise an action the facts don't state", which removed most invented promises.
+- **Chat answers** (`answers_v7`, enforced; `answers_v7_shadow`, the same rows re-scored as shadow mode with `python eval/run_answer_eval.py shadow --version v7`, no model call): `escalated_ok` 8 of 8 in both; `answered_ok` 17 enforced, **20 in shadow mode** (the baseline; minimum 19). The check flagged 3 of the 20 answers it saw.
+- **Sonnet 5.5 as the checker** (`claims_v4_sonnet`, 10 cases x3): caught C04-C07 in 12 of 12 checks, but flagged one should-pass control twice, and its check call takes 3.42 s against Haiku's 1.73 s (median of 5, same chat case). Haiku checks both channels.
+
+**Cost and latency**
+- **Per checked reply:** about **$0.0007** (2,900 input and 470-1,200 output tokens, measured over 53 checks). That about doubles the model cost of a Nordlight ticket ($0.00035 for classify and draft).
+- **Per gate run:** the 61 fixed cases add about **$0.03**, the checks inside the draft and answer runs about **$0.035**.
+- **Check call:** **1.73 s** median on Haiku (5 runs, local to the API). In shadow mode it runs after the chat's response, so it adds nothing to what the visitor waits for; with `enforce` it would add about this much.
+- **Warm chat, before this PR:** **1.28 s** median for the question (10 runs on production, 18 Dec 2026, `scripts.chat_live latency --runs 10 --version o_before`, `eval/results/chat_latency_warm_o_before.csv`). Run 1 woke the api from zero replicas: its `/chat/warm` took 86.5 s, the question after it 1.53 s. The same command after the deploy gives the "after" median.
+
+**Deploying this PR:** after the api deploy, run step 4 of Deploying (`load-kb --collection=taskwire`): the Taskwire KB has a new line.
+
+## Frontend and visual parts
+
+The service is an API; these are the parts a person sees. Screenshots come in Part R: each placeholder below says what it will show.
+
+| Part | Where it lives | Who sees it |
+|---|---|---|
+| Chat widget | `assets/chat.js` and `assets/chat.css` in the taskwire-site repo, loaded by `index.html`, `lt/index.html` and `es/index.html`; it calls `POST /chat` on the api | Visitors to taskwirehq.com |
+| Support email replies | Written by the pipeline, edited and approved on `/review`, sent as plain text through Resend by `service/app/outbound.py` (the only sender), threaded as `Re: <subject>` | Customers who email support@taskwirehq.com |
+| `/review` page | `service/app/templates/review.html`, served by `GET /review` in `service/app/main.py` | The reviewer only: HTTP Basic with `REVIEW_PASSWORD` (`service/app/auth.py`) |
+| `/stats` dashboard | **Planned, Part O PR 3.** `GET /stats` exists behind the review password and answers 501 until then | The reviewer only, as `/review` |
+| FastAPI `/docs` | Generated by FastAPI from the routes in `service/app/main.py`, with `/redoc` and `/openapi.json` | Developers running it locally. Off in Azure (`EXPOSE_DOCS=false`, Part L) |
+
+### Chat widget
+
+A chat box on the three language versions of taskwirehq.com. An answer the claim check can't verify goes out as the holding reply and becomes a ticket (Part O).
+
+> **Screenshot (Part R):** the widget open on taskwirehq.com, one answered question and one holding reply.
+
+### Support email replies
+
+What the customer receives after a reviewer approves the draft: plain text, signed "Taskwire", in the customer's language.
+
+> **Screenshot (Part R):** a reply in a mail client, threaded under the customer's email.
+
+### `/review` page
+
+The queue of tickets waiting for a person: classification, retrieved articles, the draft, and for email tickets an Approve and send button. Since Part O, unsupported claims are highlighted, and Approve stays disabled until the draft is edited or "Send anyway" is ticked.
+
+> **Screenshot (Part R):** one email ticket with a highlighted unsupported claim and the "Send anyway" box.
+
+### `/stats` dashboard (planned)
+
+Part O PR 3: counts by status and escalation reason, the claim check's failures by detail, and cost per day.
+
+> **Screenshot (Part R):** the dashboard once it exists.
+
+### FastAPI `/docs`
+
+Interactive API documentation: every route, its request and response models, and "Try it out". Open it at http://127.0.0.1:8000/docs after `uvicorn app.main:app --reload`.
+
+> **Screenshot (Part R):** `/docs` with `POST /tickets` expanded.
+
 ## Run it locally
 
 1. Install [Ollama](https://ollama.com), then pull the two models:
@@ -789,6 +859,10 @@ customer -> Cloudflare Email Routing -> infra/email-worker --+-- copy -> Tomas's
 
 ## Known issues and follow-ups
 
+- **Part O: known misses of the claim check.** C04-C06 (the live test's "how a project starts" described with the lead follow-up's trigger, in en, lt, es) and C07 (lt04's "email or chat", quoted from the support service) pass in some runs and not others: each was caught in 0 to 3 of 3 runs across four rounds. Sonnet 5.5 caught all four in 12 of 12 checks but was not chosen (above). Kept in the fixed cases and in the gate's `caught` limit (29 of 33).
+- **Part O: the claim check flags some correct chat answers, so the chat runs it in shadow mode.** Of the six should-answer questions `answers_v7` escalated, three were the check's flags: en03 ("Once the build is finished and tested with your real data, you get written notes and 30 days of free fixes": two steps of one article joined in one sentence), lt02 ("laiškai gali būti rūšiuojami ir archyvuojami": the article's "sorted and filed" in other words) and es08 ("…están a tu nombre, así que las pagas tú directamente": the second half is an inference, a strict but fair flag). The other three weren't the check: lt07 (meta-talk, "Pagal mūsų informaciją"), en11 (not_covered, no model call) and es04 (the model escalated a billing-rate question itself).
+- **PR 2: a claim supported across two sentences of one article.** en03's "once it's built and tested … you get written notes and 30 days of free fixes" joins steps 2 and 3 of "How a project works"; round 2's T13 joined the lead follow-up article's two sentences (C55). The check wants one exact quote per claim, so such a claim fails the quote match or flips. Fix: allow a claim two quotes from the same article, each verified by code, and add fixed cases for it: en03's sentence and T13's (expected pass), and a trap that joins two sentences of different articles (expected flag).
+- **PR 2: a customer whose first name starts a common word.** A Grace's "gracias" matches the name stem "grac", so every Spanish email from a Grace escalates. Pinned as a strict xfail in `tests/test_guard.py`. Will and Hope are replaced by `[NAME]` inside ordinary sentences ("I [NAME] be away").
 - **Fixed in the database-role PR (live after `deploy.sh`): the cloud app connected to Postgres as the admin.** See [Azure](#azure-part-l), "The api connects as a least-privilege role".
 - **Fixed in Part N: the review page flags `meta_talk` drafts before approval.** A red box shows the matched words, and an email reply that contains them (or a placeholder such as `[NAME]`) is refused until the reviewer ticks a box. Before, the reason was one field among others; 7 of 29 drafts in PR #24's gate were affected.
 - **Fixed in Part N: a chat visitor could see the model name its source.** PR #31's gate showed es03 answering "el reference no menciona español": the model repeated the prompt's own label, `REFERENCE (internal, never mention to the customer):`, in a language mix no pattern had. Nothing real was shown: none of the 41 answers shown in production up to 17 Dec 2026 names a source. Two fixes:
@@ -797,7 +871,7 @@ customer -> Cloudflare Email Routing -> infra/email-worker --+-- copy -> Tomas's
 - **Nordlight's ticket drafts still name a source in about a quarter of cases, whatever the label is called.** With the same patterns: 3 of 19, 7 of 20 and 4 of 18 with the old prompt, 6 of 20 with `<kb>` tags (`drafts_v3_cloud_try1`), 5 of 19 with `<facts>` (`drafts_v3_cloud`, the gate's baseline). It happens when the articles don't cover the question. The check escalates them and a person reviews every draft. The gate's limit stays at 7. Part O's relevance threshold for tickets is the fix to try next.
 - **Fixed in Part N: the privacy guard blocked any email about automation from a customer named Tomas.** Found by the first live email (17 Dec 2026). The guard looked for the name's stem anywhere, and "toma" is inside "automation", "automatizavimas" and "automatización". It failed safe: nothing was sent to the model, and the ticket had no draft. The stem must now start a word. A word that does start with it still blocks ("tomar" for a Tomas). The same email showed that a nickname in quotation marks in a Gmail name was matched with its quotes, so neither redaction nor the guard recognised it; punctuation around each part of a name is now dropped. **Confirmed live** after the merge (#33, 17 Dec 2026): the same email, sent again, got its draft.
 - **Part O: one chat answer can mix two languages inside a sentence.** lt07 in `answers_v3` starts "Custom apps, including mobilės programėlės, nėra standartinė Taskwire paslauga": English words copied from the article. The language check judges whole sentences, so it passed. The run before it was clean.
-- **Part O, item 1 covers email drafts too.** Asked about web design and SEO, the Taskwire drafts T10–T12 say "we don't offer" them, which no article states. A person reviews each one.
+- **Fixed in Part O: drafts and chat answers stated things no article says** (T10-T12 "we don't offer SEO", D2's gift vouchers, lt04's "email or chat"). The claim check flags them; see [The claim check](#the-claim-check-part-o-pr-1). Before: Asked about web design and SEO, the Taskwire drafts T10–T12 say "we don't offer" them, which no article states. A person reviews each one.
 - **Part P: the ticket classifier is tuned for Nordlight, and email uses it as it is.** The classify prompt (v3, `98522427`) describes a home and garden shop, and its categories, urgency rules and **`sensitive` flag** were written for and evaluated on Nordlight's tickets only. On Taskwire's email the flag can miss a sensitive message or fire on an ordinary one. Accepted for now because a person reviews every email before anything is sent; `/review` hides the category. It must be fixed, with a Taskwire prompt and its own evaluation, before any email is answered without review.
 - **Part O: a bounce after Resend accepts a reply isn't shown on the ticket.** "Sent" means accepted by Resend; bounces and spam complaints are only in Resend's dashboard. Fix: a signed webhook for Resend's `email.bounced` and `email.complained` events.
 - **Email follow-ups get no draft** (Part N). A reply such as "yes, the second one" needs the earlier emails, which aren't sent to the model, the same limit as the chat's multi-turn answers. The reviewer writes it.

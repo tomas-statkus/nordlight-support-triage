@@ -32,10 +32,41 @@ class PromptChanged(RuntimeError):
     pass
 
 
+EMAIL_ONLY = "email: "
+CHANNELS = ("email", "chat")
+
+
+def load_rules(collection: str, channel: str, directory: Path = PROMPTS_DIR) -> str:
+    """A brand's standing rules (Part O), prompts/rules_<collection>.txt: what the business does that no
+    article says, such as the follow-up promise or "no prices by email". One file for both readers: the
+    draft prompt gets them (with_rules) and the claim check quotes them like an article. A line starting
+    "email: " holds only for email replies (tickets): "reply to this email" means nothing in the chat.
+    Raises FileNotFoundError for a collection without one, ValueError for an unknown channel."""
+    if channel not in CHANNELS:
+        raise ValueError(f"channel {channel!r} is not one of {CHANNELS}")
+    lines = []
+    for line in (directory / f"rules_{collection}.txt").read_text(encoding="utf-8").splitlines():
+        if line.startswith(EMAIL_ONLY):
+            if channel != "email":
+                continue
+            line = line[len(EMAIL_ONLY):]
+        if line.strip():
+            lines.append(line.strip())
+    return "\n".join(lines)
+
+
+def with_rules(prompt: str, collection: str, directory: Path = PROMPTS_DIR) -> str:
+    """A draft prompt with its brand's standing rules after it, as facts the reply may state. Draft prompts
+    write email replies, so the email-only rules are in."""
+    rules = "\n".join(f"- {line}" for line in load_rules(collection, "email", directory).splitlines())
+    return f"{prompt}\n\nThese standing rules are facts too, and you may state them:\n{rules}"
+
+
 def load_prompts(directory: Path = PROMPTS_DIR) -> Prompts:
-    """Reads both prompts. Raises PromptChanged if classify.txt isn't the v3 prompt."""
+    """Reads both prompts. Raises PromptChanged if classify.txt isn't the v3 prompt. The draft prompt is
+    Nordlight's, with its standing rules (with_rules)."""
     classify = (directory / "classify.txt").read_text(encoding="utf-8").strip()
-    draft = (directory / "draft.txt").read_text(encoding="utf-8").strip()
+    draft = with_rules((directory / "draft.txt").read_text(encoding="utf-8").strip(), "nordlight", directory)
     found = prompt_id(classify)
     if found != CLASSIFY_PROMPT_ID:
         raise PromptChanged(
@@ -56,7 +87,7 @@ def load_draft_prompt(collection: str, directory: Path = PROMPTS_DIR) -> str:
     prompts/draft_<collection>.txt. Raises FileNotFoundError for a collection without one: its replies
     must not be written, or signed, as another business's."""
     name = "draft.txt" if collection == "nordlight" else f"draft_{collection}.txt"
-    return (directory / name).read_text(encoding="utf-8").strip()
+    return with_rules((directory / name).read_text(encoding="utf-8").strip(), collection, directory)
 
 
 def classify_user_message(order_number: str | None, message: str) -> str:

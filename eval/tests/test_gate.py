@@ -138,3 +138,30 @@ class DraftsTests(unittest.TestCase):
         measured = gate.measure_drafts(rows)
         self.assertEqual((measured["drafts"], measured["meta_talk"], measured["wrong_language"],
                           measured["empty_kb_ok"], measured["input_tokens"]), (3, 1, 1, 1, 60))
+
+
+# -- the claim check (Part O) --------------------------------------------------------------------------
+
+
+def claim_row(run, case_id, kind, expected, got, tokens_in=900, tokens_out=150):
+    return {"run": str(run), "id": case_id, "kind": kind, "expected": expected, "got": got,
+            "input_tokens": str(tokens_in), "output_tokens": str(tokens_out)}
+
+
+def test_measure_claims_reads_the_first_run_and_counts_a_failed_call_as_a_flag():
+    rows = [
+        claim_row(1, "C01", "not_offered", "flag", "flag"),
+        claim_row(1, "C12", "misattributed", "flag", "failed"),
+        claim_row(1, "C13", "misattributed", "flag", "pass"),
+        claim_row(1, "C20", "correct", "pass", "flag"),
+        claim_row(1, "C21", "correct", "pass", "pass"),
+        claim_row(2, "C13", "misattributed", "flag", "flag"),  # a second run doesn't count
+    ]
+    measured = gate.measure_claims(rows)
+    assert measured == {"caught": 2, "misattributed_caught": 1, "false_flags": 1, "failed": 1,
+                        "input_tokens": 4500, "output_tokens": 750}
+
+
+def test_claim_tokens_inside_older_runs_count_as_zero():
+    assert gate.claim_tokens([{"input_tokens": "5"}], [{"claim_input_tokens": "900", "claim_output_tokens": "150"}]) == {
+        "input_tokens": 900, "output_tokens": 150}

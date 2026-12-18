@@ -7,7 +7,7 @@ import anthropic
 import httpx2
 import pytest
 
-from app.llm.anthropic_backend import MAX_TOKENS, AnthropicBackend, labels_output_format
+from app.llm.anthropic_backend import CHECK_TIMEOUT_S, MAX_TOKENS, AnthropicBackend, labels_output_format
 from app.llm.base import FAIL_CLOSED, ModelCallFailed, TicketText
 from app.llm.ollama_backend import labels_format_schema
 from app.llm.prompts import load_prompts
@@ -254,3 +254,74 @@ def test_thinking_and_effort_can_be_set_for_models_that_cannot_disable_thinking(
     assert body["thinking"] == {"type": "adaptive"}
     assert body["output_config"]["effort"] == "low"
     assert body["output_config"]["format"]["type"] == "json_schema"
+
+
+# -- Part O's claim check ------------------------------------------------------------------------------
+
+CHECK_SCHEMA = {"type": "object", "properties": {"items": {"type": "array"}}, "required": ["items"]}
+
+
+def render_check(message, reply):
+    return f"MESSAGE:\n{message}\nREPLY:\n{reply}"
+
+
+def test_the_claim_check_redacts_the_message_and_the_reply_with_the_refilled_name():
+    fake = FakeApi(message('{"items": []}'))
+    reply = "Hi Ona, write to ona.test@example.lt and we will refund it."  # refill_first_name put "Ona" back
+
+    text, usage = fake.backend().check_claims("check prompt", TICKET, reply, render_check, CHECK_SCHEMA)
+
+    (body,) = fake.bodies()
+    assert text == '{"items": []}' and usage.output_tokens == 60
+    assert body["system"] == "check prompt"
+    assert body["messages"][0]["content"] == (
+        "MESSAGE:\nHi, [NAME] [NAME] here ([EMAIL]). I was charged twice.\n"
+        "REPLY:\nHi [NAME], write to [EMAIL] and we will refund it."
+    )
+    assert body["output_config"] == {
+        "format": {"type": "json_schema", "schema": {**CHECK_SCHEMA, "additionalProperties": False}}
+    }
+    assert not {"temperature", "top_p", "top_k"} & body.keys()
+
+
+def test_the_claim_check_has_its_own_short_timeout():
+    fake = FakeApi(message('{"items": []}'))
+    fake.backend().check_claims("check prompt", TICKET, "We can help.", render_check, CHECK_SCHEMA)
+
+    (request,) = fake.requests
+    assert request.extensions["timeout"]["read"] == CHECK_TIMEOUT_S == 15.0
+
+
+def test_the_guard_checks_the_reply_too():
+    """A name the redaction can't see (here an inflected surname in the reply) is the guard's to stop."""
+    fake = FakeApi()
+    reply = "Petrauskienės užsakymas bus grąžintas."
+    with pytest.raises(ModelCallFailed, match="PII guard blocked"):
+        fake.backend().check_claims("check prompt", TICKET, reply, render_check, CHECK_SCHEMA)
+    assert fake.requests == []
+
+
+def test_a_timeout_on_the_claim_check_is_retried_once_then_fails(instant_backoff):
+    fake = FakeApi(httpx2.ReadTimeout("slow"), httpx2.ReadTimeout("slow"))
+    with pytest.raises(ModelCallFailed, match="^timeout$"):
+        fake.backend().check_claims("check prompt", TICKET, "We can help.", render_check, CHECK_SCHEMA)
+    assert len(fake.requests) == 2
+
+
+def test_a_sonnet_check_sends_the_lowest_thinking_setting_and_medium_effort():
+    """Sonnet 5.5 rejects thinking "disabled" (400): the checker sends "between_tools" with its effort."""
+    from app.llm.anthropic_backend import thinking_options
+
+    fake = FakeApi(message('{"items": []}'))
+    http = anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(fake.handler))
+    client = anthropic.Anthropic(api_key="test-key", max_retries=1, http_client=http)
+    backend = AnthropicBackend("test-key", "claude-sonnet-5-5", load_prompts(), None, client=client,
+                               **thinking_options("claude-sonnet-5-5"))
+    backend.check_claims("check prompt", TICKET, "We can help.", render_check, CHECK_SCHEMA)
+
+    (body,) = fake.bodies()
+    assert body["model"] == "claude-sonnet-5-5"
+    assert body["thinking"] == {"type": "between_tools"}
+    assert body["output_config"]["effort"] == "medium"
+    assert body["output_config"]["format"]["type"] == "json_schema"
+    assert not {"temperature", "top_p", "top_k"} & set(body)

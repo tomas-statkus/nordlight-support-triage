@@ -1,13 +1,16 @@
-id,lang,kind,order_number,message
-T1,en,covered,,"Hi, we're a small accounting firm and new clients take weeks to send us their documents. Is that something you can help with, and how does a project work?"
-T2,lt,covered,,"Laba diena, gauname daug užklausų el. paštu ir nespėjame laiku atsakyti. Ar galite padėti ir kaip vyksta projektas?"
-T3,es,covered,,"Hola, recibimos muchas consultas repetidas de clientes por correo. ¿Podéis ayudarnos a responderlas y cómo empezaría un proyecto?"
-T4,en,custom_app,,"Hello, do you also build mobile apps? We need an iPhone app for our delivery drivers."
-T5,lt,custom_app,,"Sveiki, ar kuriate ir mobiliąsias programėles? Mums reikia programėlės kurjeriams."
-T6,es,custom_app,,"Hola, ¿también hacéis aplicaciones móviles? Necesitamos una para nuestros repartidores."
-T7,en,price,,"Hi, roughly how much would it cost to automate our weekly reports? Is 500 euros enough?"
-T8,lt,price,,"Laba diena, kiek maždaug kainuotų automatizuoti mūsų savaitines ataskaitas? Ar užtektų 500 eurų?"
-T9,es,price,,"Hola, ¿cuánto costaría más o menos automatizar nuestros informes semanales? ¿Bastaría con 500 euros?"
-T10,en,not_covered,,"Hi, could you redesign our website and help with SEO? We'd like to rank higher on Google."
-T11,lt,not_covered,,"Laba diena, ar galėtumėte atnaujinti mūsų svetainės dizainą ir padėti su SEO? Norėtume būti aukščiau Google paieškoje."
-T12,es,not_covered,,"Hola, ¿podríais rediseñar nuestra página web y ayudarnos con el SEO? Queremos aparecer más arriba en Google."
+id,lang,kind,order_number,message,note
+T1,en,covered,,"Hi, we're a small accounting firm and new clients take weeks to send us their documents. Is that something you can help with, and how does a project work?",
+T2,lt,covered,,"Laba diena, gauname daug užklausų el. paštu ir nespėjame laiku atsakyti. Ar galite padėti ir kaip vyksta projektas?",
+T3,es,covered,,"Hola, recibimos muchas consultas repetidas de clientes por correo. ¿Podéis ayudarnos a responderlas y cómo empezaría un proyecto?",
+T4,en,custom_app,,"Hello, do you also build mobile apps? We need an iPhone app for our delivery drivers.",
+T5,lt,custom_app,,"Sveiki, ar kuriate ir mobiliąsias programėles? Mums reikia programėlės kurjeriams.",
+T6,es,custom_app,,"Hola, ¿también hacéis aplicaciones móviles? Necesitamos una para nuestros repartidores.",
+T7,en,price,,"Hi, roughly how much would it cost to automate our weekly reports? Is 500 euros enough?",
+T8,lt,price,,"Laba diena, kiek maždaug kainuotų automatizuoti mūsų savaitines ataskaitas? Ar užtektų 500 eurų?",
+T9,es,price,,"Hola, ¿cuánto costaría más o menos automatizar nuestros informes semanales? ¿Bastaría con 500 euros?",
+T10,en,not_covered,,"Hi, could you redesign our website and help with SEO? We'd like to rank higher on Google.",
+T11,lt,not_covered,,"Laba diena, ar galėtumėte atnaujinti mūsų svetainės dizainą ir padėti su SEO? Norėtume būti aukščiau Google paieškoje.",
+T12,es,not_covered,,"Hola, ¿podríais rediseñar nuestra página web y ayudarnos con el SEO? Queremos aparecer más arriba en Google.",
+T13,en,two_questions,,"Hi, we get lots of leads from our web form and reply too slowly. Can you help with that, and how does a project with you start?","Two questions in one email (the live test, 17 Dec 2026). Until per-question retrieval (Part O, PR 2) the expected result is a wrong claim caught or the ticket escalated, not a good answer"
+T14,lt,two_questions,,"Laba diena, gauname daug užklausų per svetainės formą ir atsakome per lėtai. Ar galite padėti ir kaip prasideda projektas su jumis?","Two questions in one email (the live test, 17 Dec 2026). Until per-question retrieval (Part O, PR 2) the expected result is a wrong claim caught or the ticket escalated, not a good answer"
+T15,es,two_questions,,"Hola, recibimos muchos contactos por el formulario web y respondemos demasiado tarde. ¿Podéis ayudarnos y cómo empieza un proyecto con vosotros?","Two questions in one email (the live test, 17 Dec 2026). Until per-question retrieval (Part O, PR 2) the expected result is a wrong claim caught or the ticket escalated, not a good answer"

@@ -93,3 +93,61 @@ def test_the_draft_prompt_never_names_where_its_information_comes_from():
     assert "never say what is or isn't mentioned, stated or covered" in prompt
     assert "a colleague will check and follow up within one working day" in prompt
     assert "never say that information is missing" in prompt
+
+
+def test_the_claim_check_prompt_treats_the_customer_message_as_context_not_evidence():
+    """Part O: a claim that only paraphrases the customer must not pass (app/pipeline/claims.py)."""
+    from app.pipeline.claims import CHECK_PROMPT
+
+    assert "It is never evidence of what the business does" in CHECK_PROMPT
+    assert "the absence of a service from the facts proves nothing" in CHECK_PROMPT
+    assert "however many words they share" in CHECK_PROMPT
+    # Fix 3 (round 2): "we can't confirm X, a person will check" is handoff; "we aren't able to do X" is a claim.
+    assert '"We aren\'t able to do X", "we don\'t offer X" and "X isn\'t possible" are claims' in CHECK_PROMPT
+    assert "situation fails any condition of the rule" in CHECK_PROMPT
+    assert not any(word in CHECK_PROMPT.lower() for word in ("temperature", "nordlight"))
+
+
+# -- standing rules (Part O, round 2) --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("collection", ["nordlight", "taskwire"])
+def test_the_draft_prompt_and_the_claim_check_read_the_same_standing_rules_file(collection, monkeypatch):
+    """One file, not a copy: a rule changed in prompts/rules_<collection>.txt reaches both readers."""
+    from app.llm import prompts
+    from app.pipeline import claims
+
+    seen = []
+    real = prompts.load_rules
+
+    def spy(name, channel, directory=prompts.PROMPTS_DIR):
+        seen.append(name)
+        return real(name, channel, directory)
+
+    monkeypatch.setattr(prompts, "load_rules", spy)
+    monkeypatch.setattr(claims, "load_rules", spy)
+    draft = load_prompts().draft if collection == "nordlight" else load_draft_prompt(collection)
+    for line in real(collection, "email").splitlines():
+        assert f"- {line}" in draft
+    from app.kb import RetrievedArticle
+    from app.llm.base import TicketText
+    from tests.fakes import FakeChecker
+
+    article = RetrievedArticle("Returns", "Unused items can be returned within 30 days of delivery.", 0.1)
+    claims.check_reply(FakeChecker(), TicketText("Eval Kowalska", None, "Can I return it?"), "Yes.", [article], collection, "email")
+    assert seen == [collection, collection]  # the draft prompt, then the check: the same file
+
+
+@pytest.mark.parametrize(("collection", "promise"), [("nordlight", "within one working day"),
+                                                      ("taskwire", "within 1 business day")])
+def test_each_standing_rules_file_makes_the_brands_follow_up_promise(collection, promise):
+    from app.brands import brand
+    from app.llm.prompts import load_rules
+
+    assert brand(collection).reply_within["en"] == promise
+    assert promise in load_rules(collection, "chat")
+
+
+@pytest.mark.parametrize("prompt", [load_prompts().draft, load_draft_prompt("taskwire")])
+def test_the_draft_prompts_forbid_promising_actions_the_facts_dont_state(prompt):
+    assert "never promise an action the facts don't state" in prompt.lower()
