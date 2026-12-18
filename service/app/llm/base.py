@@ -114,10 +114,11 @@ class ModelBackend(ABC):
         self.model = model
         self.prompts = prompts  # loaded by prompts.load_prompts(), which checks the v3 hash
 
-    def classify(self, ticket: TicketText) -> Classification:
+    def classify(self, ticket: TicketText, *, prompt: str | None = None) -> Classification:
+        """`prompt` replaces the classify prompt (a collection's, load_classify_prompt); None keeps v3's."""
         started = time.perf_counter()
         try:
-            raw, usage = self._classify_raw(ticket)
+            raw, usage = self._classify_raw(ticket, prompt or self.prompts.classify)
         except ModelCallFailed as failure:
             logger.warning("classify failed closed: %s", failure.reason)
             return Classification(FAIL_CLOSED, call_stats(failure.usage, started), True, failure.reason)
@@ -155,8 +156,8 @@ class ModelBackend(ABC):
     def embed(self, texts: list[str]) -> Embeddings: ...
 
     @abstractmethod
-    def _classify_raw(self, ticket: TicketText) -> tuple[str, Usage]:
-        """Sends the classify prompt and the ticket; returns the model's raw JSON text.
+    def _classify_raw(self, ticket: TicketText, system: str) -> tuple[str, Usage]:
+        """Sends `system` (the classify prompt) and the ticket; returns the model's raw JSON text.
         Raises ModelCallFailed on a known failure."""
 
     @abstractmethod

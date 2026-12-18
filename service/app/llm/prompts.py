@@ -76,6 +76,35 @@ def load_prompts(directory: Path = PROMPTS_DIR) -> Prompts:
     return Prompts(classify=classify, draft=draft)
 
 
+# The classify prompt's two brand slots (smoke test, 18 Dec 2026: a Taskwire ticket's summary said "Nordlight
+# Home"). Nordlight gets classify.txt byte for byte, so the v3 evaluation (98522427) still holds for it.
+# Other collections get the same prompt with these two sentences swapped; their categories and examples are
+# still Nordlight's, and they have no classifier evaluation yet (README Known issues, Part P).
+_CLASSIFY_BRAND_SLOTS = {
+    "taskwire": (
+        ("You classify customer support tickets for Nordlight Home, an online home and garden store.",
+         ("You classify customer enquiries for Taskwire, which builds automation for small and medium-sized "
+          "businesses.")),
+        ("One request is one action Nordlight must take.", "One request is one action Taskwire must take."),
+    ),
+}
+
+
+def load_classify_prompt(collection: str, directory: Path = PROMPTS_DIR) -> str:
+    """The classify prompt for a collection: the v3 prompt for Nordlight, the v3 prompt with its brand
+    sentences replaced for another. Raises KeyError for a collection with no slots (never Nordlight's
+    wording on another business's ticket) and ValueError if a slot sentence is no longer in classify.txt
+    exactly once, so a classify prompt edit can't silently leave the old brand in."""
+    prompt = load_prompts(directory).classify
+    if collection == "nordlight":
+        return prompt
+    for old, new in _CLASSIFY_BRAND_SLOTS[collection]:
+        if prompt.count(old) != 1:
+            raise ValueError(f"classify.txt no longer has the brand sentence {old!r} exactly once")
+        prompt = prompt.replace(old, new)
+    return prompt
+
+
 def load_answer_prompt(collection: str, directory: Path = PROMPTS_DIR) -> str:
     """A collection's chat answer prompt (Part I), prompts/answer_<collection>.txt. Raises
     FileNotFoundError for a collection without one: it must not fall back to Nordlight's draft prompt."""

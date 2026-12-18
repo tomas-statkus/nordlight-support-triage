@@ -112,9 +112,9 @@ class OllamaBackend(ModelBackend):
         self._client = client or httpx.Client()
         self._sleep = sleep
 
-    def _classify_raw(self, ticket: TicketText) -> tuple[str, Usage]:
+    def _classify_raw(self, ticket: TicketText, system: str) -> tuple[str, Usage]:
         user = classify_user_message(ticket.order_number, ticket.message)
-        return self._chat(self.prompts.classify, user, {"temperature": 0}, format=labels_format_schema())
+        return self._chat(system, user, {"temperature": 0}, format=labels_format_schema())
 
     def _draft_raw(self, ticket: TicketText, context: str, system: str) -> tuple[str, Usage]:
         user = draft_user_message(context, ticket.order_number, ticket.message, ticket.language)

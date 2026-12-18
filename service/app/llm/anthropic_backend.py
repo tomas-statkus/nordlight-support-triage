@@ -87,12 +87,10 @@ class AnthropicBackend(ModelBackend):
         self._client = client or anthropic.Anthropic(api_key=api_key, timeout=TIMEOUT_S, max_retries=MAX_RETRIES)
         self._embedder = embedder
 
-    def _classify_raw(self, ticket: TicketText) -> tuple[str, Usage]:
+    def _classify_raw(self, ticket: TicketText, system: str) -> tuple[str, Usage]:
         message = redact(ticket.message, ticket.customer_name).text
         user = classify_user_message(ticket.order_number, message)
-        return self._send(
-            self.prompts.classify, user, message, ticket, output_config={"format": labels_output_format()}
-        )
+        return self._send(system, user, message, ticket, output_config={"format": labels_output_format()})
 
     def _draft_raw(self, ticket: TicketText, context: str, system: str) -> tuple[str, Usage]:
         message = redact(ticket.message, ticket.customer_name).text

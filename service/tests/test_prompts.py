@@ -12,6 +12,7 @@ from app.llm.prompts import (
     classify_user_message,
     draft_user_message,
     load_answer_prompt,
+    load_classify_prompt,
     load_draft_prompt,
     load_prompts,
     prompt_id,
@@ -151,3 +152,23 @@ def test_each_standing_rules_file_makes_the_brands_follow_up_promise(collection,
 @pytest.mark.parametrize("prompt", [load_prompts().draft, load_draft_prompt("taskwire")])
 def test_the_draft_prompts_forbid_promising_actions_the_facts_dont_state(prompt):
     assert "never promise an action the facts don't state" in prompt.lower()
+
+
+def test_another_brands_classify_prompt_changes_only_its_two_brand_sentences():
+    v3, taskwire = load_prompts().classify, load_classify_prompt("taskwire")
+    assert load_classify_prompt("nordlight") == v3
+    changed = [(a, b) for a, b in zip(v3.splitlines(), taskwire.splitlines(), strict=True) if a != b]
+    assert len(changed) == 2  # the opening line and the requests line; categories and examples unchanged
+
+
+def test_a_collection_without_brand_sentences_gets_no_classify_prompt():
+    with pytest.raises(KeyError):
+        load_classify_prompt("acme")
+
+
+def test_a_brand_sentence_missing_from_classify_txt_fails_loudly(monkeypatch):
+    from app.llm import prompts
+
+    monkeypatch.setitem(prompts._CLASSIFY_BRAND_SLOTS, "taskwire", (("No such sentence.", "x"),))
+    with pytest.raises(ValueError, match="no longer has the brand sentence"):
+        load_classify_prompt("taskwire")
