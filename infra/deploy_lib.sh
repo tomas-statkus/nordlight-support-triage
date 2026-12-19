@@ -134,3 +134,34 @@ init_state() {
   fi
   return 0
 }
+
+# update_state <app.json> <previous-latest-revision> <image> [operation.json]
+#
+# For deploy.yml, right after the PATCH: did Azure turn the template change into a new revision?
+# Returns 0 (a new latest revision runs <image>: go on to the traffic wait), 1 (the update failed:
+# stop now) or 3 (nothing yet: keep polling; the caller stops after 2 minutes). On 19 Dec 2026 the
+# PATCH was accepted (202), the app's provisioningState became Failed and no revision was ever
+# created; the traffic wait only looked at revisions, so it ran into its 10-minute timeout. Azure's
+# reason is only in the PATCH's async operation (Azure-AsyncOperation header), so the caller passes
+# that operation's JSON when it has one: its error code and message are printed.
+update_state() {
+  local app="$1" previous="$2" image="$3" op="${4:-}" provisioning latest op_status
+  provisioning="$(jq -r '.properties.provisioningState // "unknown"' "$app")"
+  latest="$(jq -r '.properties.latestRevisionName // ""' "$app")"
+  op_status=""
+  [ -n "$op" ] && [ -s "$op" ] && op_status="$(jq -r '.status // ""' "$op")"
+  echo "app provisioning $provisioning, latest revision ${latest:-none}${op_status:+, operation $op_status}"
+  if [ "$op_status" = "Failed" ] || [ "$op_status" = "Canceled" ]; then
+    jq -r '"Azure: \(.error.code // "no code"): \(.error.message // "no message")"' "$op"
+    return 1
+  fi
+  if [ "$provisioning" = "Failed" ]; then
+    echo "The app update failed before any revision was created (Azure's reason: the PATCH's async operation)"
+    return 1
+  fi
+  if [ -n "$latest" ] && [ "$latest" != "$previous" ] \
+     && [ "$(jq -r '.properties.template.containers[0].image' "$app")" = "$image" ]; then
+    return 0
+  fi
+  return 3
+}

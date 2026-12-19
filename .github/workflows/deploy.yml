@@ -104,7 +104,7 @@ jobs:
           fi
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: infra  # infra/deploy_lib.sh: template_patch and revision_state, tested in CI
+          sparse-checkout: infra  # infra/deploy_lib.sh: template_patch, update_state and revision_state, tested in CI
       - uses: azure/login@v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -138,15 +138,57 @@ jobs:
           source infra/deploy_lib.sh
           az rest --method get --url "$APP_ID?api-version=$API_VERSION" > app.json
           previous="$(jq -r '.properties.template.containers[0].image' app.json)"
+          echo "PREVIOUS_REVISION=$(jq -r '.properties.latestRevisionName' app.json)" >> "$GITHUB_ENV"
           template_patch app.json "$IMAGE:$TAG" > patch.json
-          az rest --method patch --url "$APP_ID?api-version=$API_VERSION" --body @patch.json > /dev/null
-          rm app.json patch.json
+          # curl, not az rest: Azure's reason for a failed update is only in the async operation named by
+          # the response's Azure-AsyncOperation header, which az rest doesn't show (19 Dec 2026).
+          # The token is masked and goes in a header file, never on the command line.
+          token="$(az account get-access-token --resource https://management.azure.com/ --query accessToken -o tsv)"
+          echo "::add-mask::$token"
+          ( umask 077; printf 'Authorization: Bearer %s\n' "$token" > "$RUNNER_TEMP/auth" )
+          code="$(curl -sS -X PATCH -H @"$RUNNER_TEMP/auth" -H 'Content-Type: application/json' \
+            --data-binary @patch.json -D headers.txt -o response.json -w '%{http_code}' \
+            "https://management.azure.com$APP_ID?api-version=$API_VERSION")"
+          rm -f "$RUNNER_TEMP/auth"
+          echo "PATCH: HTTP $code"
+          if [[ "$code" != 2* ]]; then
+            echo "::error::Azure refused the PATCH (HTTP $code): $(jq -c '.error // .' response.json | head -c 1000)"
+            exit 1
+          fi
+          async="$(grep -i '^azure-asyncoperation:' headers.txt | cut -d' ' -f2- | tr -d '\r')"
+          echo "ASYNC_URL=$async" >> "$GITHUB_ENV"
+          rm app.json patch.json headers.txt response.json
           {
             echo "### api deployed"
             echo "- Previous image: \`$previous\`"
             echo "- New image: \`$IMAGE:$TAG\`"
             echo "- Roll back: Actions → Deploy → Run workflow, image_tag = \`${previous##*:}\`"
           } | tee -a "$GITHUB_STEP_SUMMARY"  # also in the log, so gh run view --log can read it
+
+      - name: A new revision appears (2 minutes)
+        # On 19 Dec 2026 the PATCH was accepted but the app's update failed and no revision was created;
+        # the traffic wait below only looks at revisions, so it waited 10 minutes for nothing. This stops
+        # at once if the update fails (printing Azure's reason from the async operation) and within 2
+        # minutes if no new revision with the image appears (update_state, infra/tests/test_deploy_lib.sh).
+        run: |
+          source infra/deploy_lib.sh
+          for _ in $(seq 12); do
+            az rest --method get --url "$APP_ID?api-version=$API_VERSION" > app.json
+            : > operation.json
+            [ -n "$ASYNC_URL" ] && az rest --method get --url "$ASYNC_URL" > operation.json 2>/dev/null || true
+            verdict=0; state="$(update_state app.json "$PREVIOUS_REVISION" "$IMAGE:$TAG" operation.json)" || verdict=$?
+            echo "$state"
+            if [ "$verdict" = 0 ]; then
+              rm -f app.json operation.json; exit 0
+            fi
+            if [ "$verdict" = 1 ]; then
+              echo "::error::The api update failed, no new revision; $PREVIOUS_REVISION keeps serving. ${state//$'\n'/ }"
+              exit 1
+            fi
+            sleep 10
+          done
+          echo "::error::No new revision with $IMAGE:$TAG 2 minutes after the PATCH; $PREVIOUS_REVISION keeps serving. $state"
+          exit 1
 
       - name: Wait until the new revision serves all traffic
         # /health alone proves nothing: in single-revision mode the old revision answers ok until the
