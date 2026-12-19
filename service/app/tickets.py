@@ -11,6 +11,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from app import reasons
 from app.pipeline.triage import Triaged
 from app.schemas import Review, Ticket, TicketStatus
 
@@ -19,8 +20,8 @@ DECISION_STATUS: dict[str, TicketStatus] = {"approve": "approved", "edit": "edit
 
 COLUMNS = """id, created_at, channel, language, customer_name, customer_email, order_number, subject, message,
              redacted_message, labels, route, retrieved_titles, draft, final_reply, status,
-             escalation_reason, injection_flag, prompt_version, model, latency_ms, input_tokens,
-             output_tokens, calls, claim_check"""
+             escalation_reason, escalation_detail, injection_flag, prompt_version, model, latency_ms,
+             input_tokens, output_tokens, calls, claim_check"""
 
 
 class TicketNotFound(LookupError):
@@ -47,9 +48,9 @@ def insert_ticket(
     (ticket_id,) = conn.execute(
         """INSERT INTO tickets (channel, language, customer_name, customer_email, order_number, message,
                                 redacted_message, labels, route, retrieved_titles, draft, status,
-                                escalation_reason, injection_flag, prompt_version, model, latency_ms,
-                                input_tokens, output_tokens, calls, subject, claim_check)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                escalation_reason, escalation_detail, injection_flag, prompt_version, model,
+                                latency_ms, input_tokens, output_tokens, calls, subject, claim_check)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
            RETURNING id""",
         (
             channel,
@@ -64,7 +65,7 @@ def insert_ticket(
             [a.title for a in triaged.articles],
             triaged.draft,
             triaged.status,
-            triaged.escalation_reason,
+            *reasons.split(triaged.escalation_reason),
             triaged.injection,
             triaged.prompt_version,
             triaged.draft_model or (calls[0].model if calls else None),
@@ -183,9 +184,9 @@ def insert_chat_ticket(
     draft_models = [c["model"] for c in calls if c["step"] == "draft"]
     (ticket_id,) = conn.execute(
         """INSERT INTO tickets (channel, language, message, redacted_message, retrieved_titles, draft, status,
-                                escalation_reason, injection_flag, prompt_version, model, latency_ms,
-                                input_tokens, output_tokens, calls, claim_check)
-           VALUES ('chat', %s, %s, %s, %s, %s, 'escalated', %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                escalation_reason, escalation_detail, injection_flag, prompt_version, model,
+                                latency_ms, input_tokens, output_tokens, calls, claim_check)
+           VALUES ('chat', %s, %s, %s, %s, %s, 'escalated', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
            RETURNING id""",
         (
             language,
@@ -193,7 +194,7 @@ def insert_chat_ticket(
             redacted_message,
             retrieved_titles,
             draft,
-            escalation_reason,
+            *reasons.split(escalation_reason),
             injection,
             prompt_version,
             draft_models[0] if draft_models else None,

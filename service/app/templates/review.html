@@ -67,7 +67,7 @@
     {% if t.injection_flag %} · injection rule fired{% endif %}
   </div>
   <p class="meta claim-status" id="claim-status-{{ t.id }}">Claim check: <strong>{{ claim_status[t.id] }}</strong></p>
-  {% if t.escalation_reason %}<p class="reason">Escalated: {{ t.escalation_reason }}{% if t.escalation_reason == "customer_reply" %} (the customer wrote again: read the conversation){% endif %}</p>{% endif %}
+  {% if t.escalation_reason %}<p class="reason">Escalated: {{ t.escalation_reason | reason_label }}{% if t.escalation_detail %} ({{ t.escalation_detail }}){% endif %}{% if t.escalation_reason == "customer_reply" %} (the customer wrote again: read the conversation){% endif %}</p>{% endif %}
   {% if problems[t.id] %}
   <div class="warning" role="alert"><strong>Don't approve this draft as it is.</strong> It talks about its own sources or still has a placeholder:
     {% for phrase in problems[t.id] %}<mark>{{ phrase }}</mark>{% if not loop.last %}, {% endif %}{% endfor %}</div>

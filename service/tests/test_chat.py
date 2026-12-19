@@ -77,11 +77,11 @@ def test_an_escalation_shows_the_holding_text_and_makes_one_ticket_per_conversat
     assert second["kind"] == third["kind"] == "escalated"
     assert second["reply"] == fixed_text(HOLDING, "lt") and "per 1 darbo dieną" in second["reply"]
     assert second["ask_email"] and third["ask_email"]
-    [(ticket_id, channel, status, reason, message, name)] = rows(
-        pool, "SELECT id, channel, status, escalation_reason, message, customer_name FROM tickets"
+    [(ticket_id, channel, status, reason, detail, message, name)] = rows(
+        pool, "SELECT id, channel, status, escalation_reason, escalation_detail, message, customer_name FROM tickets"
     )
     assert (channel, status, name) == ("chat", "escalated", None)
-    assert reason == "model escalated: asks for a price"
+    assert (reason, detail) == ("model_escalated", "asks for a price")  # a code and its detail (Part O PR 3)
     assert message.startswith("Kiek kainuotų")  # raw, for the reviewer
     texts = [t for (t,) in rows(pool, "SELECT text FROM messages WHERE ticket_id = %s ORDER BY id", ticket_id)]
     # The turn before the escalation, the escalation, and the turn after it: one review item.
@@ -129,7 +129,7 @@ def test_the_email_is_attached_to_the_conversations_ticket(pool, drafts, app_set
     assert email == "visitor@example.com"
     # FORMSPREE_FORM=off: the api sends nothing and gives the widget what its notice may say.
     assert response.json() == {"ticket": str(ticket_id), "language": "en",
-                               "reason": "model escalated: asks for a price", "notified": False}
+                               "reason": "model_escalated", "notified": False}
 
 
 def test_an_email_for_a_conversation_without_a_ticket_changes_nothing(pool, drafts):
@@ -266,7 +266,7 @@ def test_leaving_an_email_sends_one_notice_with_no_visitor_data(pool, drafts, ap
     [(ticket_id,)] = rows(pool, "SELECT id FROM tickets")
     assert form == "xtestform"
     assert fields == {"_subject": "Taskwire chat: follow-up needed", "ticket": str(ticket_id), "language": "en",
-                      "reason": "model escalated: asks for a price",
+                      "reason": "model_escalated",
                       "review": f"https://testserver/review#t-{ticket_id}"}
     assert "Rasa" not in str(fields) and "rasa@example.lt" not in str(fields) and "cost" not in str(fields)
 

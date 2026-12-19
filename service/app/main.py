@@ -28,7 +28,7 @@ from fastapi.templating import Jinja2Templates
 from psycopg_pool import ConnectionPool
 from pydantic import ValidationError
 
-from app import db, log, notify, outbound, retention, tickets
+from app import db, log, notify, outbound, reasons, retention, tickets
 from app.auth import SECURITY_HEADERS, Reviewer, check_csrf, csrf_token
 from app.channels import chat
 from app.channels import email as email_channel
@@ -60,6 +60,7 @@ log.configure()  # at import: uvicorn imports this module before the lifespan's 
 logger = logging.getLogger(__name__)
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")  # autoescapes HTML
+templates.env.filters["reason_label"] = reasons.label  # {{ code | reason_label }} (Part O PR 3)
 
 
 @asynccontextmanager
@@ -220,7 +221,8 @@ def create_ticket(
     if triaged.claim_check is not None:
         logger.info("claim check ticket %s: %s", ticket_id, triaged.claim_check.log_fields())
     return TicketCreated(
-        id=ticket_id, status=triaged.status, route=triaged.route, escalation_reason=triaged.escalation_reason
+        id=ticket_id, status=triaged.status, route=triaged.route,
+        escalation_reason=reasons.split(triaged.escalation_reason)[0],
     )
 
 

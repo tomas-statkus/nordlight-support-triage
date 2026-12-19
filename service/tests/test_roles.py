@@ -16,7 +16,7 @@ from app.db.roles import ensure_app_role
 pytestmark = pytest.mark.db
 
 PASSWORD = "test-only-" + uuid.uuid4().hex  # a throwaway role on the test server, not a secret
-APP_TABLES = ["chat_turns", "chats", "email_sends", "kb_articles", "kb_chunks", "messages", "reviews", "tickets"]
+APP_TABLES = ["alerts_sent", "chat_turns", "chats", "email_sends", "kb_articles", "kb_chunks", "messages", "reviews", "tickets"]
 
 
 @pytest.fixture

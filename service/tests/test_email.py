@@ -607,7 +607,7 @@ def test_a_second_email_before_the_review_blocks_the_page_opened_earlier(model, 
 def test_a_sensitive_email_gets_no_draft(model, resend):
     model.classify_raw = labels_json(sensitive=True)
     stored = ticket(receive()["ticket"])
-    assert (stored["status"], stored["draft"], stored["escalation_reason"]) == ("escalated", None, "sensitive ticket")
+    assert (stored["status"], stored["draft"], stored["escalation_reason"]) == ("escalated", None, "sensitive")
 
 
 @pytest.mark.db
@@ -664,7 +664,8 @@ def test_an_edited_reply_goes_out_and_is_recorded_as_edited(model, resend):
 def test_a_failed_check_is_shown_and_blocks_like_an_unsupported_claim(model, resend):
     check_with(model, ModelCallFailed("timeout", Usage("claude-haiku-5-5", attempts=2)))
     ticket_id = receive()["ticket"]
-    assert ticket(ticket_id)["escalation_reason"] == "unsupported_claim: check_timeout"
+    stored = ticket(ticket_id)
+    assert (stored["escalation_reason"], stored["escalation_detail"]) == ("unsupported_claim", "check_timeout")
     html = page()
     assert "Claim check failed: timeout. Nothing in this draft was verified." in html
     assert "Claim check: <strong>failed: timeout</strong>" in html

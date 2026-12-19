@@ -136,7 +136,8 @@ class TicketOut(BaseModel):
     draft: str | None
     final_reply: str | None
     status: TicketStatus
-    escalation_reason: str | None
+    escalation_reason: str | None  # a code from app/reasons.py (Part O PR 3)
+    escalation_detail: str | None = None  # its variable part: the PII kinds, the model's reason, the failure
     injection_flag: bool
     prompt_version: str | None
     model: str | None
