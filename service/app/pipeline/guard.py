@@ -17,14 +17,19 @@ exception with the reasons.
 
 Known gaps, documented in README "Limitations": a short first name whose inflected form changes
 inside the stem gets past it ("Rūta" -> "Rūtos"), so does a name glued to the end of another word
-("ponasTomas"), and other people's names are never checked. A word that starts with the stem still
-blocks ("tomar" for a Tomas), which fails safe.
+("ponasTomas"), and other people's names are never checked.
+
+Since Part O PR 2 a word that starts with the stem passes if it is a frequent word written as one: lower-case,
+or capitalised at the start of a sentence ("gracias" or "Gracias," for a Grace, "tomar" for a Tomas;
+app/pipeline/words.py). The name itself, the stem plus a name ending ("Markas", "Gracei"), a capitalised word
+mid-sentence and anything not in the word lists still block.
 """
 
 import re
 
 from app.pipeline.fold import fold
 from app.pipeline.redact import JS_SPACE, JS_SPACE_OR_DASH, NOT_A_LETTER_BEFORE, name_parts
+from app.pipeline.words import is_word
 
 # Same as the v1 guard: no global flag, and the IBAN check has no optional tail or final \b.
 CHECKS: dict[str, re.Pattern[str]] = {
@@ -67,16 +72,50 @@ def name_stem(part: str) -> str:
 REPLY_MIN_STEM = 5
 
 
+_SENTENCE_END = re.compile(r"(^|[.!?¡¿\n:]\s*|^\s*)$")
+# Endings a first name or surname takes after its stem, accent-folded: Lithuanian cases ("Markas", "Tomui",
+# "Petrauskienės", "Jonaitei"), plus none at all. A word that is the stem plus one of these is read as the name even
+# if it is also an ordinary word, so a name form is never let through as a word. Spanish and English names don't
+# inflect this way.
+NAME_ENDINGS = frozenset({
+    "", "a", "ai", "ais", "am", "ams", "as", "e", "ei", "eje", "ems", "es", "i", "iai", "iais", "iam", "iams", "ie",
+    "iene", "ienei", "ienes", "iu", "iui", "iuje", "ius", "is", "io", "o", "oje", "oms", "os", "u", "ui", "uje", "um",
+    "us", "y", "yje", "ys", "aite", "aitei", "aites", "yte", "ytei", "ytes", "ute", "utei", "utes",
+})
+
+
+def _ordinary_word(folded: str, start: int, end: int, stem: str, name: str) -> bool:
+    """Part O PR 2: is the word folded[start:end], which starts with a name stem, an ordinary word as written?
+    Not if it is the name, or the stem plus a name ending (NAME_ENDINGS). Otherwise only if it is a frequent word
+    (app/pipeline/words.py) and either lower-case ("gracias" for a Grace, "marketing" for a Mark) or capitalised at
+    the start of a sentence ("Gracias, …"). A capitalised word mid-sentence and anything not in the lists (an
+    inflected surname such as "Petrauskienės") still count as the name."""
+    word = folded[start:end]
+    lower = word.lower()
+    if lower == name or lower[len(stem):] in NAME_ENDINGS or not is_word(lower):
+        return False
+    return word[0].islower() or bool(_SENTENCE_END.search(folded[:start]))
+
+
+def _name_found(text: str, stems: list[tuple[str, str]]) -> bool:
+    """True if a word of `text` starts with one of the (stem, folded name part) and isn't an ordinary word."""
+    folded = fold(text)
+    lowered = "".join(c.lower() if len(c.lower()) == 1 else c for c in folded)  # same indices as `folded`
+    for stem, name in stems:
+        for match in re.finditer(NOT_A_LETTER_BEFORE + re.escape(stem) + r"[^\W\d_]*", lowered):
+            if not _ordinary_word(folded, match.start(), match.end(), stem, name):
+                return True
+    return False
+
+
 def find_leaks(outgoing: str, customer_text: str, customer_name: str, reply_text: str = "") -> list[str]:
     """`outgoing`: the exact user content to be sent. `customer_text`: the part of it the customer
     wrote, after redaction. `reply_text`: our own reply inside it, if any (redacted too). The name stem
-    is compared accent-folded on both sides, at the start of a word."""
+    is compared accent-folded on both sides, at the start of a word; an ordinary word written as one
+    passes (Part O PR 2, _ordinary_word)."""
     leaks = [kind for kind, pattern in CHECKS.items() if pattern.search(outgoing)]
-    stems = [name_stem(part) for part in name_parts(customer_name)]
-    lower, reply = fold(customer_text).lower(), fold(reply_text).lower()
-    if any(re.search(NOT_A_LETTER_BEFORE + re.escape(stem), lower) for stem in stems) or any(
-        re.search(NOT_A_LETTER_BEFORE + re.escape(stem), reply) for stem in stems if len(stem) >= REPLY_MIN_STEM
-    ):
+    stems = [(name_stem(part), fold(part).lower()) for part in name_parts(customer_name)]
+    if _name_found(customer_text, stems) or _name_found(reply_text, [s for s in stems if len(s[0]) >= REPLY_MIN_STEM]):
         leaks.append("name")
     return leaks
 
