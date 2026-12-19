@@ -24,7 +24,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
-from app import cost, reasons, tickets
+from app import alerts, cost, reasons, tickets
 from app.brands import brand
 from app.kb import RetrievedArticle, retrieve_articles
 from app.llm import Backends
@@ -220,6 +220,8 @@ def respond(
     if turns >= MAX_MESSAGES:
         return ChatReply(chat_id, "limit", fixed_text(LIMIT, page_language), ask_email=False)
     if capped:
+        # Part O PR 3: one alert per UTC day, with no visitor data.
+        alerts.alert("chat_daily_cap", {"cap_eur": daily_cap_eur}, window="utc_day")
         # No model call at all: the message is kept as a ticket so Tomas can still reply.
         language = question_language(redact(message, "").text, page_language)
         return _store(pool, chat_id, ticket_id, message, page_language,

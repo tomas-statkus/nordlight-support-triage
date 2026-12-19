@@ -216,9 +216,11 @@ def test_a_lithuanian_question_on_the_english_page_is_answered_in_lithuanian(poo
     assert reply["reply"] == fixed_text(HOLDING, "lt")
 
 
-def test_past_the_cap_the_chat_asks_for_an_email_and_calls_no_model(pool, drafts):
+def test_past_the_cap_the_chat_asks_for_an_email_and_calls_no_model(pool, drafts, sent_alerts):
     spend(pool, 4_000_001)  # just over $2 = €2 (a dollar counted as a euro)
     reply = send("Kiek kainuotų automatizavimas?", page_language="en")  # drafts is empty: a call would fail
+    # Part O PR 3: an alert, throttled to one per UTC day, with nothing of the visitor's
+    assert sent_alerts == [("chat_daily_cap", {"cap_eur": 2.0}, "utc_day")]
 
     assert (reply["kind"], reply["ask_email"]) == ("capped", True)
     assert "Pokalbis šiandien ilsisi" in reply["reply"]  # the message's language, as for a holding text

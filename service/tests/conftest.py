@@ -153,3 +153,25 @@ def app_settings(monkeypatch) -> Iterator[dict]:
     app.dependency_overrides[get_settings] = lambda: Settings(_env_file=None, **values)
     yield values
     app.dependency_overrides.clear()
+
+
+# -- alerts (Part O PR 3) ------------------------------------------------------------------------
+
+@pytest.fixture(autouse=True)
+def alerts_off() -> Iterator[None]:
+    """Alerts stay off unless a test turns them on; app/alerts.py keeps module state."""
+    from app import alerts
+
+    alerts.reset()
+    yield
+    alerts.reset()
+
+
+@pytest.fixture
+def sent_alerts(monkeypatch) -> list[tuple[str, dict, str]]:
+    """The alerts a test triggered, as (kind, fields, window), instead of sending them."""
+    from app import alerts
+
+    sent: list[tuple[str, dict, str]] = []
+    monkeypatch.setattr(alerts, "alert", lambda kind, fields, window="hour": sent.append((kind, fields, window)))
+    return sent

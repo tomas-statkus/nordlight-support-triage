@@ -84,7 +84,12 @@ read -rsp "REVIEW_PASSWORD (24+ characters): " NORDLIGHT_REVIEW_PASSWORD; echo
 read -rsp "RESEND_API_KEY (sending-only, taskwirehq.com): " NORDLIGHT_RESEND_API_KEY; echo
 read -rsp "INBOUND_HMAC_SECRET (as in the email worker): " NORDLIGHT_INBOUND_HMAC_SECRET; echo
 email_secrets_guard "$NORDLIGHT_RESEND_API_KEY" "$NORDLIGHT_INBOUND_HMAC_SECRET" || exit 1
-export NORDLIGHT_ANTHROPIC_KEY NORDLIGHT_REVIEW_PASSWORD NORDLIGHT_RESEND_API_KEY NORDLIGHT_INBOUND_HMAC_SECRET
+# Alerts (Part O PR 3): the api's alert emails and the Azure budget's go here. Silent like the secrets, so
+# the address isn't left in the terminal's scrollback.
+read -rsp "Alert email (ALERT_TO and the Azure budget's contact): " NORDLIGHT_ALERT_EMAIL; echo
+alert_email_guard "$NORDLIGHT_ALERT_EMAIL" || exit 1
+export NORDLIGHT_ANTHROPIC_KEY NORDLIGHT_REVIEW_PASSWORD NORDLIGHT_RESEND_API_KEY NORDLIGHT_INBOUND_HMAC_SECRET \
+  NORDLIGHT_ALERT_EMAIL
 
 args=(--resource-group "$RESOURCE_GROUP" --parameters main.bicepparam
       --parameters "apiImage=$api_image" "embedImage=$embed_image")

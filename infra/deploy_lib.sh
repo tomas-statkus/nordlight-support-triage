@@ -165,3 +165,15 @@ update_state() {
   fi
   return 3
 }
+
+# alert_email_guard <address>
+#
+# Part O PR 3: one address with an @ and no spaces (the api's ALERT_TO pattern; Container Apps refuses an
+# empty secret). Says what is wrong, never the value. Returns 0 to go on, 1 to stop.
+alert_email_guard() {
+  if ! [[ "$1" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]]; then
+    echo "The alert email must be one address (name@domain)" >&2
+    return 1
+  fi
+  return 0
+}

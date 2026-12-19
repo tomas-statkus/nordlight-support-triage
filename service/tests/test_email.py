@@ -492,11 +492,15 @@ def only_send(pool):
 
 
 @pytest.mark.db
-def test_a_refused_send_is_visible_and_a_retry_uses_a_new_key(pool, model, resend):
+def test_a_refused_send_is_visible_and_a_retry_uses_a_new_key(pool, model, resend, sent_alerts):
     resend.answers = [httpx.Response(422, json={"name": "validation_error", "message": "The domain is not verified."})]
     ticket_id = receive()["ticket"]
     stored = review(ticket_id, decision="approve")
     assert (stored["status"], stored["sends"][0]["status"]) == ("approved", "failed")
+    # Part O PR 3: one alert, with ids and the status line only (Resend's message can quote the address).
+    ((kind, fields, _),) = sent_alerts
+    assert (kind, str(fields["ticket"]), fields["status"], fields["error"]) == (
+        "email_send_failed", ticket_id, "failed", "HTTP 422")
     assert "Sending problems (1)" in page() and "The domain is not verified." in page()
 
     assert retry(ticket_id, only_send(pool)) == 303
@@ -507,10 +511,11 @@ def test_a_refused_send_is_visible_and_a_retry_uses_a_new_key(pool, model, resen
 @pytest.mark.db
 @pytest.mark.parametrize("answer", [httpx.ReadTimeout("slow"), httpx.Response(503, json={"name": "service_unavailable"}),
                                     httpx.Response(200, text="not json")])
-def test_an_unclear_send_is_retried_with_the_same_key(pool, model, resend, answer):
+def test_an_unclear_send_is_retried_with_the_same_key(pool, model, resend, answer, sent_alerts):
     resend.answers = [answer]
     ticket_id = receive()["ticket"]
     assert review(ticket_id, decision="approve")["sends"][0]["status"] == "unknown"
+    assert [(k, f["status"]) for k, f, _ in sent_alerts] == [("email_send_failed", "unknown")]
     assert "it may have been sent" in page()
 
     assert retry(ticket_id, only_send(pool)) == 303
