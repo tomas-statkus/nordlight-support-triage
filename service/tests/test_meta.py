@@ -24,6 +24,7 @@ ANSWERS_V1 = Path(__file__).resolve().parents[2] / "eval" / "results" / "answers
         "Pagalbos straipsniuose apie tai nieko nėra.",
         "Pagal man pateiktą informaciją negaliu to patvirtinti.",
         "Mano šaltiniuose to nėra.",
+        "Pagal mūsų informaciją, individualios programėlės nėra standartinė paslauga.",  # answers_v7 lt07, kept
         "Esu DI asistentas, todėl negaliu patikrinti užsakymo.",
         # es
         "Los artículos de ayuda no mencionan esto.",

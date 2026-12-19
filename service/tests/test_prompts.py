@@ -204,3 +204,10 @@ def test_the_chat_prompt_answers_how_taskwire_charges_but_never_an_amount():
     prompt = load_answer_prompt("taskwire")
     assert "How Taskwire charges is not such a question" in prompt
     assert "you may never state an amount" in prompt
+
+
+def test_the_chat_prompt_names_according_to_our_information_in_all_three_languages():
+    """Part O PR 2, lt07: "Pagal mūsų informaciją" escalated as meta_talk; the check stays, the prompt names it."""
+    prompt = load_answer_prompt("taskwire")
+    for phrase in ("according to our information", "pagal mūsų informaciją", "según nuestra información"):
+        assert phrase in prompt
