@@ -197,3 +197,10 @@ def test_every_brands_classify_prompt_renders_all_slots_and_no_empty_block(colle
     assert not any(name in rendered for name in others)
     for old, new in prompts._CLASSIFY_BRAND_SLOTS.get(collection, ()):
         assert new.strip() and new in rendered and old not in rendered
+
+
+def test_the_chat_prompt_answers_how_taskwire_charges_but_never_an_amount():
+    """Part O PR 2, es04 ("¿Cobráis por horas?"): the model escalated it as a price question."""
+    prompt = load_answer_prompt("taskwire")
+    assert "How Taskwire charges is not such a question" in prompt
+    assert "you may never state an amount" in prompt

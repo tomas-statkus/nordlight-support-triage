@@ -84,7 +84,7 @@ def test_a_collection_without_an_answer_prompt_is_refused():
 
 @pytest.mark.parametrize("text", [
     "About €900", "900 EUR", "$50 per call", "around 40 euros", "45/h", "60 per hour",
-    "apie 900 eurų", "unos 900 euros", "30 por hora", "50 svarų",
+    "apie 900 eurų", "unos 900 euros", "30 por hora", "50 svarų", "€40/hour", "40 € por hora",
 ])
 def test_prices_are_found(text):
     assert states_price(text)
@@ -93,6 +93,10 @@ def test_prices_are_found(text):
 @pytest.mark.parametrize("text", [
     "a free 15-minute call", "30 days of free fixes", "within 1 business day", "deleted within 12 months",
     "No prices are published.", "Kaina priklauso nuo žingsnių skaičiaus.",
+    # Part O PR 2, es04: how Taskwire charges, with no amount, is an answer
+    "No cobramos por horas: cada proyecto recibe un presupuesto cerrado por escrito tras la llamada.",
+    "Taskwire doesn't bill by the hour; each build gets a fixed quote in writing.",
+    "Taskwire neima valandinio mokesčio: kiekvienam projektui raštu pateikiama fiksuota kaina.",
 ])
 def test_numbers_that_are_not_prices_pass(text):
     assert not states_price(text)
