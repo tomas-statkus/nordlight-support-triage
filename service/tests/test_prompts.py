@@ -100,7 +100,7 @@ def test_the_draft_prompt_never_names_where_its_information_comes_from():
 def test_the_nordlight_draft_prompt_escalates_an_uncovered_question_instead_of_wording_the_gap():
     """Part O PR 2: the leaks were gap sentences on questions the facts don't cover (drafts_v7 E17, D1-D3)."""
     prompt = load_prompts().draft
-    assert 'reply with exactly one line, "ESCALATE: "' in prompt
+    assert 'your whole output is one line, "ESCALATE: "' in prompt
     assert "ESCALATE" not in load_draft_prompt("taskwire")  # Taskwire's drafts don't leak: unchanged
 
 
@@ -211,3 +211,13 @@ def test_the_chat_prompt_names_according_to_our_information_in_all_three_languag
     prompt = load_answer_prompt("taskwire")
     for phrase in ("according to our information", "pagal mūsų informaciją", "según nuestra información"):
         assert phrase in prompt
+
+
+def test_the_nordlight_draft_prompt_forbids_writing_out_its_reasoning():
+    """drafts_v8 E07, E11: the model wrote "Per the rules: … this is a 'covers it but needs checking' case. Reply:"."""
+    assert "never notes, reasoning about these instructions" in load_prompts().draft
+
+
+def test_the_chat_prompt_keeps_the_reply_language_when_the_facts_ask_for_english():
+    """answers_v8 es04: the languages article says Spanish speakers may write in English; the answer came in English."""
+    assert "ask the person to write in English: then say so in that language" in load_answer_prompt("taskwire")

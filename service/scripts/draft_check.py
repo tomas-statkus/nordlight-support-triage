@@ -73,6 +73,8 @@ COLUMNS = [
     "reply_language", "wrong_language", "holding_ok", "draft_model", "draft_prompt", "input_tokens",
     "output_tokens", "claim_check", "claims", "unsupported", "unsupported_spans", "claim_input_tokens",
     "claim_output_tokens", "claim_items",
+    # Part O PR 2: the classifier's labels, to explain routing and per-question retrieval (fictional cases only)
+    "category", "summary", "requests",
 ]
 
 
@@ -161,7 +163,14 @@ def score(case: dict, stored: dict) -> dict:
         "input_tokens": sum(c["input_tokens"] or 0 for c in draft_calls),
         "output_tokens": sum(c["output_tokens"] or 0 for c in draft_calls),
         **claim_columns(stored.get("claim_check"), stored["calls"]),
+        **label_columns(stored.get("labels")),
     }
+
+
+def label_columns(labels: dict | None) -> dict:
+    labels = labels or {}
+    return {"category": labels.get("category", ""), "summary": labels.get("summary", ""),
+            "requests": " | ".join(labels.get("requests", []))}
 
 
 def score_taskwire(case: dict, triaged: Triaged) -> dict:
@@ -170,6 +179,7 @@ def score_taskwire(case: dict, triaged: Triaged) -> dict:
         "draft": triaged.draft, "language": triaged.language, "escalation_reason": triaged.escalation_reason,
         "status": triaged.status, "route": triaged.route, "retrieved_titles": [a.title for a in triaged.articles],
         "model": triaged.draft_model, "calls": triaged.calls_json(), "collection": "taskwire",
+        "labels": triaged.labels.model_dump() if triaged.labels is not None else None,
         "claim_check": triaged.claim_check.to_json() if triaged.claim_check is not None else None,
     })
     draft = triaged.draft or ""
