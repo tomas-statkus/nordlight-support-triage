@@ -359,6 +359,21 @@ def test_a_shadow_mode_check_runs_after_the_reply_and_still_records_its_verdict(
     assert rows(pool, "SELECT count(*) FROM tickets") == [(0,)]
     log = "\n".join(r.getMessage() for r in caplog.records)
     assert f"claim check chat {reply.conversation_id}: claims=1 unsupported=1 reason=unsupported_claim mode=shadow" in log
+    # Part O PR 2: the items are on the turn, so the flag can be traced to its claim; the log stays counts only.
+    [(stored,)] = rows(pool, "SELECT claim_check FROM chat_turns")
+    [claim] = stored["claims"]
+    assert claim["supported"] is False and claim["span"] and stored["prompt_id"]
+    assert claim["span"] not in log and claim["claim"] not in log
+
+
+def test_a_shadow_check_that_made_no_call_still_stores_why(pool):
+    """No checker (local mode without a key): no call to add, but the turn records check_unavailable."""
+    b = backends(cloud=FakeBackend("claude-fake", drafts=(ANSWER,)), checker=None)
+    later = Collected()
+    respond(pool, b, "How does a project start?", "en", None, 2.0, "shadow", later)
+    later.run()
+    [(stored, calls)] = rows(pool, "SELECT claim_check, calls FROM chat_turns")
+    assert stored["failure"] == "check_unavailable" and [c["step"] for c in calls] == ["embed", "draft"]
 
 
 def test_enforce_mode_checks_before_replying(pool):

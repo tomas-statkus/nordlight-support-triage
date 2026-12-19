@@ -149,22 +149,24 @@ def insert_turn(
 
 def record_claim_check(pool: ConnectionPool, chat_id: UUID, turn_id: int, check: Callable[[], ClaimCheck]) -> None:
     """Shadow mode (Part O): runs the claim check after the response has gone out, then adds its call (with
-    the verdict) and its tokens to the stored turn, so the daily cap counts them. Never raises: a background
-    task has nobody to report to, so a failure is logged by type only."""
+    the verdict) and its tokens to the stored turn, so the daily cap counts them, and (Part O PR 2) its items
+    to chat_turns.claim_check, so a flag can be traced to its claim. They go with the turn in the 30-day purge.
+    Never raises: a background task has nobody to report to, so a failure is logged by type only."""
     checked = check()
     call = claim_check_call(checked)
-    if call is not None:
-        try:
-            with pool.connection() as conn:
-                conn.execute(
-                    """UPDATE chat_turns SET calls = calls || %s,
-                              input_tokens = coalesce(input_tokens, 0) + %s,
-                              output_tokens = coalesce(output_tokens, 0) + %s
-                       WHERE id = %s""",
-                    (Jsonb([asdict(call)]), call.input_tokens or 0, call.output_tokens or 0, turn_id),
-                )
-        except Exception as error:  # noqa: BLE001  the type only: a driver message can name the host
-            logger.warning("claim check chat %s: not stored (%s)", chat_id, type(error).__name__)
+    calls, tokens_in, tokens_out = ([asdict(call)], call.input_tokens or 0, call.output_tokens or 0) if call else ([], 0, 0)
+    try:
+        with pool.connection() as conn:
+            conn.execute(
+                """UPDATE chat_turns SET calls = calls || %s,
+                          input_tokens = coalesce(input_tokens, 0) + %s,
+                          output_tokens = coalesce(output_tokens, 0) + %s,
+                          claim_check = %s
+                   WHERE id = %s""",
+                (Jsonb(calls), tokens_in, tokens_out, Jsonb(checked.to_json()), turn_id),
+            )
+    except Exception as error:  # noqa: BLE001  the type only: a driver message can name the host
+        logger.warning("claim check chat %s: not stored (%s)", chat_id, type(error).__name__)
     logger.info("claim check chat %s: %s mode=shadow", chat_id, checked.log_fields())
 
 
