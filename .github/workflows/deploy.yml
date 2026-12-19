@@ -202,3 +202,21 @@ jobs:
             echo "Not yet: $body"; sleep 15
           done
           echo "::error::/health not all ok; roll back with the previous tag in the summary"; exit 1
+
+      - name: Classify smoke test (one fictional ticket per brand, Haiku; under $0.001)
+        # /health doesn't call the model: on 19 Dec 2026 it said ok while the Anthropic credit balance was
+        # empty and every classify failed with HTTP 400. This runs the image just deployed on the runner, with
+        # the repository's key (same org balance; production's key is a Container Apps secret this job can't
+        # read, by design). A failure fails the run, which alerts, but the new revision stays live: it's
+        # not a rollback trigger, so a rollback still deploys while the API is down.
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          set -o pipefail  # the default shell is bash -e only: without this, `| tee` would hide a failure
+          # The image is public in GHCR (README "Azure"), so no login and no packages permission.
+          if docker run --rm -e ANTHROPIC_API_KEY "$IMAGE:$TAG" python -m scripts.classify_smoke | tee smoke.txt; then
+            { echo "Classify smoke test:"; sed 's/^/- /' smoke.txt; } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::Classify smoke test failed on $IMAGE:$TAG. It stays live (no automatic rollback); see the api log's 'Anthropic rejected the request' line"
+            exit 1
+          fi

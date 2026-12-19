@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from app.brands import BRANDS, brand
 from app.llm.prompts import (
     CLASSIFY_PROMPT_ID,
     PROMPTS_DIR,
@@ -172,3 +173,20 @@ def test_a_brand_sentence_missing_from_classify_txt_fails_loudly(monkeypatch):
     monkeypatch.setitem(prompts._CLASSIFY_BRAND_SLOTS, "taskwire", (("No such sentence.", "x"),))
     with pytest.raises(ValueError, match="no longer has the brand sentence"):
         load_classify_prompt("taskwire")
+
+
+@pytest.mark.parametrize("collection", sorted(BRANDS))
+def test_every_brands_classify_prompt_renders_all_slots_and_no_empty_block(collection):
+    """19 Dec 2026's outage (HTTP 400s) was the credit balance, but a slot that rendered empty or not at all
+    would look the same from outside: this checks the rendered text itself, for every brand."""
+    from app.llm import prompts
+
+    v3, rendered = load_prompts().classify, load_classify_prompt(collection)
+    blocks = rendered.split("\n\n")
+    assert all(block.strip() for block in blocks)
+    assert len(blocks) == len(v3.split("\n\n"))
+    assert brand(collection).name.split()[0] in blocks[0]  # the opening line names this business
+    others = [brand(c).name.split()[0] for c in BRANDS if c != collection]
+    assert not any(name in rendered for name in others)
+    for old, new in prompts._CLASSIFY_BRAND_SLOTS.get(collection, ()):
+        assert new.strip() and new in rendered and old not in rendered
