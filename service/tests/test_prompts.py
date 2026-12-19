@@ -94,7 +94,14 @@ def test_the_draft_prompt_never_names_where_its_information_comes_from():
     prompt = load_prompts().draft
     assert "never say what is or isn't mentioned, stated or covered" in prompt
     assert "a colleague will check and follow up within one working day" in prompt
-    assert "never say that information is missing" in prompt
+    assert "Never say that information is missing" in prompt
+
+
+def test_the_nordlight_draft_prompt_escalates_an_uncovered_question_instead_of_wording_the_gap():
+    """Part O PR 2: the leaks were gap sentences on questions the facts don't cover (drafts_v7 E17, D1-D3)."""
+    prompt = load_prompts().draft
+    assert 'reply with exactly one line, "ESCALATE: "' in prompt
+    assert "ESCALATE" not in load_draft_prompt("taskwire")  # Taskwire's drafts don't leak: unchanged
 
 
 def test_the_claim_check_prompt_treats_the_customer_message_as_context_not_evidence():

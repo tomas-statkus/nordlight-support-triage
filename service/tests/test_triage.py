@@ -193,6 +193,23 @@ def test_a_draft_that_talks_about_its_articles_is_kept_but_escalated():
     assert result.draft_model == "qwen-fake"
 
 
+@pytest.mark.parametrize("draft", [
+    "ESCALATE: the facts don't mention gift cards",
+    "Thanks for asking.\n\nESCALATE: gift cards aren't covered",  # anywhere, as in the chat
+])
+def test_an_escalate_line_becomes_the_holding_reply_and_no_claim_check(draft):
+    """Part O PR 2: the model never words the gap itself (drafts_v7 E17, D1-D3 named their source doing it)."""
+    checker = FakeChecker()
+    b = dataclasses.replace(backends(classifier=FakeBackend("qwen-fake", drafts=[draft])), checker=checker)
+    result = run(b)
+
+    assert (result.status, result.escalation_reason) == ("escalated", "not_covered")
+    assert result.draft == holding_reply("en") and result.draft_model is None
+    assert "gift" not in result.draft
+    assert [c.step for c in result.calls] == ["classify", "embed", "draft"]  # no claim_check call
+    assert checker.calls == []
+
+
 def test_a_lithuanian_ticket_asks_for_a_lithuanian_draft():
     ticket = TICKET.model_copy(update={"message": "Laba diena, kilimėlis netiko. Ar galiu jį grąžinti?"})
     b = backends()

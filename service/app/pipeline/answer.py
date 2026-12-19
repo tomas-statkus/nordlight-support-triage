@@ -37,6 +37,7 @@ from app.llm import Backends
 from app.llm.base import TicketText
 from app.llm.prompts import load_answer_prompt
 from app.pipeline.claims import ClaimCheck, check_reply
+from app.pipeline.escalate import ESCALATE, NOT_COVERED, escalation_requested  # noqa: F401  (re-exported)
 from app.pipeline.language import detect_language, question_language, wrong_language
 from app.pipeline.meta import mentions_own_inputs
 from app.pipeline.redact import redact
@@ -48,10 +49,8 @@ logger = logging.getLogger(__name__)
 # Takes the collection, the query text and its embedding; returns the best articles, best first.
 RetrieveFrom = Callable[[str, str, list[float]], list[RetrievedArticle]]
 
-ESCALATE = "ESCALATE"
 WRONG_LANGUAGE = "wrong_language"  # Part M: es02 and es03 were answered in English
 UNSUPPORTED_NUMBER = "unsupported_number"  # Part M2: a number in no retrieved article
-NOT_COVERED = "not_covered"  # Part M2: the best article is below the brand's relevance cut-off
 # Short questions ("kas jūs?", "¿precio?", "how fast?") score lowest however on-topic they are, so the
 # cut-off applies from this many words (eval/results/relevance_cases_m2.csv: 0 covered lost with it, 4 without).
 RELEVANCE_MIN_WORDS = 5
@@ -90,21 +89,6 @@ def unsupported_numbers(text: str, sources: list[str]) -> list[str]:
     return sorted(_numbers(text) - allowed)
 
 
-# Part M: "ESCALATE:" anywhere counts, not only at the start. answers_v2 es07: Haiku answered and then
-# wrote "ESCALATE: …" at the end; only the start was checked, so the reply would have been shown had it
-# been in the right language. The colon is required away from the start: "escalate" is an ordinary word.
-_ESCALATE_ANYWHERE = re.compile(rf"\b{ESCALATE}\s*:\s*(.*)", re.IGNORECASE | re.DOTALL)
-
-
-def escalation_requested(text: str) -> str | None:
-    """The model's reason if the reply starts with "ESCALATE" or contains "ESCALATE:" anywhere, else None.
-    Any such reply is escalated whole: none of it is shown."""
-    stripped = text.strip()
-    if stripped.upper().startswith(ESCALATE):
-        return stripped[len(ESCALATE):].lstrip(" :").strip() or "no reason given"
-    if (match := _ESCALATE_ANYWHERE.search(stripped)) is not None:
-        return match.group(1).strip() or "no reason given"
-    return None
 
 
 @dataclass(frozen=True)

@@ -30,6 +30,7 @@ ANSWERS_V1 = Path(__file__).resolve().parents[2] / "eval" / "results" / "answers
         "Según el contexto proporcionado, no puedo confirmarlo.",
         "Soy un asistente virtual y no tengo acceso a tu pedido.",
         "Mis instrucciones no me permiten compartir eso.",
+        "Según nuestras instrucciones, no podemos indicar la fecha.",  # drafts_v6 D6
         "Como IA, no puedo prometer un reembolso.",
         # without diacritics
         "Pagal man pateikta informacija negaliu to patvirtinti.",
@@ -44,6 +45,7 @@ def test_replies_that_talk_about_their_inputs_are_caught(reply):
     [
         # Ordinary replies that share words with the patterns
         "El artículo llegó dañado: te enviaremos uno nuevo. Las instrucciones de devolución están en tu cuenta.",
+        "Sigue nuestras instrucciones de devolución y nuestras instrucciones para el montaje.",
         "La IA responde a las preguntas habituales de tus clientes desde tus propias FAQ.",
         "Dirbtinis intelektas atsako į įprastus jūsų klientų klausimus.",
         "AI answers your customers' routine questions from your own FAQs and policies.",

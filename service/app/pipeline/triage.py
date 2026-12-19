@@ -36,6 +36,7 @@ from app.llm import Backends
 from app.llm.base import CallStats, TicketText
 from app.llm.prompts import CLASSIFY_PROMPT_ID, load_classify_prompt, load_draft_prompt, prompt_id
 from app.pipeline.claims import ClaimCheck, check_reply
+from app.pipeline.escalate import NOT_COVERED, escalation_requested
 from app.pipeline.guard import BLOCKED_PREFIX
 from app.pipeline.holding import holding_reply
 from app.pipeline.language import detect_language
@@ -188,6 +189,11 @@ def process(
             calls.append(Call.of("draft", result.stats))
             if result.text is None:
                 reason = draft_failure_reason(result.reason)
+            elif escalation_requested(result.text) is not None:
+                # Part O PR 2: the facts don't cover the question (draft.txt's ESCALATE line). The fixed holding
+                # reply replaces it, so no model-worded gap reaches the reviewer: those were the source leaks
+                # (drafts_v7_cloud E17, E18, D1-D3). The model's reason isn't stored: it may quote the customer.
+                reason, draft = NOT_COVERED, holding_reply(language, collection)
             else:
                 draft, draft_model = result.text, result.stats.model
                 # Checked even when meta_talk escalates it: the reviewer sees which claims to fix.

@@ -98,6 +98,8 @@ PATTERNS = [
         r"\b(el\s+)?contexto\s+(proporcionado|dado|facilitado|disponible)\b",
         r"\b(mis|las)\s+instrucciones\s+(que\s+tengo|del\s+sistema|recibidas)\b",
         r"\bmis\s+instrucciones\b",
+        # drafts_v6 D6 "según nuestras instrucciones". Not a return's: "nuestras instrucciones de devolución".
+        r"\bnuestras\s+instrucciones\b(?!\s+(de|para)\b)",
         r"\bbase\s+de\s+conocimientos?\b",
         r"\bno\s+(mencionamos|menciono|se\s+mencionan?)\b|\bno\s+(esta|estan)\s+mencionad[oa]s?\b",
         r"\b(la\s+)?informacion\s+(proporcionada|facilitada|que\s+tengo|de\s+la\s+que\s+dispongo)\b",
