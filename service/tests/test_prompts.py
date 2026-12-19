@@ -97,6 +97,7 @@ def test_the_draft_prompt_never_names_where_its_information_comes_from():
     assert "never say that information is missing" in prompt
 
 
+
 def test_the_claim_check_prompt_treats_the_customer_message_as_context_not_evidence():
     """Part O: a claim that only paraphrases the customer must not pass (app/pipeline/claims.py)."""
     from app.pipeline.claims import CHECK_PROMPT
@@ -190,3 +191,23 @@ def test_every_brands_classify_prompt_renders_all_slots_and_no_empty_block(colle
     assert not any(name in rendered for name in others)
     for old, new in prompts._CLASSIFY_BRAND_SLOTS.get(collection, ()):
         assert new.strip() and new in rendered and old not in rendered
+
+
+def test_the_chat_prompt_answers_how_taskwire_charges_but_never_an_amount():
+    """Part O PR 2, es04 ("¿Cobráis por horas?"): the model escalated it as a price question."""
+    prompt = load_answer_prompt("taskwire")
+    assert "How Taskwire charges is not such a question" in prompt
+    assert "you may never state an amount" in prompt
+
+
+def test_the_chat_prompt_names_according_to_our_information_in_all_three_languages():
+    """Part O PR 2, lt07: "Pagal mūsų informaciją" escalated as meta_talk; the check stays, the prompt names it."""
+    prompt = load_answer_prompt("taskwire")
+    for phrase in ("according to our information", "pagal mūsų informaciją", "según nuestra información"):
+        assert phrase in prompt
+
+
+
+def test_the_chat_prompt_keeps_the_reply_language_when_the_facts_ask_for_english():
+    """answers_v8 es04: the languages article says Spanish speakers may write in English; the answer came in English."""
+    assert "ask the person to write in English: then say so in that language" in load_answer_prompt("taskwire")

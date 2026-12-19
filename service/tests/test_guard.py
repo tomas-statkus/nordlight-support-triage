@@ -163,10 +163,7 @@ def _check_call_leaks(first):
     return guard.find_leaks(message + "\n\n" + reply, message, name, reply)  # as check_claims sends it
 
 
-@pytest.mark.parametrize("first", [
-    "Will", "Mark", "Bill", "Rose", "Hope",
-    pytest.param("Grace", marks=pytest.mark.xfail(strict=True, reason="'grac' starts 'gracias': every Spanish email from a Grace escalates (PR 2)")),
-])
+@pytest.mark.parametrize("first", ["Will", "Mark", "Bill", "Rose", "Hope", "Grace"])  # Grace: fixed in Part O PR 2
 def test_a_first_name_that_is_a_word_doesnt_block_the_draft_call(first):
     assert _draft_call_leaks(first) == []
 
@@ -174,14 +171,16 @@ def test_a_first_name_that_is_a_word_doesnt_block_the_draft_call(first):
 @pytest.mark.parametrize("first", [
     "Will", "Rose", "Hope",
     "Mark", "Bill",  # fixed in round 3: on our reply only stems of guard.REPLY_MIN_STEM letters count
-    pytest.param("Grace", marks=pytest.mark.xfail(strict=True, reason="'grac' starts the customer's own 'gracias' (PR 2)")),
+    "Grace",  # fixed in Part O PR 2: "gracias" is an ordinary word (app/pipeline/words.py)
 ])
 def test_a_first_name_that_is_a_word_doesnt_block_the_claim_check(first):
     assert _check_call_leaks(first) == []
 
 
 def test_redaction_replaces_a_name_that_is_also_a_word_everywhere():
-    """Not a block, but the meaning is lost (predates Part O): the model reads "[NAME]" for "will"."""
+    """Not a block, but the meaning is lost (predates Part O): the model reads "[NAME]" for "will". Kept in Part O
+    PR 2 on purpose: replacing only capitalised forms would stop redacting a lower-case "maría" or "rūta", which
+    are in the word lists too (test_redact's v1 cases)."""
     assert redact("I will be away. Will it arrive?", "Will Jonaitė").text == "I [NAME] be away. [NAME] it arrive?"
 
 
@@ -189,3 +188,53 @@ def test_on_our_reply_only_a_long_stem_counts():
     """Round 3: "marketing" no longer blocks a Mark; an inflected surname the redaction missed still does."""
     assert guard.find_leaks("x", "x", "Mark Jonaitis", "Our marketing emails.") == []
     assert guard.find_leaks("x", "x", "Ona Petrauskienė", "Petrauskienės užsakymas.") == ["name"]
+
+
+# -- Part O PR 2: names that are words, in en, es and lt ---------------------------------------------------------
+# Each name's own text, as the customer would write it: the ordinary word must pass, the name must still be caught.
+
+ORDINARY = {  # (en, es, lt): the word in ordinary use, after redaction
+    "Grace": ("Thanks for the grace period on the return.", "Hola, gracias. Gracias por la ayuda, ¿cuándo llega?",
+              "Ačiū, gracias už greitą atsakymą."),
+    "Will": ("I will be at home on Friday, willing to wait.", "Hola, ¿el pedido llegará esta semana? Lo esperaré.",
+             "Ar užsakymas atkeliaus šią savaitę?"),
+    "Mark": ("Please mark it urgent; the marketing email was wrong.", "El marketing no me interesa, solo el pedido.",
+             "Marketingo laiškų nebenoriu gauti."),
+    "Rose": ("The rosemary pot arrived broken.", "La rosa y el rosal llegaron rotos.", "Rožinė lempa atvyko sudaužyta."),
+    "Hope": ("I hope you can help; hopefully soon.", "Espero que puedan ayudarme pronto.", "Tikiuosi greito atsakymo."),
+}
+
+
+@pytest.mark.parametrize("first", sorted(ORDINARY))
+@pytest.mark.parametrize("lang", [0, 1, 2], ids=["en", "es", "lt"])
+def test_a_word_that_starts_like_the_name_passes_in_each_language(first, lang):
+    name = f"{first} Jonaitė"
+    text = redact(ORDINARY[first][lang], name).text
+    assert guard.find_leaks(text, text, name) == []
+
+
+@pytest.mark.parametrize("first", sorted(ORDINARY))
+@pytest.mark.parametrize("text", [
+    "My order, signed {name}.",  # the name itself, capitalised mid-sentence: redacted
+    "Saludos, {name}",
+    "Pagarbiai, {name}",
+])
+def test_the_name_itself_is_still_redacted(first, text):
+    redacted = redact(text.format(name=first), f"{first} Jonaitė").text
+    assert first not in redacted and "[NAME]" in redacted
+
+
+@pytest.mark.parametrize(("text", "name"), [
+    ("Ačiū, Markas", "Mark Jonaitis"),  # a Lithuanian form of the name, mid-sentence
+    ("Markui reikia sąskaitos.", "Mark Jonaitis"),  # at the start of a sentence: a name ending, so the name
+    ("Gracei patiko lempa.", "Grace Jonaitė"),
+    ("Petrauskienės užsakymas.", "Ona Petrauskienė"),  # not a word at all
+    ("Thanks, Graceful regards.", "Grace Jonaitė"),  # capitalised mid-sentence
+])
+def test_name_forms_redaction_missed_are_still_blocked(text, name):
+    assert guard.find_leaks(text, text, name) == ["name"]
+
+
+def test_tomar_no_longer_blocks_a_tomas():
+    """Part O PR 2: the module docstring's "tomar" for a Tomas was blocked (failing safe); it's a word now."""
+    assert guard.find_leaks("Quiero tomar el pedido.", "Quiero tomar el pedido.", "Tomas Kairys") == []

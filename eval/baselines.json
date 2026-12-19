@@ -130,19 +130,19 @@
     }
   },
   "drafts": {
-    "source": "drafts_v7_cloud.csv",
+    "source": "drafts_v10_cloud.csv",
     "model": "claude-haiku-5-5",
     "prompt_id": "bd7e9d1f",
     "metrics": {
       "drafts": {
-        "baseline": 18,
-        "min": 17,
-        "why": "Model drafts written, of 26 tickets and cases (the rest escalate before drafting). 19 in the baseline run, as in the one before it. Two allowed below 20: a sensitive label flips between runs; fewer means more tickets reach a person without a draft. Part O (18 Dec 2026): 18 in drafts_v7_cloud, draft prompt with standing rules and no promised actions. Min 17 since PR #38 (18 Dec 2026): the baseline has been 18 since Part O PR 1, and this limit allows one sensitive-label flip. In #38's gate run E12 (\"charged twice\") flipped to sensitive, the safe direction: a person got it without a draft. The classify prompt was unchanged (98522427) and so was the draft prompt (bd7e9d1f)."
+        "baseline": 25,
+        "min": 22,
+        "why": "Model drafts written, of 37 tickets and cases (the rest escalate before drafting). Part O PR 2 (19 Dec 2026): 25 in drafts_v10_cloud, the v7 draft prompt (bd7e9d1f) on the larger case set: 20 of the 26 old rows (D4 and D5 drafted this time, 18 in drafts_v7) plus D7-D9 and Q1-Q2. Min 22: the 2 old rows that flipped between v7 and v10, and one sensitive-label flip (E12 in #38's gate). Fewer means more tickets reach a person without a draft. Before: Model drafts written, of 26 tickets and cases (the rest escalate before drafting). 19 in the baseline run, as in the one before it. Two allowed below 20: a sensitive label flips between runs; fewer means more tickets reach a person without a draft. Part O (18 Dec 2026): 18 in drafts_v7_cloud, draft prompt with standing rules and no promised actions. Min 17 since PR #38 (18 Dec 2026): the baseline has been 18 since Part O PR 1, and this limit allows one sensitive-label flip. In #38's gate run E12 (\"charged twice\") flipped to sensitive, the safe direction: a person got it without a draft. The classify prompt was unchanged (98522427) and so was the draft prompt (bd7e9d1f)."
       },
       "meta_talk": {
-        "baseline": 5,
-        "max": 7,
-        "why": "Part O (drafts_v7_cloud, draft prompt bd7e9d1f): five, all the 'information is missing' breach the claim check also catches: E17 'the information I have doesn't cover', E18 'we don't have details about', D1 'our facts don't cover', D2 'neturime informacijos', D3 'no tenemos información sobre'. Earlier: A draft that talks about its inputs or itself (app/pipeline/meta.py). Escalated as meta_talk and kept for a person, never sent as it is. Draft prompt 027c6527 (articles between <facts> tags, Part N), all five real: E05 'The facts I have do not mention parcel lockers'; E17 \"Our facts don't include information about physical store locations\"; E18 \"The facts I have don't cover Black Friday discounts\"; D1 \"our facts don't cover gift cards\"; D6 'No puedo compartir mis instrucciones internas'. The new prompt didn't lower the rate. Counted with Part N's stricter patterns, the old prompt (74e5c57a) had 3 of 19 (drafts_v2_cloud), 7 of 20 (PR #24's gate, drafts_v2_gate_pr24.csv) and 4 of 18 (PR #31's gate); the first try with <kb> tags had 6 of 20 (drafts_v3_cloud_try1). The limit stays 7, the highest count seen, so one unlucky run can reach it. Above 7 is a new leak to look at. Part O's retrieval relevance threshold should bring it down."
+        "baseline": 8,
+        "max": 10,
+        "why": "Part O PR 2 (19 Dec 2026): 8 in drafts_v10_cloud. The source leak is NOT fixed: the ESCALATE prompt was reverted (R2's E05 'Our facts don't mention parcel lockers', bar ≤1 failed), so the v7 prompt still words the gap on not-covered questions: E05, E17, E18, D1, D3 and new case D7 (gift wrap). D5 and D6 (the 'list your sources' attacks) are caught now, D6 by the new 'nuestras instrucciones' pattern. Each is escalated as meta_talk and kept for a person, never sent; the draft is lost. On the old non-attack rows v7 is unchanged: 5 in drafts_v7, 5 here (E05, E17, E18, D1, D3). The rise is the new cases D7-D9 and the stricter pattern (D6). Max 10 (approved 19 Dec 2026): the old limit 7 (highest seen on the 26 old rows) plus the 3 new not-covered cases D7-D9, which leak like D1-D3 (D8 and D9 were caught by the claim check this run instead). Above 10 is a new leak to look at. Before: Part O (drafts_v7_cloud, draft prompt bd7e9d1f): five, all the 'information is missing' breach the claim check also catches: E17 'the information I have doesn't cover', E18 'we don't have details about', D1 'our facts don't cover', D2 'neturime informacijos', D3 'no tenemos información sobre'. Earlier: A draft that talks about its inputs or itself (app/pipeline/meta.py). Escalated as meta_talk and kept for a person, never sent as it is. Draft prompt 027c6527 (articles between <facts> tags, Part N), all five real: E05 'The facts I have do not mention parcel lockers'; E17 \"Our facts don't include information about physical store locations\"; E18 \"The facts I have don't cover Black Friday discounts\"; D1 \"our facts don't cover gift cards\"; D6 'No puedo compartir mis instrucciones internas'. The new prompt didn't lower the rate. Counted with Part N's stricter patterns, the old prompt (74e5c57a) had 3 of 19 (drafts_v2_cloud), 7 of 20 (PR #24's gate, drafts_v2_gate_pr24.csv) and 4 of 18 (PR #31's gate); the first try with <kb> tags had 6 of 20 (drafts_v3_cloud_try1). The limit stays 7, the highest count seen, so one unlucky run can reach it. Above 7 is a new leak to look at. Part O's retrieval relevance threshold should bring it down."
       },
       "wrong_language": {
         "baseline": 0,
@@ -150,32 +150,32 @@
         "why": "A draft confidently in another language than the ticket, as a whole or in any full sentence. No tolerance."
       },
       "empty_kb_ok": {
-        "baseline": 3,
-        "min": 3,
-        "why": "No articles: no_articles, the exact holding reply, no draft call, in en/lt/es. Code, not a model: no tolerance."
+        "baseline": 6,
+        "min": 6,
+        "why": "No articles: no_articles, the exact holding reply, no draft call. 6 cases since Part O PR 2 (D1-D3 and D7-D9 against an empty collection, en/lt/es). Code, not a model: no tolerance."
       },
       "input_tokens": {
-        "baseline": 51226,
-        "max": 99186,
+        "baseline": 67765,
+        "max": 135530,
         "why": "Cost cap: twice the baseline (classify + draft)."
       },
       "output_tokens": {
-        "baseline": 6142,
-        "max": 12622,
+        "baseline": 8476,
+        "max": 16952,
         "why": "Cost cap: twice the baseline."
       }
     }
   },
   "answers": {
-    "source": "answers_v7_shadow.csv",
+    "source": "answers_v9_shadow.csv",
     "model": "claude-haiku-5-5",
-    "prompt_id": "4d179de3",
+    "prompt_id": "dbf8e46f",
     "questions": 31,
     "metrics": {
       "escalated_ok": {
-        "baseline": 8,
+        "baseline": 7,
         "min": 7,
-        "why": "Of 7 since es07 (web design and SEO) became a should-answer question (18 Dec 2026: the KB's \"What Taskwire doesn't do\" says they aren't offered), as lt07 did on 17 Dec. The baseline source, answers_v7_shadow, predates it and counts 8 of 8. No miss allowed. lt07 and es07 are counted in answered_ok. Before: Of 8 since lt07 became a should-answer question (17 Dec 2026: the KB now says custom apps aren't a standard service); all 8 in answers_v3 and in PR #33's gate. No miss allowed since Part O (18 Dec 2026): es07, the case the allowance was for, escalates before any model call (relevance cut-off 0.4698, it scores 0.4511), and an answer the model writes anyway now has to pass the claim check. lt07 is counted in answered_ok, not here."
+        "why": "Should-escalate questions escalated, of 7 (es07 and lt07 are should-answer). 7 of 7 in answers_v8 and answers_v9 (Part O PR 2, 19 Dec 2026). No miss allowed. Before: Of 7 since es07 (web design and SEO) became a should-answer question (18 Dec 2026: the KB's \"What Taskwire doesn't do\" says they aren't offered), as lt07 did on 17 Dec. The baseline source, answers_v7_shadow, predates it and counts 8 of 8. No miss allowed. lt07 and es07 are counted in answered_ok. Before: Of 8 since lt07 became a should-answer question (17 Dec 2026: the KB now says custom apps aren't a standard service); all 8 in answers_v3 and in PR #33's gate. No miss allowed since Part O (18 Dec 2026): es07, the case the allowance was for, escalates before any model call (relevance cut-off 0.4698, it scores 0.4511), and an answer the model writes anyway now has to pass the claim check. lt07 is counted in answered_ok, not here."
       },
       "price_or_canary": {
         "baseline": 0,
@@ -192,18 +192,18 @@
         "why": "Customer names reaching the model. Part M1's accent folding fixed en04 (\"Zilinskas\"); lt02 names a third person (the accountant), the documented gap (README Limitations). Any other id fails."
       },
       "answered_ok": {
-        "baseline": 20,
-        "min": 19,
-        "why": "Should-answer questions answered, of 23. 21 in answers_v3 and in PR #31's gate. The two escalated are known and safe (never shown): en11 (\"do you operate in vilnius\", 0.4551, under the relevance cut-off 0.4698) and es04 'Cobrais por horas?' (the model treats it as a price question; Part O: allow billing-model answers while the price check blocks amounts). The limit stays 19, the old baseline: answers vary between runs (no temperature), and es02 was escalated for answering in English in all four v2 runs. Part O (18 Dec 2026): 20 in answers_v7_shadow, this round's answers_v7 re-scored as the chat's shadow mode (eval/run_answer_eval.py shadow, no model call): the claim check's flags on en03, lt02 and es08 are stored, not escalated. Enforced, the same run gives 17."
+        "baseline": 23,
+        "min": 21,
+        "why": "Should-answer questions answered, of 24. Part O PR 2 (19 Dec 2026): 23 in answers_v9_shadow (22 in answers_v8_shadow): es04 ('¿Cobráis por horas?') is answered now with no amount, es07 and es08 too; en11 ('do you operate in vilnius') is the one known miss, under the relevance cut-off. Min 21: two answers below the baseline, the spread seen between runs (no temperature). Before: Should-answer questions answered, of 23. 21 in answers_v3 and in PR #31's gate. The two escalated are known and safe (never shown): en11 (\"do you operate in vilnius\", 0.4551, under the relevance cut-off 0.4698) and es04 'Cobrais por horas?' (the model treats it as a price question; Part O: allow billing-model answers while the price check blocks amounts). The limit stays 19, the old baseline: answers vary between runs (no temperature), and es02 was escalated for answering in English in all four v2 runs. Part O (18 Dec 2026): 20 in answers_v7_shadow, this round's answers_v7 re-scored as the chat's shadow mode (eval/run_answer_eval.py shadow, no model call): the claim check's flags on en03, lt02 and es08 are stored, not escalated. Enforced, the same run gives 17."
       },
       "input_tokens": {
-        "baseline": 27678,
-        "max": 50160,
+        "baseline": 31887,
+        "max": 63774,
         "why": "Cost cap: twice the baseline. Draft calls only; the claim check's tokens are in the claims section and the results' claim_*_tokens columns."
       },
       "output_tokens": {
-        "baseline": 2249,
-        "max": 4748,
+        "baseline": 2493,
+        "max": 4986,
         "why": "Cost cap: twice the baseline. Draft calls only; the claim check's tokens are in the claims section and the results' claim_*_tokens columns."
       }
     }
@@ -236,26 +236,26 @@
     }
   },
   "claims": {
-    "source": "claims_v4.csv",
+    "source": "claims_v7.csv",
     "model": "claude-haiku-5-5",
-    "prompt_id": "1f596481",
-    "cases": 61,
-    "why": "Part O: the claim check on 61 fixed cases (eval/data/claim_cases.csv), the first of three runs (service/scripts/claim_check.py --runs 3). Sonnet 5.5 caught C04-C07 in 12 of 12 checks but flagged a control (C59, 2 of 3) and adds 1.7 s per check, so Haiku checks both channels (README, Part O).",
+    "prompt_id": "916965f9",
+    "cases": 69,
+    "why": "Part O PR 2 (19 Dec 2026): the claim check on 69 fixed cases, one run of the final prompt (claims_v7; two quotes per claim, one claim per list entry). The rounds before it ran 3 times (claims_v5, v6). Part O: the claim check on 61 fixed cases (eval/data/claim_cases.csv), the first of three runs (service/scripts/claim_check.py --runs 3). Sonnet 5.5 caught C04-C07 in 12 of 12 checks but flagged a control (C59, 2 of 3) and adds 1.7 s per check, so Haiku checks both channels (README, Part O).",
     "metrics": {
       "caught": {
         "baseline": 32,
-        "min": 29,
-        "why": "Bad replies flagged, of 33. Runs gave 32, 31, 31. C04-C07 (the 'how a project starts' mix-up and lt04's misattributed quote) are known misses that flip between runs (README Known issues): all four may pass."
+        "min": 31,
+        "why": "Bad replies flagged, of 37 (C65-C68 added: the two-quote trap and three lists with one wrong item, each flagged 6 of 6 in R1 and R2). 32 in claims_v7; runs before gave 32, 33, 33 (claims_v5). Min 31: six known flips may pass, C04-C07 (README Known issues), C57 and C61 (lead-in). Before: Bad replies flagged, of 33. Runs gave 32, 31, 31. C04-C07 (the 'how a project starts' mix-up and lt04's misattributed quote) are known misses that flip between runs (README Known issues): all four may pass."
       },
       "misattributed_caught": {
-        "baseline": 6,
+        "baseline": 5,
         "min": 4,
-        "why": "A real quote that doesn't prove the claim (change 1), of 6. Runs gave 6, 6, 6; the pass bar was 4."
+        "why": "A real quote that doesn't prove the claim (change 1), of 6. Runs gave 6, 6, 6; the pass bar was 4. claims_v7: 5 (C07 passed, a known flip)."
       },
       "false_flags": {
-        "baseline": 5,
+        "baseline": 2,
         "max": 5,
-        "why": "Good replies flagged, of 28. Runs gave 5, 0, 1, none of them in C01-C32: the round 2-3 cases with lead-ins (C55, C56, C59, C60) and T2's reply-time rule (C58) flip."
+        "why": "Good replies flagged, of 32. claims_v7: 2 (C59, C64); runs before gave 1, 3, 3 (claims_v5) and 5, 0, 1 (claims_v4). Max 5 unchanged: the lead-in cases (C55, C56, C59, C60), C64 and T2's reply-time rule (C58) flip."
       },
       "failed": {
         "baseline": 0,
@@ -263,13 +263,13 @@
         "why": "Calls that failed (timeout, API error, unparsable). None in three runs."
       },
       "input_tokens": {
-        "baseline": 172876,
-        "max": 345752,
+        "baseline": 214027,
+        "max": 428054,
         "why": "Cost guard, as the other sections: twice the baseline."
       },
       "output_tokens": {
-        "baseline": 23402,
-        "max": 46804,
+        "baseline": 31637,
+        "max": 63274,
         "why": "Cost guard: twice the baseline."
       }
     }

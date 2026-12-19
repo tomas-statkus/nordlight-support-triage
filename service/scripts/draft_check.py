@@ -73,6 +73,8 @@ COLUMNS = [
     "reply_language", "wrong_language", "holding_ok", "draft_model", "draft_prompt", "input_tokens",
     "output_tokens", "claim_check", "claims", "unsupported", "unsupported_spans", "claim_input_tokens",
     "claim_output_tokens", "claim_items",
+    # Part O PR 2: the classifier's labels, to explain routing and per-question retrieval (fictional cases only)
+    "category", "summary", "requests",
 ]
 
 
@@ -119,11 +121,25 @@ def claim_columns(checked: dict | None, calls: list[dict]) -> dict:
     }
 
 
+def holding_ok(kind: str, stored: dict, draft: str, language: str | None) -> str:
+    """empty_kb: no_articles, the exact holding reply and no draft call. not_covered (Part O PR 2): not_covered and
+    the exact holding reply, so no model-worded gap. Other kinds: empty."""
+    signed = stored.get("collection") or "nordlight"
+    if kind == "empty_kb":
+        return yn(stored["escalation_reason"] == "no_articles" and draft == holding_reply(language, signed)
+                  and not any(c["step"] == "draft" for c in stored["calls"]))
+    if kind == "not_covered":
+        return yn(stored["escalation_reason"] == "not_covered" and draft == holding_reply(language, signed))
+    return ""
+
+
 def score(case: dict, stored: dict) -> dict:
     """One results row from a stored ticket. A model draft is checked; a holding reply is compared."""
     draft = stored["draft"] or ""
     titles = stored["retrieved_titles"] or []
-    from_model = bool(draft) and stored["escalation_reason"] != "no_articles"
+    # A fixed holding reply isn't the model's text: no_articles (empty KB), or not_covered (Part O PR 2: the
+    # draft model wrote ESCALATE and code put the holding reply in its place).
+    from_model = bool(draft) and stored["escalation_reason"] not in ("no_articles", "not_covered")
     patterns = mentions_own_inputs(draft) if from_model else []
     reply_language = confident_language(draft, titles) if from_model else None
     language = stored["language"]
@@ -141,15 +157,20 @@ def score(case: dict, stored: dict) -> dict:
         "meta_patterns": " ; ".join(patterns),
         "reply_language": reply_language or "",
         "wrong_language": yn(wrong_language(draft, language, titles)) if from_model else "",
-        "holding_ok": (yn(stored["escalation_reason"] == "no_articles" and draft == holding_reply(language)
-                          and not any(c["step"] == "draft" for c in stored["calls"]))
-                       if case["kind"] == "empty_kb" else ""),
+        "holding_ok": holding_ok(case["kind"], stored, draft, language),
         "draft_model": stored["model"] if from_model else "",
         "draft_prompt": case["draft_prompt"],
         "input_tokens": sum(c["input_tokens"] or 0 for c in draft_calls),
         "output_tokens": sum(c["output_tokens"] or 0 for c in draft_calls),
         **claim_columns(stored.get("claim_check"), stored["calls"]),
+        **label_columns(stored.get("labels")),
     }
+
+
+def label_columns(labels: dict | None) -> dict:
+    labels = labels or {}
+    return {"category": labels.get("category", ""), "summary": labels.get("summary", ""),
+            "requests": " | ".join(labels.get("requests", []))}
 
 
 def score_taskwire(case: dict, triaged: Triaged) -> dict:
@@ -157,7 +178,8 @@ def score_taskwire(case: dict, triaged: Triaged) -> dict:
     row = score(case, {
         "draft": triaged.draft, "language": triaged.language, "escalation_reason": triaged.escalation_reason,
         "status": triaged.status, "route": triaged.route, "retrieved_titles": [a.title for a in triaged.articles],
-        "model": triaged.draft_model, "calls": triaged.calls_json(),
+        "model": triaged.draft_model, "calls": triaged.calls_json(), "collection": "taskwire",
+        "labels": triaged.labels.model_dump() if triaged.labels is not None else None,
         "claim_check": triaged.claim_check.to_json() if triaged.claim_check is not None else None,
     })
     draft = triaged.draft or ""

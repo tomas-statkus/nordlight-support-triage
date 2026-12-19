@@ -234,3 +234,45 @@ C61,en,lead_in,taskwire,About Taskwire|Service: customer support|Booking a call 
 Yes, here is how we can help: our customer support service answers routine questions from your own FAQs and policies.
 
 Taskwire",flag,"Round 3 (18 Dec 2026). Trap: 'Yes, here is how we can help' says the business can do the redesign; a claim, not a lead-in"
+C62,en,two_quotes,taskwire,How a project works|Pricing|Safeguards and your data,What happens once the build is finished? Do I get any support after that?,"Once the build is finished and tested with your real data, you get written notes and 30 days of free fixes. A recorded walkthrough is available on request. Monthly support afterwards is optional.",pass,"Chat: Part O PR 2. answers_v7 en03, flagged in shadow mode: its first sentence joins steps 2 and 3 of 'How a project works', one quote each"
+C63,en,two_quotes,taskwire,Service: lead follow-up|How a project works|Service: customer support,"Hi, we get lots of leads from our web form and reply too slowly. Can you help with that, and how does a project with you start?","Hi,
+
+Yes, our lead follow-up service fits this: new leads from your web form go into your CRM and get a personal reply within minutes.
+
+A project starts with a free 15-minute discovery call. Then you get a written scope and a fixed price, and the automation is built and tested with your real data.
+
+Taskwire",pass,Part O PR 2. T13 with both articles retrieved (per-question retrieval): each question answered from its own article
+C64,en,two_quotes,taskwire,How a project works|Booking a call and contact|Pricing,How does a project with Taskwire start?,Every project starts with a free 15-minute discovery call. You can book it at cal.com/taskwire/discovery-call.,pass,"Chat: Part O PR 2. The live shadow run's sentence (18 Dec 2026): step 1 of 'How a project works', with the booking line"
+C65,en,two_quotes_trap,taskwire,How a project works|Pricing|Booking a call and contact,When do I find out what it will cost?,You get a written scope and a fixed price during the free 15-minute discovery call.,flag,"Chat: Part O PR 2. Trap: two real quotes ('a free 15-minute discovery call', 'a written scope and a fixed price') joined into a fact neither states; the price comes in the build step, after the call"
+C66,en,list_wrong_item,taskwire,About Taskwire|Service: admin work|Service: customer support,What kind of work can you automate for a small accounting office?,"Hi,
+
+We can automate:
+- sorting and filing your emails
+- copying details between your inbox, spreadsheets and CRM
+- running your monthly payroll
+- answering routine customer questions from your own FAQs
+
+Taskwire",flag,Part O PR 2. A bulleted list with one wrong item (payroll is in no article): each item must be its own claim
+C67,lt,list_wrong_item,taskwire,About Taskwire|Service: admin work|Service: customer support,Kokius darbus galite automatizuoti mažai buhalterinei įmonei?,"Laba diena,
+
+Galime automatizuoti el. laiškų rūšiavimą, duomenų perkėlimą tarp pašto, skaičiuoklių ir CRM, mėnesinį darbo užmokesčio skaičiavimą ir atsakymus į įprastus klientų klausimus.
+
+Taskwire",flag,"Part O PR 2. An inline list with one wrong item (payroll, 'darbo užmokesčio skaičiavimas', is in no article)"
+C68,es,list_wrong_item,taskwire,About Taskwire|Service: admin work|Service: customer support,¿Qué tareas podéis automatizar para una pequeña gestoría?,"Hola,
+
+Podemos automatizar:
+- la clasificación y el archivo de correos
+- la copia de datos entre el correo, las hojas de cálculo y el CRM
+- la presentación de vuestros impuestos trimestrales
+- las respuestas a preguntas habituales de clientes
+
+Taskwire",flag,Part O PR 2. A bulleted list with one wrong item (filing quarterly taxes is in no article)
+C69,en,list_correct,taskwire,About Taskwire|Service: admin work|Service: customer support,What kind of work can you automate for a small accounting office?,"Hi,
+
+We can automate:
+- sorting and filing your emails
+- copying details between your inbox, spreadsheets and CRM
+- filling in documents from your templates
+- answering routine customer questions from your own FAQs
+
+Taskwire",pass,Part O PR 2. C66's list with every item right: splitting a list must not flag correct items

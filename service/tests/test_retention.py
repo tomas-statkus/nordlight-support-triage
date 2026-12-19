@@ -33,8 +33,8 @@ def chat(conn, age_days, *, email=None, turns=1):
     ).fetchone()
     for _ in range(turns):
         conn.execute(
-            f"""INSERT INTO chat_turns (chat_id, created_at, outcome, question_redacted, reply)
-                VALUES (%s, now() - interval '{age_days} days', 'answer', 'q', 'a')""",
+            f"""INSERT INTO chat_turns (chat_id, created_at, outcome, question_redacted, reply, claim_check)
+                VALUES (%s, now() - interval '{age_days} days', 'answer', 'q', 'a', '{{"claims": []}}')""",
             (chat_id,),
         )
     return chat_id, ticket
@@ -52,6 +52,8 @@ def test_chat_turns_go_within_30_days_and_chat_tickets_within_12_months(conn):
 
     assert retention.purge(conn) == retention.Purged(chat_turns=3, tickets=1, chats=2)
     assert count(conn, "chat_turns") == 1
+    # Part O PR 2: a turn's claim items go with it, so they never outlive the 30-day promise.
+    assert conn.execute("SELECT count(*) FROM chat_turns WHERE claim_check IS NOT NULL").fetchone()[0] == 1
     assert [e for (e,) in conn.execute("SELECT customer_email FROM tickets")] == ["old@example.com"]
     assert count(conn, "messages") == 1  # the kept ticket's conversation
     assert count(conn, "chats") == 2  # the recent one, and the one whose ticket is kept

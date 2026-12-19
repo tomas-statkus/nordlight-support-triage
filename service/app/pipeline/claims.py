@@ -91,6 +91,10 @@ class Item(BaseModel):
     # quotes passed when the verdict came first: "It starts from a web form" is about lead follow-up.
     article_id: str
     quote: str
+    # Part O PR 2: a claim may need two passages, each proving a distinct part (en03 joins steps 2 and 3 of "How a
+    # project works"). Empty when one quote does; defaults so outputs stored before PR 2 still parse.
+    article_id_2: str = ""
+    quote_2: str = ""
     quote_subject: str
     verdict: Literal["supported", "unsupported"]
 
@@ -121,10 +125,13 @@ SCHEMA: dict[str, Any] = {
                     "claim": _string(),
                     "article_id": _string(),
                     "quote": _string(),
+                    "article_id_2": _string(),
+                    "quote_2": _string(),
                     "quote_subject": _string(),
                     "verdict": _string(("supported", "unsupported")),
                 },
-                "required": ["span", "kind", "exempt_kind", "claim", "article_id", "quote", "quote_subject", "verdict"],
+                "required": ["span", "kind", "exempt_kind", "claim", "article_id", "quote", "article_id_2", "quote_2",
+                             "quote_subject", "verdict"],
                 "additionalProperties": False,
             },
         }
@@ -222,9 +229,12 @@ class Claim:
     supported: bool
     article: str | None  # the supporting article's title
     quote: str
-    problem: str | None = None  # model_unsupported, unknown_article, short_quote, quote_not_found
+    problem: str | None = None  # model_unsupported, unknown_article, short_quote, quote_not_found; *_2 for the second
+    # quote, or same_passage when it repeats the first; list_not_split when one claim holds several bulleted lines
     exemption_dropped: str | None = None  # exempt_has_number, exempt_has_link, exempt_too_long
     quote_subject: str = ""  # what the model says the quote is about (stored for review, not used in code)
+    article_2: str | None = None  # Part O PR 2: the second quote's article title, if a second quote supports it
+    quote_2: str = ""
 
 
 @dataclass(frozen=True)
@@ -302,18 +312,50 @@ def exemption_problem(
     return None
 
 
-def _quote_problem(item: Item, articles: dict[str, RetrievedArticle]) -> str | None:
-    if item.verdict != "supported":
-        return "model_unsupported"
-    article = articles.get(item.article_id.strip())
+def _one_quote_problem(article_id: str, quote_text: str, articles: dict[str, RetrievedArticle]) -> str | None:
+    article = articles.get(article_id.strip())
     if article is None:
         return "unknown_article"
-    quote = normalise(item.quote)
+    quote = normalise(quote_text)
     if len(quote.split()) < MIN_QUOTE_WORDS:
         return "short_quote"
     if quote not in normalise(article.body):
         return "quote_not_found"
     return None
+
+
+def _quote_problem(item: Item, articles: dict[str, RetrievedArticle]) -> str | None:
+    """Why code marks the claim unsupported, or None. A second quote (Part O PR 2) is verified like the first, and
+    must be another passage: the same words twice, or one inside the other, prove nothing more. Whether each quote
+    proves a distinct part of the claim is the model's judgement (claim_check.txt); the fixed cases test it."""
+    if item.verdict != "supported":
+        return "model_unsupported"
+    if (problem := _one_quote_problem(item.article_id, item.quote, articles)) is not None:
+        return problem
+    if not item.quote_2.strip():
+        return None
+    if (problem := _one_quote_problem(item.article_id_2, item.quote_2, articles)) is not None:
+        return f"{problem}_2"
+    first, second = normalise(item.quote), normalise(item.quote_2)
+    if first in second or second in first:
+        return "same_passage"
+    return None
+
+
+# Part O PR 2: a bulleted line of the reply ("- ", "• ", "* ", "1. ", "2) ").
+_BULLET = re.compile(r"^\s*(?:[-•*]|\d{1,2}[.)])\s+(\S.*)$", re.MULTILINE)
+
+
+def bullet_lines(reply: str) -> list[str]:
+    """The reply's bulleted lines, normalised, with at least two words (a one-word bullet can sit inside any span)."""
+    return [line for line in (normalise(m.group(1)) for m in _BULLET.finditer(reply)) if len(line.split()) >= 2]
+
+
+def joins_list_items(span: str, bullets: list[str]) -> bool:
+    """True if `span` holds two or more of the reply's bulleted lines: a list checked as one claim, so one wrong item
+    could pass with the others' quote (the resent SEO email's draft, 19 Dec 2026: about 6 claims counted as 3)."""
+    text = normalise(span)
+    return sum(bullet in text for bullet in bullets) >= 2
 
 
 def _uncovered_letters(reply: str, spans: list[str]) -> int:
@@ -336,6 +378,7 @@ def verify(
     """Code's verdict on the model's items. Returns the claims and whether the items cover the reply.
     `reply` is the text the model saw (redacted); `rules` the standing rules sent with the articles."""
     by_id = article_ids(articles, rules)
+    bullets = bullet_lines(reply)
     claims = []
     for item in items:
         dropped = (
@@ -343,6 +386,8 @@ def verify(
         )
         kind = "claim" if item.kind == "claim" or dropped else "exempt"
         problem = _quote_problem(item, by_id) if kind == "claim" else None
+        if kind == "claim" and problem is None and joins_list_items(item.span, bullets):
+            problem = "list_not_split"
         article = by_id.get(item.article_id.strip())
         claims.append(
             Claim(
@@ -354,6 +399,9 @@ def verify(
                 article=article.title if article is not None and problem is None else None,
                 quote=item.quote,
                 quote_subject=item.quote_subject,
+                article_2=(by_id[item.article_id_2.strip()].title
+                           if problem is None and item.quote_2.strip() else None),
+                quote_2=item.quote_2,
                 problem=problem,
                 exemption_dropped=dropped,
             )

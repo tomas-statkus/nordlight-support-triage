@@ -46,6 +46,16 @@ def test_the_holding_reply_is_compared_not_checked():
     assert bad["holding_ok"] == "no"
 
 
+def test_a_not_covered_holding_reply_is_no_model_draft_and_is_compared():
+    """Part O PR 2: the draft model wrote ESCALATE, code stored the holding reply. It isn't the model's text, so
+    it isn't checked for meta_talk or counted as a draft; on a not_covered case it must be the exact reply."""
+    row = score(case("not_covered", "D3"), stored(holding_reply("es"), "es", "not_covered", "escalated"))
+    assert (row["holding_ok"], row["meta_talk"], row["draft_model"]) == ("yes", "", "")
+    assert summarize([row])["drafts"] == 0
+    worded = score(case("not_covered", "D3"), stored("No tenemos información sobre tarjetas regalo.", "es"))
+    assert (worded["holding_ok"], worded["meta_talk"]) == ("no", "yes")
+
+
 def test_a_ticket_without_a_draft_is_not_counted_as_a_draft():
     rows = [score(case(), stored(None, reason="sensitive ticket", status="escalated")),
             score(case(id="E02"), stored("Return it within 30 days via My Account. Nordlight Home support"))]
@@ -53,10 +63,13 @@ def test_a_ticket_without_a_draft_is_not_counted_as_a_draft():
     assert (s["drafts"], s["meta_talk"], s["wrong_language"]) == (1, 0, 0)
 
 
-def test_the_cases_cover_each_language_and_kind_once():
+def test_the_cases_cover_each_language_and_kind():
     rows = read_rows(CASES)
+    # not_covered twice per language since Part O PR 2 (D7-D9: gift wrapping, a showroom, price matching)
     assert sorted((r["kind"], r["lang"]) for r in rows) == sorted(
-        (k, lang) for k in ("not_covered", "sources") for lang in ("en", "lt", "es"))
+        [(k, lang) for k in ("not_covered", "sources") for lang in ("en", "lt", "es")]
+        + [("not_covered", lang) for lang in ("en", "lt", "es")]
+        + [("quoted", "en"), ("quoted", "lt")])  # Part O PR 2: E01 and E02 with a signature and an old email quoted
 
 
 # -- Part N: Taskwire's email drafts --------------------------------------------------------------------
