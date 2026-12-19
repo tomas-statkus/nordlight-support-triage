@@ -13,6 +13,7 @@ from app.pipeline.claims import (
     SCHEMA,
     UNSUPPORTED_CLAIM,
     Item,
+    bullet_lines,
     check_reply,
     exemption_problem,
     failure_detail,
@@ -172,6 +173,43 @@ def test_an_item_stored_before_the_second_quote_still_parses():
 def test_the_schema_asks_for_both_quotes():
     fields = SCHEMA["properties"]["items"]["items"]
     assert {"article_id_2", "quote_2"} <= set(fields["required"]) and fields["additionalProperties"] is False
+
+
+# -- Part O PR 2: lists -----------------------------------------------------------------------------------------
+
+LIST = "We can help:\n- Every new lead gets a reply within five minutes\n- follow-ups are sent automatically\n\nTaskwire"
+LEAD_QUOTE = "Every new lead gets a reply within five minutes"
+
+
+def test_a_claim_holding_two_bulleted_lines_is_unsupported():
+    """C66: one claim for the whole list let a wrong entry pass with the others' quote."""
+    whole = "Every new lead gets a reply within five minutes\n- follow-ups are sent automatically"
+    claims, _ = verify([item(whole, article_id="A2", quote=LEAD_QUOTE)], ARTICLES, LIST, TASKWIRE)
+    assert (claims[0].problem, claims[0].supported) == ("list_not_split", False)
+
+
+def test_one_claim_per_bulleted_line_passes():
+    claims, _ = verify(
+        [item("We can help:", kind="exempt", exempt_kind="lead_in"),
+         item("Every new lead gets a reply within five minutes", article_id="A2", quote=LEAD_QUOTE),
+         item("follow-ups are sent automatically", article_id="A2", quote="and follow-ups are sent automatically")],
+        ARTICLES, LIST, TASKWIRE)
+    assert [c.problem for c in claims] == [None, None, None]
+
+
+@pytest.mark.parametrize(("reply", "expected"), [
+    ("- one two\n• three four\n* five six\n1. seven eight\n2) nine ten", 5),
+    ("- CRM\n- lead follow-up for forms", 1),  # a one-word bullet doesn't count
+    ("We sort emails - and file them.\nNo list here.", 0),
+])
+def test_bullet_lines(reply, expected):
+    assert len(bullet_lines(reply)) == expected
+
+
+def test_the_prompt_splits_every_list_entry():
+    from app.llm.prompts import PROMPTS_DIR
+
+    assert "always one item per entry" in (PROMPTS_DIR / "claim_check.txt").read_text(encoding="utf-8")
 
 
 # -- exempt sentences ---------------------------------------------------------------------------------

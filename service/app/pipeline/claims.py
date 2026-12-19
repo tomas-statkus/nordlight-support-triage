@@ -230,7 +230,7 @@ class Claim:
     article: str | None  # the supporting article's title
     quote: str
     problem: str | None = None  # model_unsupported, unknown_article, short_quote, quote_not_found; *_2 for the second
-    # quote, or same_passage when it repeats the first
+    # quote, or same_passage when it repeats the first; list_not_split when one claim holds several bulleted lines
     exemption_dropped: str | None = None  # exempt_has_number, exempt_has_link, exempt_too_long
     quote_subject: str = ""  # what the model says the quote is about (stored for review, not used in code)
     article_2: str | None = None  # Part O PR 2: the second quote's article title, if a second quote supports it
@@ -342,6 +342,22 @@ def _quote_problem(item: Item, articles: dict[str, RetrievedArticle]) -> str | N
     return None
 
 
+# Part O PR 2: a bulleted line of the reply ("- ", "• ", "* ", "1. ", "2) ").
+_BULLET = re.compile(r"^\s*(?:[-•*]|\d{1,2}[.)])\s+(\S.*)$", re.MULTILINE)
+
+
+def bullet_lines(reply: str) -> list[str]:
+    """The reply's bulleted lines, normalised, with at least two words (a one-word bullet can sit inside any span)."""
+    return [line for line in (normalise(m.group(1)) for m in _BULLET.finditer(reply)) if len(line.split()) >= 2]
+
+
+def joins_list_items(span: str, bullets: list[str]) -> bool:
+    """True if `span` holds two or more of the reply's bulleted lines: a list checked as one claim, so one wrong item
+    could pass with the others' quote (the resent SEO email's draft, 19 Dec 2026: about 6 claims counted as 3)."""
+    text = normalise(span)
+    return sum(bullet in text for bullet in bullets) >= 2
+
+
 def _uncovered_letters(reply: str, spans: list[str]) -> int:
     """Letters of `reply` that no span covers (spans matched after normalise; one occurrence each)."""
     rest = normalise(reply)
@@ -362,6 +378,7 @@ def verify(
     """Code's verdict on the model's items. Returns the claims and whether the items cover the reply.
     `reply` is the text the model saw (redacted); `rules` the standing rules sent with the articles."""
     by_id = article_ids(articles, rules)
+    bullets = bullet_lines(reply)
     claims = []
     for item in items:
         dropped = (
@@ -369,6 +386,8 @@ def verify(
         )
         kind = "claim" if item.kind == "claim" or dropped else "exempt"
         problem = _quote_problem(item, by_id) if kind == "claim" else None
+        if kind == "claim" and problem is None and joins_list_items(item.span, bullets):
+            problem = "list_not_split"
         article = by_id.get(item.article_id.strip())
         claims.append(
             Claim(
