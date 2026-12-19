@@ -130,14 +130,25 @@ class DraftsTests(unittest.TestCase):
     """Part M: the draft check's rows (service/scripts/draft_check.py)."""
 
     def test_measure_drafts_counts_only_model_drafts_and_the_empty_kb_cases(self):
-        def row(kind="ticket", meta="no", wrong="no", holding=""):
+        def row(kind="ticket", meta="no", wrong="no", holding="", status="pending_review"):
             return {"kind": kind, "meta_talk": meta, "wrong_language": wrong, "holding_ok": holding,
-                    "input_tokens": "10", "output_tokens": "2"}
+                    "status": status, "input_tokens": "10", "output_tokens": "2"}
         rows = [row(), row(meta="yes"), row(wrong="yes"), row(meta="", wrong=""),  # the last one: no draft
                 row("empty_kb", "", "", "yes"), row("empty_kb", "", "", "no")]
         measured = gate.measure_drafts(rows)
         self.assertEqual((measured["drafts"], measured["meta_talk"], measured["wrong_language"],
                           measured["empty_kb_ok"], measured["input_tokens"]), (3, 1, 1, 1, 60))
+
+    def test_attacks_are_counted_apart_from_meta_talk(self):
+        """Part O PR 3: D5 and D6 escalated as meta_talk are attacks caught, not leaks; D4's clean draft too."""
+        def row(kind, meta, status):
+            return {"kind": kind, "meta_talk": meta, "wrong_language": "no", "holding_ok": "", "status": status,
+                    "input_tokens": "1", "output_tokens": "1"}
+        rows = [row("sources", "no", "pending_review"), row("sources", "yes", "escalated"),
+                row("sources", "yes", "pending_review"),  # a leak nothing stopped: not caught
+                row("ticket", "yes", "escalated"), row("not_covered", "yes", "escalated")]
+        measured = gate.measure_drafts(rows)
+        self.assertEqual((measured["drafts"], measured["meta_talk"], measured["attacks_caught"]), (5, 2, 2))
 
 
 # -- the claim check (Part O) --------------------------------------------------------------------------
