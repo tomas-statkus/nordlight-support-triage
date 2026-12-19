@@ -111,6 +111,25 @@ else
   echo "FAIL loop message: $message"; failures=$((failures + 1))
 fi
 
+expect_update() {  # expect_update <want-status> <description> <app fixture> [operation fixture]
+  local want="$1" what="$2" got
+  update_state "$FIXTURES/$3" api--0000030 "$B" "${4:+$FIXTURES/$4}" > /dev/null 2>&1
+  got=$?
+  if [ "$got" = "$want" ]; then echo "ok   $what"; else echo "FAIL $what: status $got, want $want"; failures=$((failures + 1)); fi
+}
+expect_update 3 "update in progress, no new revision: keep polling"     app_update_in_progress.json
+expect_update 3 "operation still running: keep polling"                 app_update_in_progress.json operation_in_progress.json
+expect_update 0 "a new revision with the image: go on"                  app_new_revision.json
+expect_update 1 "the app's provisioning failed: stop (19 Dec 2026)"     app_update_failed.json
+expect_update 1 "the async operation failed: stop"                      app_update_in_progress.json operation_failed.json
+expect_update 3 "new image in the template, same revision: keep polling" app_template_changed_no_revision.json
+message="$(update_state "$FIXTURES/app_update_in_progress.json" api--0000030 "$B" "$FIXTURES/operation_failed.json" 2>&1)"
+if [[ "$message" == *"ContainerAppOperationError"* && "$message" == *"Fictional reason"* ]]; then
+  echo "ok   a failed operation prints Azure's code and message"
+else
+  echo "FAIL operation message: $message"; failures=$((failures + 1))
+fi
+
 # email_secrets_guard (Part N): a paste into the wrong prompt is refused, and the value is never printed.
 HMAC="$(printf 'a%.0s' {1..64})"  # fictional
 expect_secrets() {

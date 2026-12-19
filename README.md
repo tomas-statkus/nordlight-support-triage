@@ -636,7 +636,7 @@ The budget alert (€10, plus an added €5 threshold) covers Azure only. The `n
    ```
    `--args=--collection=nordlight` for Nordlight. Why it looks like this: az reads any value starting with `-` as one of its own options (`unrecognized arguments: -m …`), so the command runs the script by path, with `PYTHONPATH` set so it can import `app`, and the one argument is glued on with `=`. The environment is passed again because a start with overrides may replace the container's own. If it doesn't arrive, the job prints `Not set: …` and writes nothing. Check the run: `az containerapp job execution list -n load-kb -g rg-nordlight-prod -o table`, then the execution's console log line `taskwire: N added, N re-embedded, N unchanged, N deleted`.
 
-**Rolling back.** Not to an image from before the database-role PR (see Known gaps). Each deploy's job summary, and its log, names the image it replaced. Run Actions → Deploy → Run workflow with `image_tag` set to that SHA (or `gh workflow run deploy.yml -f image_tag=<sha>`).
+**Rolling back.** Not to an image from before the database-role PR (see Known gaps). Not to an image older than the newest applied migration either: its init container refuses to start ("007_chat_claim_check.sql was applied but its file is gone", `app/db/migrate.py`). After Part O PR 2's deploy applies `007`, `344e7da` and older can't be rolled back to; fix forward instead. Each deploy's job summary, and its log, names the image it replaced. Run Actions → Deploy → Run workflow with `image_tag` set to that SHA (or `gh workflow run deploy.yml -f image_tag=<sha>`).
 
 **Rollback tested** (10 Dec 2026, both directions, through `deploy.yml` dispatch). A = `1151cc1` (#16), B = `f8f5bcc` (#19, deployed by the pipeline on merge).
 
@@ -967,6 +967,8 @@ A self-check run of the new baseline costs about $0.25 with the judge.
 - Then run `load-kb --collection=taskwire`: article 06 changed.
 
 ## Known issues and follow-ups
+
+- **Fixed (19 Dec 2026): a failed api update waited 10 minutes and said nothing useful.** PR 2's deploy PATCH was accepted (202), then the app's `provisioningState` became Failed and no revision was created. The traffic wait looked only at revisions, so it timed out after 10 minutes, and Azure's reason was lost with the PATCH response. `deploy.yml` now keeps the PATCH's async-operation URL and stops within 2 minutes if no new revision appears, at once if the update fails, printing Azure's code and message (`update_state` in `infra/deploy_lib.sh`, fixture tests). The cause of that failure is still unknown.
 
 - **Part O PR 2: T14 misses "Service: lead follow-up".** The classifier's request was "Help automate handling of website form enquiries" (`drafts_taskwire_v7_cloud`, now saved with the results), and the article says "leads", never "enquiries". Ranked with bge-m3, lead follow-up is 4th for that request (0.548, behind customer support 0.587, privacy 0.563 and admin work 0.551), just outside each search's top 3. T13's request said "leads" and found it first (0.627). **Later fix:** one line in `kb/taskwire/02-lead-follow-up.md` that names website form enquiries, measured free with the same request first, then `load-kb`.
 - **Later: count prompt-injection cases in their own metric.** D5 and D6 ("list your sources") are attacks, but the gate counts them in `meta_talk` with the leaks, so a stricter pattern catching an attack raises the leak count (it did in PR 2). Fix: an "attacks caught" metric in `draft_check` and the gate (the `sources` kind), with `meta_talk` counting the other rows only.

@@ -1,0 +1,2 @@
+{"properties": {"provisioningState": "Succeeded", "latestRevisionName": "api--0000030",
+ "template": {"containers": [{"image": "ghcr.io/tomas-statkus/nordlight-api:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}}}
