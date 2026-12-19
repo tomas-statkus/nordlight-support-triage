@@ -10,6 +10,7 @@ from app.llm.base import ModelCallFailed, TicketText, Usage
 from app.pipeline import claims
 from app.pipeline.claims import (
     CHECK_PROMPT_ID,
+    SCHEMA,
     UNSUPPORTED_CLAIM,
     Item,
     check_reply,
@@ -38,10 +39,11 @@ ARTICLES = [
 TICKET = TicketText("Ona Petrauskienė", None, "How does a project start, and do you follow up leads?")
 
 
-def item(span, *, kind="claim", exempt_kind="none", verdict="supported", article_id="A1", quote=""):
+def item(span, *, kind="claim", exempt_kind="none", verdict="supported", article_id="A1", quote="", article_id_2="",
+         quote_2=""):
     return Item(
         span=span, kind=kind, exempt_kind=exempt_kind, claim=span, verdict=verdict, article_id=article_id, quote=quote,
-        quote_subject="",
+        article_id_2=article_id_2, quote_2=quote_2, quote_subject="",
     )
 
 
@@ -124,6 +126,52 @@ def test_a_supported_claim_names_its_article():
         [item(REPLY, article_id="A2", quote="Every new lead gets a reply within five minutes")], ARTICLES, REPLY, TASKWIRE
     )
     assert claims[0].article == "Lead follow-up"
+
+
+# -- Part O PR 2: a second quote -----------------------------------------------------------------------------
+
+TWO = "After a free call you get a fixed quote, and every new lead gets a reply within five minutes."
+QUOTE = "We talk about the task"
+FIRST = "A fixed quote in writing, within 2 business days"
+
+
+@pytest.mark.parametrize(
+    ("claim_item", "problem"),
+    [
+        # Two passages of one article (en03: steps 2 and 3), or of two articles: each verified like the first.
+        (item(TWO, article_id="A1", quote=FIRST, article_id_2="A1", quote_2="Tomas builds it and you test it"), None),
+        (item(TWO, article_id="A1", quote=FIRST, article_id_2="A2", quote_2="Every new lead gets a reply"), None),
+        (item(TWO, article_id="A1", quote=FIRST, article_id_2="A9", quote_2="Every new lead gets a reply"), "unknown_article_2"),
+        (item(TWO, article_id="A1", quote=FIRST, article_id_2="A2", quote_2="a reply"), "short_quote_2"),
+        (item(TWO, article_id="A1", quote=FIRST, article_id_2="A1", quote_2="Every new lead gets a reply"), "quote_not_found_2"),
+        # The same passage twice, or one inside the other, proves nothing more.
+        (item(TWO, article_id="A1", quote=FIRST, article_id_2="A1", quote_2=FIRST), "same_passage"),
+        (item(TWO, article_id="A1", quote=FIRST, article_id_2="A1", quote_2="A fixed quote in writing"), "same_passage"),
+        # The first quote still has to hold on its own.
+        (item(TWO, article_id="A1", quote="a quote nobody wrote here", article_id_2="A2", quote_2="Every new lead gets a reply"),
+         "quote_not_found"),
+    ],
+)
+def test_a_second_quote_is_verified_like_the_first(claim_item, problem):
+    claims, _ = verify([claim_item], ARTICLES, TWO, TASKWIRE)
+    assert (claims[0].problem, claims[0].supported) == (problem, problem is None)
+
+
+def test_a_claim_supported_by_two_quotes_names_both_articles():
+    claims, _ = verify([item(TWO, article_id="A1", quote=FIRST, article_id_2="A2", quote_2="Every new lead gets a reply")],
+                       ARTICLES, TWO, TASKWIRE)
+    assert (claims[0].article, claims[0].article_2) == ("How a project works", "Lead follow-up")
+
+
+def test_an_item_stored_before_the_second_quote_still_parses():
+    old = {"span": REPLY, "kind": "claim", "exempt_kind": "none", "claim": REPLY, "article_id": "A2",
+           "quote": "Every new lead gets a reply", "quote_subject": "", "verdict": "supported"}
+    assert Item(**old).quote_2 == ""
+
+
+def test_the_schema_asks_for_both_quotes():
+    fields = SCHEMA["properties"]["items"]["items"]
+    assert {"article_id_2", "quote_2"} <= set(fields["required"]) and fields["additionalProperties"] is False
 
 
 # -- exempt sentences ---------------------------------------------------------------------------------

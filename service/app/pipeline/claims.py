@@ -91,6 +91,10 @@ class Item(BaseModel):
     # quotes passed when the verdict came first: "It starts from a web form" is about lead follow-up.
     article_id: str
     quote: str
+    # Part O PR 2: a claim may need two passages, each proving a distinct part (en03 joins steps 2 and 3 of "How a
+    # project works"). Empty when one quote does; defaults so outputs stored before PR 2 still parse.
+    article_id_2: str = ""
+    quote_2: str = ""
     quote_subject: str
     verdict: Literal["supported", "unsupported"]
 
@@ -121,10 +125,13 @@ SCHEMA: dict[str, Any] = {
                     "claim": _string(),
                     "article_id": _string(),
                     "quote": _string(),
+                    "article_id_2": _string(),
+                    "quote_2": _string(),
                     "quote_subject": _string(),
                     "verdict": _string(("supported", "unsupported")),
                 },
-                "required": ["span", "kind", "exempt_kind", "claim", "article_id", "quote", "quote_subject", "verdict"],
+                "required": ["span", "kind", "exempt_kind", "claim", "article_id", "quote", "article_id_2", "quote_2",
+                             "quote_subject", "verdict"],
                 "additionalProperties": False,
             },
         }
@@ -222,9 +229,12 @@ class Claim:
     supported: bool
     article: str | None  # the supporting article's title
     quote: str
-    problem: str | None = None  # model_unsupported, unknown_article, short_quote, quote_not_found
+    problem: str | None = None  # model_unsupported, unknown_article, short_quote, quote_not_found; *_2 for the second
+    # quote, or same_passage when it repeats the first
     exemption_dropped: str | None = None  # exempt_has_number, exempt_has_link, exempt_too_long
     quote_subject: str = ""  # what the model says the quote is about (stored for review, not used in code)
+    article_2: str | None = None  # Part O PR 2: the second quote's article title, if a second quote supports it
+    quote_2: str = ""
 
 
 @dataclass(frozen=True)
@@ -302,17 +312,33 @@ def exemption_problem(
     return None
 
 
-def _quote_problem(item: Item, articles: dict[str, RetrievedArticle]) -> str | None:
-    if item.verdict != "supported":
-        return "model_unsupported"
-    article = articles.get(item.article_id.strip())
+def _one_quote_problem(article_id: str, quote_text: str, articles: dict[str, RetrievedArticle]) -> str | None:
+    article = articles.get(article_id.strip())
     if article is None:
         return "unknown_article"
-    quote = normalise(item.quote)
+    quote = normalise(quote_text)
     if len(quote.split()) < MIN_QUOTE_WORDS:
         return "short_quote"
     if quote not in normalise(article.body):
         return "quote_not_found"
+    return None
+
+
+def _quote_problem(item: Item, articles: dict[str, RetrievedArticle]) -> str | None:
+    """Why code marks the claim unsupported, or None. A second quote (Part O PR 2) is verified like the first, and
+    must be another passage: the same words twice, or one inside the other, prove nothing more. Whether each quote
+    proves a distinct part of the claim is the model's judgement (claim_check.txt); the fixed cases test it."""
+    if item.verdict != "supported":
+        return "model_unsupported"
+    if (problem := _one_quote_problem(item.article_id, item.quote, articles)) is not None:
+        return problem
+    if not item.quote_2.strip():
+        return None
+    if (problem := _one_quote_problem(item.article_id_2, item.quote_2, articles)) is not None:
+        return f"{problem}_2"
+    first, second = normalise(item.quote), normalise(item.quote_2)
+    if first in second or second in first:
+        return "same_passage"
     return None
 
 
@@ -354,6 +380,9 @@ def verify(
                 article=article.title if article is not None and problem is None else None,
                 quote=item.quote,
                 quote_subject=item.quote_subject,
+                article_2=(by_id[item.article_id_2.strip()].title
+                           if problem is None and item.quote_2.strip() else None),
+                quote_2=item.quote_2,
                 problem=problem,
                 exemption_dropped=dropped,
             )
