@@ -8,6 +8,9 @@ prompts/draft_taskwire.txt for Taskwire's email; its chat answer prompt asks for
 
 from dataclasses import dataclass
 
+from app.pipeline.fold import fold
+from app.pipeline.redact import name_parts
+
 
 @dataclass(frozen=True)
 class Brand:
@@ -24,6 +27,12 @@ class Brand:
     # Links a reply may give in an exempt sentence (Part O's claim check, app/pipeline/claims.py): the booking
     # page and the site, as the knowledge base writes them. Any other link in an "exempt" sentence is checked.
     links: tuple[str, ...] = ()
+    # The brand's own names as its standing rules (prompts/rules_<collection>.txt) and sign-off write them
+    # (Part O PR 3). A customer who shares one ("Tomas S." writing to Taskwire, whose rules say "Tomas reviews
+    # each enquiry") would otherwise have it redacted to [NAME] in our own reply, and the claim check then
+    # flags the rule sentence. Such a part of the customer's name is not treated as the customer's name; the
+    # rest of the name still is (customer_name_for_redaction).
+    own_names: tuple[str, ...] = ()
 
     def sign(self, language: str | None) -> str:
         """The sign-off in `language`; English when it's unknown or not translated."""
@@ -44,6 +53,7 @@ BRANDS = {
         },
         # As app/pipeline/holding.py and prompts/draft.txt word it.
         {"en": "within one working day", "lt": "per vieną darbo dieną", "es": "en el plazo de un día laborable"},
+        own_names=("Nordlight",),
     ),
     "taskwire": Brand(
         "Taskwire",
@@ -57,6 +67,7 @@ BRANDS = {
         # (0.53-0.56) score above covered tickets (down to 0.43).
         min_similarity=0.4698,
         links=("cal.com/taskwire/discovery-call", "taskwirehq.com"),  # kb/taskwire/11-booking-a-call.md
+        own_names=("Tomas", "Taskwire"),  # prompts/rules_taskwire.txt: "Tomas reviews each enquiry ..."
     ),
 }
 
@@ -64,3 +75,14 @@ BRANDS = {
 def brand(collection: str) -> Brand:
     """The collection's brand. Raises KeyError for an unknown one: no fallback to another business."""
     return BRANDS[collection]
+
+
+def customer_name_for_redaction(customer_name: str, collection: str) -> str:
+    """The customer's name without the parts that are the brand's own names (Brand.own_names), compared
+    accent-folded and case-insensitively. Redaction and the PII guard use this; the ticket keeps the name as
+    given. An unknown collection keeps the whole name: redacting too much is the safe side."""
+    known = BRANDS.get(collection)
+    if known is None or not known.own_names:
+        return customer_name
+    own = {fold(n).lower() for n in known.own_names}
+    return " ".join(part for part in name_parts(customer_name) if fold(part).lower() not in own)

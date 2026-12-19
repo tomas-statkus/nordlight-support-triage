@@ -227,9 +227,9 @@ def claude(pool):
 
 @pytest.mark.db
 @pytest.mark.parametrize(("subject", "body", "topic"), [
-    ("Invoice automation", "Hi, do you offer automation for small firms?\n\nTomas", "automation"),
-    ("Sąskaitų automatizavimas", "Sveiki, ar darote automatizavimą mažoms įmonėms?\n\nTomas", "automatizavimą"),
-    ("Automatización de facturas", "Hola, ¿hacéis automatización para empresas pequeñas?\n\nTomas", "automatización"),
+    ("Invoice automation", "Hi, do you offer automation for small firms?\n\nTomas Kairys", "automation"),
+    ("Sąskaitų automatizavimas", "Sveiki, ar darote automatizavimą mažoms įmonėms?\n\nTomas Kairys", "automatizavimą"),
+    ("Automatización de facturas", "Hola, ¿hacéis automatización para empresas pequeñas?\n\nTomas Kairys", "automatización"),
 ], ids=["en", "lt", "es"])
 def test_an_email_about_automation_from_a_tomas_gets_a_draft(claude, subject, body, topic):
     # The first live email (17 Dec 2026): the stem "toma" matched inside "automation" and blocked it.
@@ -238,9 +238,9 @@ def test_an_email_about_automation_from_a_tomas_gets_a_draft(claude, subject, bo
     # A draft, and its claim check: the guard blocked neither (the check calls the draft unsupported).
     assert (stored["draft"], stored["escalation_reason"]) == (DRAFT, "unsupported_claim")
     sent = [b["messages"][0]["content"] for b in claude.bodies()]
-    # The check's standing rules (prompts/rules_taskwire.txt) name Tomas the owner, not this customer.
-    customer_parts = [re.sub(r'<article id="R1".*?</article>', "", s, flags=re.DOTALL) for s in sent]
-    assert len(sent) == 3 and all(topic in s and "Tomas" not in s for s in customer_parts)
+    # Part O PR 3: "Tomas" is Taskwire's own name (its standing rules: "Tomas reviews each enquiry"), so it is
+    # never redacted as the customer's; the customer's surname still is, in every call.
+    assert len(sent) == 3 and all(topic in s and "Kairys" not in s and "Tomas [NAME]" in s for s in sent)
 
 
 @pytest.mark.db

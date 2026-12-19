@@ -31,6 +31,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 
+from app.brands import customer_name_for_redaction
 from app.kb import RetrievedArticle
 from app.llm import Backends
 from app.llm.base import CallStats, TicketText
@@ -173,10 +174,13 @@ def process(
     # customer's new text only; the caller stores ticket.message, the full text, for the reviewer.
     new_text = strip_quoted(ticket.message).text
 
-    # 1. Redact, and detect the language on the redacted text (a customer's name can't tip it).
-    redacted = redact(new_text, ticket.customer_name).text
+    # 1. Redact, and detect the language on the redacted text (a customer's name can't tip it). The brand's
+    # own names (Tomas, Taskwire) are never the customer's name here, also inside the backend and the claim
+    # check, which redact with text.customer_name (Part O PR 3).
+    name = customer_name_for_redaction(ticket.customer_name, collection)
+    redacted = redact(new_text, name).text
     language = detect_language(redacted)
-    text = TicketText(ticket.customer_name, ticket.order_number, new_text, language)
+    text = TicketText(name, ticket.order_number, new_text, language)
 
     # 2-3. Classify; parse or fail closed. The backend gets the raw text: Ollama is local, and the
     # Anthropic backend redacts and guards inside its only path to the API.

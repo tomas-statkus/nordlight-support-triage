@@ -2,9 +2,11 @@
 
 import pytest
 
-from app.brands import brand
-from app.llm.prompts import load_answer_prompt
+from app.brands import BRANDS, brand, customer_name_for_redaction
+from app.llm.prompts import PROMPTS_DIR, load_answer_prompt
+from app.pipeline.guard import find_leaks
 from app.pipeline.holding import holding_reply
+from app.pipeline.redact import redact
 
 
 def test_nordlights_holding_reply_is_signed_in_the_customers_language():
@@ -39,3 +41,38 @@ def test_the_response_time_promise_is_in_every_language_and_taskwire_writes_it_a
         assert set(brand(name).reply_within) == {"en", "lt", "es"}
     assert brand("taskwire").promise("en") == "within 1 business day"  # kb/taskwire/11-booking-a-call.md
     assert brand("taskwire").promise(None) == brand("taskwire").promise("en")
+
+
+# Part O PR 3: the brand's own names are never the customer's name in redaction and the guard.
+@pytest.mark.parametrize(("customer", "collection", "used"), [
+    ("Tomas S.", "taskwire", ""),  # the live PR 2 check's customer: nothing of the name is left to redact
+    ("Tomas Petrauskas", "taskwire", "Petrauskas"),  # the surname is still redacted
+    ("tomas petrauskas", "taskwire", "petrauskas"),
+    ("Tomás Petrauskas", "taskwire", "Petrauskas"),  # accent-folded, as redaction compares names
+    ("Taskwire Ltd", "taskwire", "Ltd"),
+    ("Tomas Petrauskas", "nordlight", "Tomas Petrauskas"),  # Tomas is Taskwire's name, not Nordlight's
+    ("Rasa Nordlight", "nordlight", "Rasa"),
+    ("Tomas Petrauskas", "pilot", "Tomas Petrauskas"),  # unknown collection: redact the whole name
+])
+def test_the_brands_own_names_are_left_out_of_the_name_to_redact(customer, collection, used):
+    assert customer_name_for_redaction(customer, collection) == used
+
+
+def test_each_own_name_is_in_the_brands_rules_or_sign_off():
+    for collection, known in BRANDS.items():
+        written = (PROMPTS_DIR / f"rules_{collection}.txt").read_text(encoding="utf-8") + " ".join(known.sign_off.values())
+        for name in known.own_names:
+            assert name in written, (collection, name)
+
+
+@pytest.mark.parametrize("language", ["en", "lt"])
+def test_a_customer_named_tomas_keeps_tomas_in_the_rule_sentence(language):
+    """Before PR 3 the reply's "Tomas reviews each enquiry" became "[NAME] reviews each enquiry" for a customer
+    named Tomas, and the claim check flagged it. The surname is still redacted."""
+    rule = {"en": "Tomas reviews each enquiry and replies within 1 business day.",
+            "lt": "Tomas peržiūri kiekvieną užklausą ir atsako per 1 darbo dieną."}[language]
+    reply = f"{rule} Petrauskas, thank you."
+    assert redact(reply, "Tomas Petrauskas").text.startswith("[NAME]")  # what happened before
+    redacted = redact(reply, customer_name_for_redaction("Tomas Petrauskas", "taskwire")).text
+    assert redacted == f"{rule} [NAME], thank you."
+    assert find_leaks(redacted, "", customer_name_for_redaction("Tomas Petrauskas", "taskwire"), redacted) == []

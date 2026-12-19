@@ -347,3 +347,18 @@ def test_a_sonnet_check_sends_the_lowest_thinking_setting_and_medium_effort():
     assert body["output_config"]["effort"] == "medium"
     assert body["output_config"]["format"]["type"] == "json_schema"
     assert not {"temperature", "top_p", "top_k"} & set(body)
+
+
+@pytest.mark.parametrize(("name", "message_sent"), [
+    ("", "Sveiki, esu Tomas S. Kaip prasideda projektas?"),  # "Tomas S." without the brand's own name
+    ("Petrauskas", "Sveiki, esu Tomas [NAME]. Kaip prasideda projektas?"),  # "Tomas Petrauskas"
+])
+def test_the_claim_check_keeps_the_brands_tomas_in_the_rule_sentence(name, message_sent):
+    """Part O PR 3: triage passes the name without "Tomas" (app/brands.py customer_name_for_redaction), so the
+    reply's standing-rule sentence reaches the check as written, and the guard lets it through."""
+    fake = FakeApi(message('{"items": []}'))
+    ticket = TicketText(name, None, message_sent.replace("[NAME]", "Petrauskas"), "lt")
+    reply = "Tomas peržiūri kiekvieną užklausą ir atsako per 1 darbo dieną."
+    fake.backend().check_claims("check prompt", ticket, reply, render_check, CHECK_SCHEMA)
+    (body,) = fake.bodies()
+    assert body["messages"][0]["content"] == f"MESSAGE:\n{message_sent}\nREPLY:\n{reply}"

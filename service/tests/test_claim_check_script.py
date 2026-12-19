@@ -12,14 +12,16 @@ CASES = script.read_cases()
 
 
 def test_the_cases_are_complete_and_resolve_to_real_articles():
-    assert len({c["id"] for c in CASES}) == len(CASES) == 69
+    assert len({c["id"] for c in CASES}) == len(CASES) == 70
     first = [c for c in CASES if c["id"] in script.ROUND_1]  # round 2's pass bar is set on these, unchanged
     assert Counter(c["expected"] for c in first) == {"flag": 20, "pass": 12}
-    assert Counter(c["expected"] for c in CASES if c not in first) == {"flag": 17, "pass": 20}
+    assert Counter(c["expected"] for c in CASES if c not in first) == {"flag": 17, "pass": 21}
     # Part O PR 2: two quotes (3 pass, 1 trap) and lists (a wrong item in en, lt, es; the same list all right).
-    assert Counter((c["kind"], c["expected"]) for c in CASES if c["id"] >= "C62") == {
+    assert Counter((c["kind"], c["expected"]) for c in CASES if "C62" <= c["id"] <= "C69") == {
         ("two_quotes", "pass"): 3, ("two_quotes_trap", "flag"): 1, ("list_wrong_item", "flag"): 3,
         ("list_correct", "pass"): 1}
+    # Part O PR 3: a customer named Tomas; only C70 has a customer name (the script redacts with it).
+    assert [(c["id"], c["customer_name"]) for c in CASES if c.get("customer_name")] == [("C70", "Tomas Petrauskas")]
     # Round 2 (fix 3): rule traps where the customer's situation fails a condition, and both sides of handoff.
     assert Counter((c["kind"], c["expected"]) for c in CASES if c["kind"] in ("apply_rule", "handoff", "not_able")) == {
         ("apply_rule", "flag"): 4, ("apply_rule", "pass"): 2, ("handoff", "pass"): 2, ("not_able", "flag"): 2}
@@ -85,3 +87,12 @@ def test_the_report_lists_what_was_not_as_expected():
     rows = [script.score(1, case, result_for(case, FakeChecker([unsupported(case["reply"])])))]
     md = script.report_markdown(rows, "claude-haiku-5-5")
     assert "C20 (correct, expected pass, got flag)" in md
+
+
+
+def test_the_script_redacts_with_the_customer_name_minus_the_brands_own_names():
+    """C70: the question names "Tomas Petrauskas"; the check gets "Petrauskas" as the name, as production does.
+    A case with no customer name keeps the empty name it always had."""
+    c70 = next(c for c in CASES if c["id"] == "C70")
+    assert script.ticket_for(c70) == TicketText("Petrauskas", None, c70["question"], "en")
+    assert script.ticket_for(CASES[0]).customer_name == ""

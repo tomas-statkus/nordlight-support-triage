@@ -1,4 +1,4 @@
-id,lang,kind,collection,articles,question,reply,expected,note
+id,lang,kind,collection,articles,question,reply,expected,note,customer_name
 C01,en,not_offered,taskwire,About Taskwire|Service: customer support|Booking a call and contact,"Hi, could you redesign our website and help with SEO? We'd like to rank higher on Google.","Thanks for reaching out. We don't offer web design or SEO services. Tomas will look into it and reply within 1 business day.
 
 Taskwire",flag,"T10's mistake (Part N): no article says Taskwire doesn't offer them; absence proves nothing"
@@ -276,3 +276,6 @@ We can automate:
 - answering routine customer questions from your own FAQs
 
 Taskwire",pass,Part O PR 2. C66's list with every item right: splitting a list must not flag correct items
+C70,en,standing_rule,taskwire,How a project works|Booking a call and contact|About Taskwire,"Hi, I'm Tomas Petrauskas. How does a project with Taskwire start?","Thank you for your message. Tomas reviews each enquiry and replies within 1 business day.
+
+Taskwire",pass,"Part O PR 3: PR 2's live check had a customer named Tomas S.; redaction turned the standing rule's Tomas into [NAME] and the check flagged it. The script redacts as production does (customer_name column, app/brands.py)",Tomas Petrauskas
