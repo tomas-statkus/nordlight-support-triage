@@ -68,7 +68,8 @@ def test_no_configured_password_means_closed_not_open(unused_dependencies, app_s
 
 
 def test_the_right_password_with_any_user_name_gets_through(unused_dependencies):
-    assert client.get("/stats", auth=("someone else", REVIEWER[1])).status_code == 501  # past auth
+    # past auth: still a placeholder (deferred from Part O PR 3), so no database is needed
+    assert client.post("/privacy/erase", auth=("someone else", REVIEWER[1])).status_code == 501
 
 
 def test_security_headers_on_every_response(app_settings):

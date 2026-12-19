@@ -28,7 +28,7 @@ from fastapi.templating import Jinja2Templates
 from psycopg_pool import ConnectionPool
 from pydantic import ValidationError
 
-from app import alerts, db, log, notify, outbound, reasons, retention, tickets
+from app import alerts, db, log, notify, outbound, reasons, retention, stats, tickets
 from app.auth import SECURITY_HEADERS, Reviewer, check_csrf, csrf_token
 from app.channels import chat
 from app.channels import email as email_channel
@@ -533,10 +533,12 @@ def inbound_email(
 # -- later Parts ----------------------------------------------------------------------------------
 
 
-@app.get("/stats", response_class=HTMLResponse, responses=NOT_IMPLEMENTED)
-def stats_page(reviewer: Reviewer) -> None:
-    """The numbers page."""
-    not_implemented("O")
+@app.get("/stats", response_class=HTMLResponse)
+def stats_page(request: Request, reviewer: Reviewer, pool: Pool) -> HTMLResponse:
+    """The numbers page (Part O PR 3, app/stats.py): the last 30 days by prompt version."""
+    with pool.connection() as conn:
+        context = stats.compute(conn)
+    return templates.TemplateResponse(request, "stats.html", {**context, "reviewer": reviewer, "share": stats.share})
 
 
 @app.post("/privacy/erase", responses=NOT_IMPLEMENTED)
