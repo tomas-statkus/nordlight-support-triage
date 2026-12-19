@@ -50,6 +50,11 @@ logger = logging.getLogger(__name__)
 
 KB_COLLECTION = "nordlight"  # POST /tickets' collection and brand; Part P makes it configurable
 TOP_K = 3
+# Part O PR 2, per-question retrieval: an email with two or more requests also searches for each request
+# (at most MAX_REQUEST_QUERIES), and the draft gets at most MAX_ARTICLES. T13-T15, "can you help with our
+# leads, and how does a project start?", searched with one blended summary and missed "How a project works".
+MAX_REQUEST_QUERIES = 3
+MAX_ARTICLES = 4
 # Part M's new reasons are snake_case codes; Part O converts the older phrases (README Known issues).
 NO_ARTICLES = "no_articles"
 META_TALK = "meta_talk"  # the reply talks about its articles, instructions or itself (app/pipeline/meta.py)
@@ -131,6 +136,26 @@ def context_of(articles: list[RetrievedArticle]) -> str:
     return "\n\n".join(f"[{a.title}] {a.body}" for a in articles)
 
 
+def search_queries(summary: str, requests: list[str]) -> list[str]:
+    """The texts to search with: the summary alone (as before Part O PR 2) unless the classifier found two or more
+    requests; then the summary and each request, up to MAX_REQUEST_QUERIES, duplicates and blanks dropped. One
+    request is the summary's own question, so a one-question ticket retrieves exactly as before."""
+    distinct = list(dict.fromkeys(r.strip() for r in requests if r.strip()))[:MAX_REQUEST_QUERIES]
+    return [summary] if len(distinct) < 2 else [summary, *(r for r in distinct if r != summary)]
+
+
+def merge_articles(found: list[list[RetrievedArticle]], cap: int = MAX_ARTICLES) -> list[RetrievedArticle]:
+    """Each search's best article first, in query order, so every question gets its own; then the rest, closest
+    first. One per title, at most `cap`."""
+    merged: dict[str, RetrievedArticle] = {}
+    best = [hits[0] for hits in found if hits]
+    rest = sorted((a for hits in found for a in hits[1:]), key=lambda a: a.distance)
+    for article in [*best, *rest]:
+        if article.title not in merged and len(merged) < cap:
+            merged[article.title] = article
+    return list(merged.values())
+
+
 def process(
     ticket: Ticket, backends: Backends, retrieve: Retrieve, collection: str = KB_COLLECTION
 ) -> Triaged:
@@ -163,12 +188,15 @@ def process(
 
     # 6. Retrieve. v1 searched with the model's summary; a fail-closed summary is a placeholder, so
     # then the redacted message is used instead. Done for every route: the reviewer sees the articles.
-    query = redacted if classification.failed_closed else labels.summary
+    # Part O PR 2: with two or more requests, each is searched too (search_queries, merge_articles).
+    queries = search_queries(redacted if classification.failed_closed else labels.summary,
+                             [] if classification.failed_closed else labels.requests)
     articles: list[RetrievedArticle] | None
     try:
-        embedded = backends.embedder.embed([query])
+        embedded = backends.embedder.embed(queries)  # one call for all of them
         calls.append(Call.of("embed", embedded.stats))
-        articles = retrieve(query, embedded.vectors[0])
+        found = [retrieve(query, vector) for query, vector in zip(queries, embedded.vectors, strict=True)]
+        articles = found[0] if len(found) == 1 else merge_articles(found)
     # Ollama down, database down, a bug: the ticket must still be stored and reach a person.
     except Exception as error:  # noqa: BLE001  the type only is logged: a driver message can name the host
         logger.warning("retrieval failed: %s", type(error).__name__)
