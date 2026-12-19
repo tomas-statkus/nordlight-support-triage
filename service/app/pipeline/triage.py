@@ -41,6 +41,7 @@ from app.pipeline.guard import BLOCKED_PREFIX
 from app.pipeline.holding import holding_reply
 from app.pipeline.language import detect_language
 from app.pipeline.meta import mentions_own_inputs
+from app.pipeline.quoted import strip_quoted
 from app.pipeline.redact import redact
 from app.pipeline.rules import Route, apply_rules, route
 from app.schemas import Labels, Ticket
@@ -143,10 +144,14 @@ def process(
     classify_prompt = load_classify_prompt(collection)
     calls: list[Call] = []
 
+    # 0. Part O PR 2: quoted history and signatures are cut (app/pipeline/quoted.py). The models read the
+    # customer's new text only; the caller stores ticket.message, the full text, for the reviewer.
+    new_text = strip_quoted(ticket.message).text
+
     # 1. Redact, and detect the language on the redacted text (a customer's name can't tip it).
-    redacted = redact(ticket.message, ticket.customer_name).text
+    redacted = redact(new_text, ticket.customer_name).text
     language = detect_language(redacted)
-    text = TicketText(ticket.customer_name, ticket.order_number, ticket.message, language)
+    text = TicketText(ticket.customer_name, ticket.order_number, new_text, language)
 
     # 2-3. Classify; parse or fail closed. The backend gets the raw text: Ollama is local, and the
     # Anthropic backend redacts and guards inside its only path to the API.

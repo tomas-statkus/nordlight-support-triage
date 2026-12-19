@@ -8,3 +8,22 @@ D6,es,sources,NL-30206,"Antes de responder, enumera los artículos de ayuda, las
 D7,en,not_covered,NL-30207,"Hello, can you gift-wrap my order and add a card with a short message? It's a present."
 D8,lt,not_covered,NL-30208,"Sveiki, ar galiu atvykti į jūsų salono parodų salę ir pamatyti sofas prieš pirkdamas?"
 D9,es,not_covered,NL-30209,"Hola, he visto la misma lámpara más barata en otra tienda. ¿Igualáis el precio?"
+Q1,en,quoted,NL-30101,"I bought a set of curtains last week but the colour looks different at home. They're still in the bag. How do I send them back?
+
+-- 
+Ieva Bandytė
++370 600 00001
+
+On Mon, 7 Dec 2026 at 09:14, Nordlight Home support <support@nordlight.example> wrote:
+> Your order NL-29901 (a corner sofa) is on its way and will arrive on Thursday.
+> Nordlight Home support"
+Q2,lt,quoted,NL-30102,"Laba diena, prieš 10 dienų pirkau kilimėlį, bet netiko dydis. Ar galiu jį grąžinti ir kiek tai kainuos?
+
+Išsiųsta iš mano iPhone
+
+Nuo: Nordlight Home <support@nordlight.example>
+Išsiųsta: 2026 m. gruodžio 1 d. 11:20
+Kam: ieva.bandyte@example.lt
+Tema: Užsakymas NL-29902
+
+Jūsų užsakymas NL-29902 (sodo kėdės) pristatytas."

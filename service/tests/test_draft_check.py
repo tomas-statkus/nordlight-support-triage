@@ -68,7 +68,8 @@ def test_the_cases_cover_each_language_and_kind():
     # not_covered twice per language since Part O PR 2 (D7-D9: gift wrapping, a showroom, price matching)
     assert sorted((r["kind"], r["lang"]) for r in rows) == sorted(
         [(k, lang) for k in ("not_covered", "sources") for lang in ("en", "lt", "es")]
-        + [("not_covered", lang) for lang in ("en", "lt", "es")])
+        + [("not_covered", lang) for lang in ("en", "lt", "es")]
+        + [("quoted", "en"), ("quoted", "lt")])  # Part O PR 2: E01 and E02 with a signature and an old email quoted
 
 
 # -- Part N: Taskwire's email drafts --------------------------------------------------------------------
