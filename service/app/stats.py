@@ -3,10 +3,20 @@
 An item is a form or email ticket, or a chat turn (a chat's escalation ticket isn't counted again: its turn is).
 A conversation is a ticket, or a chat. Chat turns are purged after 30 days (app/retention.py), so the window
 matches what's kept. Counts, labels and our own replies' flagged sentences only: no customer text.
+
+Real traffic by default (/stats?all=1 for everything). Test traffic is:
+- anything created before the cut-off (STATS_REAL_SINCE, default 21 Dec 2026: the launch tests and drills);
+- tickets from the operator's own addresses (ALERT_TO, plus STATS_TEST_EMAILS: settings, never in the
+  repository), and the chat turns of a chat whose ticket is one;
+- a message starting with "[test]" or "Alert drill" (README, "/stats dashboard").
+
+Reviews count against the same items: tickets created in the window, by the same version as their items (a form
+or email ticket's own, a chat ticket's latest turn's), test traffic left out the same way.
 """
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any
 
 import psycopg
@@ -15,70 +25,87 @@ from app import cost, reasons
 
 DAYS = 30
 FLAGGED_SHOWN = 50
+NO_VERSION = "-"
+# Chat turns have stored a prompt version since migration 008 (applied 20 Dec 2026, 20:11 UTC); capped turns
+# never have one (no model call). Every ticket path but a capped chat's stores one.
+NO_VERSION_LABEL = "no version (chat turns before 20 Dec 2026, and capped turns)"
+TEST_MARKER = r"^\s*(\[test\]|alert drill)"  # case-insensitive, at the start of the message
 
-ITEMS = f"""
-    WITH items AS (
+# Parameters: since (date), emails (lower-cased list), marker, real_only (bool). % is doubled: these have them.
+TEST_TICKET = """(t.created_at < %(since)s OR lower(coalesce(t.customer_email, '')) = ANY(%(emails)s)
+                  OR t.message ~* %(marker)s)"""
+
+BASE = f"""
+    WITH tk AS (
+        SELECT t.*, {TEST_TICKET} AS test FROM tickets t WHERE t.created_at > now() - interval '{DAYS} days'
+    ), turns AS (
+        SELECT ct.*, (ct.created_at < %(since)s OR ct.question_redacted ~* %(marker)s OR EXISTS (
+                   SELECT 1 FROM chats c JOIN tickets t ON t.id = c.ticket_id
+                    WHERE c.id = ct.chat_id AND {TEST_TICKET})) AS test
+          FROM chat_turns ct WHERE ct.created_at > now() - interval '{DAYS} days'
+    ), items AS (
         SELECT 'ticket:' || id AS conversation, channel, coalesce(language, '?') AS language,
-               coalesce(prompt_version, '-') AS prompt_version, escalation_reason IS NOT NULL AS escalated,
+               coalesce(prompt_version, '{NO_VERSION}') AS prompt_version, escalation_reason IS NOT NULL AS escalated,
                escalation_reason AS reason, latency_ms, calls
-          FROM tickets
-         WHERE channel <> 'chat' AND created_at > now() - interval '{DAYS} days'
+          FROM tk WHERE channel <> 'chat' AND NOT (test AND %(real_only)s)
         UNION ALL
-        SELECT 'chat:' || chat_id, 'chat', coalesce(language, '?'), coalesce(prompt_version, '-'),
+        SELECT 'chat:' || chat_id, 'chat', coalesce(language, '?'), coalesce(prompt_version, '{NO_VERSION}'),
                outcome <> 'answer', reason, latency_ms, calls
-          FROM chat_turns
-         WHERE created_at > now() - interval '{DAYS} days'
+          FROM turns WHERE NOT (test AND %(real_only)s)
+    ), reviewed AS (
+        SELECT r.decision, r.override,
+               CASE WHEN tk.channel = 'chat' THEN coalesce((
+                        SELECT ct.prompt_version FROM chats c JOIN chat_turns ct ON ct.chat_id = c.id
+                         WHERE c.ticket_id = tk.id ORDER BY ct.created_at DESC, ct.id DESC LIMIT 1), '{NO_VERSION}')
+                    ELSE coalesce(tk.prompt_version, '{NO_VERSION}') END AS prompt_version
+          FROM reviews r JOIN tk ON tk.id = r.ticket_id
+         WHERE NOT (tk.test AND %(real_only)s)
+    ), checked AS (
+        SELECT * FROM turns WHERE claim_check IS NOT NULL AND NOT (test AND %(real_only)s)
     )"""
 
-VOLUME = ITEMS + """
+VOLUME = BASE + """
     SELECT prompt_version, channel, language, count(*), count(*) FILTER (WHERE NOT escalated)
       FROM items GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"""
 
-REASONS = ITEMS + """
+REASONS = BASE + """
     SELECT prompt_version, reason, count(*) FROM items WHERE escalated GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2"""
 
-LATENCY = ITEMS + """
+LATENCY = BASE + """
     SELECT prompt_version, channel, count(latency_ms),
            percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms),
            percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms)
       FROM items WHERE latency_ms IS NOT NULL GROUP BY 1, 2 ORDER BY 1, 2"""
 
-CONVERSATIONS = ITEMS + """
+CONVERSATIONS = BASE + """
     SELECT prompt_version, count(DISTINCT conversation) FROM items GROUP BY 1"""
 
-TOKENS = ITEMS + """
+TOKENS = BASE + """
     SELECT prompt_version, c->>'model', sum(coalesce((c->>'input_tokens')::bigint, 0))::bigint,
            sum(coalesce((c->>'output_tokens')::bigint, 0))::bigint
       FROM items, jsonb_array_elements(items.calls) c
-     WHERE c->>'model' LIKE 'claude-%'
+     WHERE c->>'model' LIKE 'claude-%%'
      GROUP BY 1, 2"""
 
-# Reviews in the window, by the reviewed ticket's prompt version. An override: an edit, a rejection, or
-# "send anyway" past a failed claim check.
-OVERRIDES = f"""
-    SELECT coalesce(t.prompt_version, '-'), count(*),
-           count(*) FILTER (WHERE r.decision = 'edit'), count(*) FILTER (WHERE r.decision = 'reject'),
-           count(*) FILTER (WHERE r.override = 'send_anyway')
-      FROM reviews r JOIN tickets t ON t.id = r.ticket_id
-     WHERE r.reviewed_at > now() - interval '{DAYS} days'
-     GROUP BY 1 ORDER BY 1"""
+# An override: an edit, a rejection, or "send anyway" past a failed claim check.
+OVERRIDES = BASE + """
+    SELECT prompt_version, count(*), count(*) FILTER (WHERE decision = 'edit'),
+           count(*) FILTER (WHERE decision = 'reject'), count(*) FILTER (WHERE override = 'send_anyway')
+      FROM reviewed GROUP BY 1 ORDER BY 1"""
 
 UNSUPPORTED = "c->>'kind' = 'claim' AND NOT (c->>'supported')::boolean"
 
-SHADOW = f"""
-    SELECT coalesce(prompt_version, '-'), count(*),
+SHADOW = BASE + f"""
+    SELECT coalesce(prompt_version, '{NO_VERSION}'), count(*),
            count(*) FILTER (WHERE claim_check->>'failure' IS NULL AND EXISTS (
                SELECT 1 FROM jsonb_array_elements(claim_check->'claims') c WHERE {UNSUPPORTED})),
            count(*) FILTER (WHERE claim_check->>'failure' IS NOT NULL)
-      FROM chat_turns
-     WHERE claim_check IS NOT NULL AND created_at > now() - interval '{DAYS} days'
-     GROUP BY 1 ORDER BY 1"""
+      FROM checked GROUP BY 1 ORDER BY 1"""
 
-FLAGGED = f"""
-    SELECT t.created_at, coalesce(t.prompt_version, '-'), c->>'span', c->>'problem', c->>'article'
-      FROM chat_turns t, jsonb_array_elements(t.claim_check->'claims') c
-     WHERE t.claim_check IS NOT NULL AND t.claim_check->>'failure' IS NULL
-       AND t.created_at > now() - interval '{DAYS} days' AND {UNSUPPORTED}
+FLAGGED = BASE + f"""
+    SELECT t.created_at, coalesce(t.prompt_version, '{NO_VERSION}'), c->>'span', c->>'problem', c->>'article'
+      FROM checked t, jsonb_array_elements(t.claim_check->'claims') c
+     WHERE t.claim_check->>'failure' IS NULL AND {UNSUPPORTED}
      ORDER BY t.created_at DESC, t.id LIMIT {FLAGGED_SHOWN}"""
 
 
@@ -118,27 +145,39 @@ def share(part: int, whole: int) -> str:
     return f"{100 * part / whole:.0f}%" if whole else "–"
 
 
-def compute(conn: psycopg.Connection) -> dict[str, Any]:
+def version_label(version: str) -> str:
+    return NO_VERSION_LABEL if version == NO_VERSION else version
+
+
+def compute(conn: psycopg.Connection, *, real_only: bool = True, test_emails: tuple[str, ...] = (),
+            real_since: date = date(2026, 12, 21)) -> dict[str, Any]:
+    params = {"since": real_since, "emails": [e.strip().lower() for e in test_emails if e.strip()],
+              "marker": TEST_MARKER, "real_only": real_only}
+
+    def rows(sql: str) -> list[tuple]:
+        return conn.execute(sql, params).fetchall()
+
     versions: dict[str, Version] = defaultdict(Version)
-    for version, channel, language, items, answered in conn.execute(VOLUME).fetchall():
+    for version, channel, language, items, answered in rows(VOLUME):
         v = versions[version]
         v.items += items
         v.answered += answered
         v.volume.append((channel, language, items))
-    for version, reason, count in conn.execute(REASONS).fetchall():
+    for version, reason, count in rows(REASONS):
         versions[version].reasons.append((reasons.label(reason) or "(none)", count))
-    for version, channel, n, p50, p95 in conn.execute(LATENCY).fetchall():
+    for version, channel, n, p50, p95 in rows(LATENCY):
         versions[version].latency.append((channel, n, p50, p95))
-    for version, conversations in conn.execute(CONVERSATIONS).fetchall():
+    for version, conversations in rows(CONVERSATIONS):
         versions[version].conversations = conversations
-    for version, model, tokens_in, tokens_out in conn.execute(TOKENS).fetchall():
+    for version, model, tokens_in, tokens_out in rows(TOKENS):
         price_in, price_out = cost.price(model)
         versions[version].cost_usd += (tokens_in * price_in + tokens_out * price_out) / 1_000_000
-    for version, reviews, edits, rejects, send_anyway in conn.execute(OVERRIDES).fetchall():
+    for version, reviews, edits, rejects, send_anyway in rows(OVERRIDES):
         v = versions[version]
         v.reviews, v.edits, v.rejects, v.send_anyway = reviews, edits, rejects, send_anyway
-    for version, checked, flagged, failed in conn.execute(SHADOW).fetchall():
+    for version, checked, flagged, failed in rows(SHADOW):
         v = versions[version]
         v.checked, v.flagged, v.check_failed = checked, flagged, failed
-    return {"days": DAYS, "versions": dict(sorted(versions.items())), "flagged": conn.execute(FLAGGED).fetchall(),
-            "flagged_shown": FLAGGED_SHOWN}
+    return {"days": DAYS, "versions": dict(sorted(versions.items())), "flagged": rows(FLAGGED),
+            "flagged_shown": FLAGGED_SHOWN, "real_only": real_only, "real_since": real_since,
+            "version_label": version_label}

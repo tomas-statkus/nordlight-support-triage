@@ -595,7 +595,9 @@ The service runs in Azure Container Apps with nothing on the laptop. The infrast
 
 **The subscription is a Free Trial** (`quotaId` `FreeTrial_2014-09-01`, checked 19 Dec 2026). Azure disables a Free Trial subscription when the trial ends unless it is upgraded to pay-as-you-go, and a disabled subscription stops every resource here. The 12-month free services, Postgres B1MS among them, continue after the upgrade. Measured on 19 Dec 2026: €1.14–1.31 so far in December (VNet €1.15, DNS €0.15, everything else €0), Azure's forecast for the month €2.75.
 
-**Azure budget: €4 a month** on `rg-nordlight-prod` (`infra/modules/budget.bicep`, Part O PR 3): the forecast plus about 30%. Azure emails the alert address at 80% and 100% of actual cost; it never stops anything. It covers Azure only. Anthropic spend has the org limit ($10 a month, prod and dev together) and the api's own estimate ([Alerts](#alerts-part-o-pr-3)).
+**Azure budgets: two.** Azure emails at each threshold and never stops anything; both cover Azure only.
+- **"Taskwire", €10 a month, at billing-account scope**, alerts at 50%, 80% and 100%, starting 1 Dec 2026. Created by hand in the portal, not in Bicep. The billing profile's currency is EUR, so this is €10, not $10. It covers every subscription on the billing account. (A check on 19 Dec looked only at the subscription and resource-group scopes and wrongly found no budget.)
+- **`budget-monthly`, €4 a month, on `rg-nordlight-prod`** (`infra/modules/budget.bicep`, Part O PR 3), alerts at 80% and 100%: December's forecast plus about 30%. Kept: it is tighter, scoped to this deployment, and lives in code, so a redeploy recreates it. The €10 one is the ceiling for the whole account. Anthropic spend has the org limit ($10 a month, prod and dev together) and the api's own estimate ([Alerts](#alerts-part-o-pr-3)).
 
 **Backups** (read from the server, 19 Dec 2026): `psql-nordlight-dpvcdi2czt2la`, Standard_B1ms, PG 16, automatic backups kept **7 days**, **geo-redundant backup disabled** (a region-wide loss loses the data), earliest restore point 2026-12-12T17:47Z. **No restore has been tested.** A restore creates a new server (`az postgres flexible-server restore --source-server … --restore-time …`), which would then need the VNet, DNS link and api secrets pointed at it.
 
@@ -684,7 +686,7 @@ az containerapp show -n api -g rg-nordlight-prod --query "properties.template.co
 | `chat_daily_cap` | the first chat turn of the UTC day past `CHAT_DAILY_CAP_EUR` | `app/channels/chat.py` |
 | `claim_check_failsafe` | any claim check in the last 24 hours that couldn't be done (timeout, api_error, unparsable, blocked, incomplete …), by count | daily check |
 | `spend_over_70_percent` | this month's production spend estimate passes 70% of `MONTHLY_LIMIT_USD` ($10) | daily check |
-| Azure budget | Azure cost reaches 80% and 100% of €4 | Azure Cost Management |
+| Azure budgets | Azure cost reaches 80% and 100% of €4 (resource group), and 50%, 80% and 100% of €10 (billing account) | Azure Cost Management |
 | app down | `retention.yml`'s daily 03:17 UTC `/health` call fails five times: GitHub emails the user who last changed the workflow's schedule about the failed run | GitHub Actions |
 
 **Drilled in production** (20 Dec 2026, after `deploy.sh` set `ALERT_TO` and the €4 budget):
@@ -874,6 +876,15 @@ Part O PR 3, behind the review password (`app/stats.py`, `app/templates/stats.ht
 - the chat's shadow claim-check flag and failure rates, and the latest 50 flagged sentences of our replies, with code's reason and the article named.
 
 No customer text is shown.
+
+**Real traffic by default; `/stats?all=1` shows everything.** Test traffic is:
+- anything created before `STATS_REAL_SINCE` (default 21 Dec 2026, so the launch tests and the 20 Dec drills are out);
+- tickets from the operator's own addresses (`ALERT_TO`, plus `STATS_TEST_EMAILS`: settings, never in the repository), and the turns of a chat whose ticket is one of them;
+- any message starting with `[test]` or `Alert drill`. **Start a test message with `[test]`.**
+
+**Reviews count against the same items:** tickets created in the 30 days, by the version their items carry (a form or email ticket's own; a chat ticket's latest turn's), with test traffic left out in the same way. Fixed 21 Dec 2026: reviews had been counted by review date and by the ticket's own version. Chat tickets carry the answer prompt's version, while their items are turns, so versions such as `4d179de3` and `9682bd9f` showed 0 items but 38 reviews.
+
+**"No version"** groups chat turns stored before 20 Dec 2026, 20:11 UTC (migration 008 added the column) and capped turns (no model call, so no prompt).
 
 > **Screenshot (Part R):** the dashboard once it exists.
 

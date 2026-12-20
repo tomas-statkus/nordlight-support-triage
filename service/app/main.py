@@ -21,7 +21,7 @@ from uuid import UUID
 
 import httpx
 import psycopg
-from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
@@ -534,10 +534,15 @@ def inbound_email(
 
 
 @app.get("/stats", response_class=HTMLResponse)
-def stats_page(request: Request, reviewer: Reviewer, pool: Pool) -> HTMLResponse:
-    """The numbers page (Part O PR 3, app/stats.py): the last 30 days by prompt version."""
+def stats_page(
+    request: Request, reviewer: Reviewer, pool: Pool, settings: SettingsDep,
+    all_traffic: Annotated[bool, Query(alias="all")] = False,
+) -> HTMLResponse:
+    """The numbers page (Part O PR 3, app/stats.py): the last 30 days by prompt version. Real traffic unless
+    ?all=1."""
+    test_emails = tuple(e for e in [settings.alert_to, *(settings.stats_test_emails or "").split(",")] if e)
     with pool.connection() as conn:
-        context = stats.compute(conn)
+        context = stats.compute(conn, real_only=not all_traffic, test_emails=test_emails, real_since=settings.stats_real_since)
     return templates.TemplateResponse(request, "stats.html", {**context, "reviewer": reviewer, "share": stats.share})
 
 
