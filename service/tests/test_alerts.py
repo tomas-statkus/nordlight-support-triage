@@ -134,6 +134,14 @@ def test_an_alert_to_that_is_not_a_plain_address_means_formspree_only(always_due
     assert "not a plain address" in caplog.text and "ops@" not in caplog.text
 
 
+@pytest.mark.parametrize("alert_to", ["mailto:ops@example.test", "Ops <ops@example.test>", "ops@example.test\r",
+                                      "a@example.test, b@example.test"])
+def test_settings_accept_any_alert_to_so_a_bad_one_never_stops_the_api(alert_to):
+    from app.config import Settings
+
+    assert Settings(_env_file=None, alert_to=alert_to).alert_to == alert_to
+
+
 def test_with_nowhere_to_send_alerts_are_off():
     assert config(AlwaysDue(), Mail(), alert_to=None, form="off") is None
     assert config(None, Mail()) is None  # no database: no throttle, so no alerts
