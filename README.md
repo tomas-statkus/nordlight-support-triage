@@ -687,6 +687,11 @@ az containerapp show -n api -g rg-nordlight-prod --query "properties.template.co
 | Azure budget | Azure cost reaches 80% and 100% of €4 | Azure Cost Management |
 | app down | `retention.yml`'s daily 03:17 UTC `/health` call fails five times: GitHub emails the user who last changed the workflow's schedule about the failed run | GitHub Actions |
 
+**Drilled in production** (20 Dec 2026, after `deploy.sh` set `ALERT_TO` and the €4 budget):
+- **`chat_daily_cap`, through Resend: drilled.** `CHAT_DAILY_CAP_EUR=0` on `api--0000039` (21:46), one fictional chat question at 21:47:05 was capped (ticket `a3faa5d0`), and the log shows "alert chat_daily_cap sent" in the same second, with no Formspree fallback. The cap was restored on `api--0000040` at 21:47:58 (about 1.5 minutes at 0).
+- **`email_send_failed` and the Formspree fallback: covered by tests, not drilled in production.** `tests/test_email.py` checks that a refused (422) or unclear send raises one alert with ids and the status line only, and `tests/test_alerts.py` that it goes straight to Formspree, and that any alert falls back to Formspree when Resend refuses or can't be reached. A production drill would need an email ticket that isn't from the Worker and a send Resend reliably refuses; a send to an `example.test` address would most likely be accepted and bounce, hurting the sender's reputation without raising the alert.
+- **Not drilled either:** `app_error`, `anthropic_error`, the daily check's two alerts, and the Azure budget's emails (covered by tests or by Azure).
+
 **The daily check** runs with the retention purge: at start-up and from `/health`, at most hourly per replica, so `retention.yml`'s daily wake runs it on a scaled-to-zero api.
 
 **The spend estimate covers production calls only.** It prices the tokens stored with tickets and chat turns at `app/cost.py`'s list prices. Evaluation, gate, CI smoke and claim-check script runs aren't in it, and chat turns are purged after 30 days, so it reads low. **The manual Console check before every paid run stays.**
