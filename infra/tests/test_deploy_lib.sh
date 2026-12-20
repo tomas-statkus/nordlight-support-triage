@@ -162,5 +162,9 @@ expect_alert_email 0 "an address is accepted"            "ops@example.test"
 expect_alert_email 1 "an empty address is refused"       ""
 expect_alert_email 1 "a key pasted by mistake is refused" "re_fictional"
 expect_alert_email 1 "two addresses are refused"         "a@example.test, b@example.test"
+expect_alert_email 1 "a mailto: prefix is refused (20 Dec)" "mailto:ops@example.test"
+expect_alert_email 1 "a name with brackets is refused"   "Ops <ops@example.test>"
+expect_alert_email 1 "a trailing carriage return is refused" "$(printf 'ops@example.test\r')"
+expect_alert_email 0 "a plus address is accepted"        "ops+alerts@mail.example.test"
 
 [ "$failures" = 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }

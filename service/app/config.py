@@ -61,8 +61,9 @@ class Settings(BaseSettings):
     resend_api_key: SecretStr | None = None  # a sending-only key, limited to taskwirehq.com
 
     # Alerts (Part O PR 3, app/alerts.py): the operator's address, set by deploy.sh as a Container Apps env
-    # value (personal data: never in the repository). Unset: alerts go to the Formspree form only.
-    alert_to: str | None = Field(default=None, pattern=r"^[^@\s]+@[^@\s]+$")
+    # value (personal data: never in the repository). Unset: alerts go to the Formspree form only. No pattern
+    # here: a bad value must never stop the api. app/alerts.py checks it and falls back to Formspree.
+    alert_to: str | None = None
     # The org's monthly Anthropic spend limit, prod and dev together; the daily check alerts past 70% of it.
     monthly_limit_usd: float = Field(default=10.0, gt=0)
 

@@ -168,11 +168,12 @@ update_state() {
 
 # alert_email_guard <address>
 #
-# Part O PR 3: one address with an @ and no spaces (the api's ALERT_TO pattern; Container Apps refuses an
-# empty secret). Says what is wrong, never the value. Returns 0 to go on, 1 to stop.
+# Part O PR 3: one plain address, as app/alerts.py's PLAIN_ADDRESS (Container Apps refuses an empty secret).
+# 20 Dec 2026: "mailto:<address>", pasted from a mail link, got through the first version of this check and
+# Azure refused the budget. Says what is wrong, never the value. Returns 0 to go on, 1 to stop.
 alert_email_guard() {
-  if ! [[ "$1" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]]; then
-    echo "The alert email must be one address (name@domain)" >&2
+  if ! [[ "$1" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$ ]]; then
+    echo "The alert email must be one plain address (name@domain.tld, no mailto:, no name or brackets)" >&2
     return 1
   fi
   return 0
