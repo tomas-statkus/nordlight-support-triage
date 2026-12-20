@@ -24,7 +24,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
-from app import cost, tickets
+from app import alerts, cost, reasons, tickets
 from app.brands import brand
 from app.kb import RetrievedArticle, retrieve_articles
 from app.llm import Backends
@@ -124,17 +124,21 @@ def insert_turn(
     reply: str,
     articles: list[RetrievedArticle],
     calls: list[dict],
+    prompt_version: str | None = None,
 ) -> int:
-    """Returns the turn's id, for a shadow-mode claim check that finishes later (record_claim_check)."""
+    """Returns the turn's id, for a shadow-mode claim check that finishes later (record_claim_check).
+    The reason is stored as a code and its detail (app/reasons.py); latency is the model calls' time, as
+    tickets.latency_ms (Part O PR 3, for /stats)."""
     draft_models = [c["model"] for c in calls if c["step"] == "draft"]
     return conn.execute(
-        """INSERT INTO chat_turns (chat_id, outcome, reason, language, question_redacted, reply, retrieved_titles,
-                                   model, input_tokens, output_tokens, calls)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+        """INSERT INTO chat_turns (chat_id, outcome, reason, reason_detail, language, question_redacted, reply,
+                                   retrieved_titles, model, input_tokens, output_tokens, calls, prompt_version,
+                                   latency_ms)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
         (
             chat_id,
             outcome,
-            reason,
+            *reasons.split(reason),
             language,
             question_redacted,
             reply,
@@ -143,6 +147,8 @@ def insert_turn(
             tickets.total([c["input_tokens"] for c in calls]),
             tickets.total([c["output_tokens"] for c in calls]),
             Jsonb(calls),
+            prompt_version,
+            round(sum(c["latency_s"] for c in calls) * 1000) if calls else None,
         ),
     ).fetchone()[0]
 
@@ -214,6 +220,8 @@ def respond(
     if turns >= MAX_MESSAGES:
         return ChatReply(chat_id, "limit", fixed_text(LIMIT, page_language), ask_email=False)
     if capped:
+        # Part O PR 3: one alert per UTC day, with no visitor data.
+        alerts.alert("chat_daily_cap", {"cap_eur": daily_cap_eur}, window="utc_day")
         # No model call at all: the message is kept as a ticket so Tomas can still reply.
         language = question_language(redact(message, "").text, page_language)
         return _store(pool, chat_id, ticket_id, message, page_language,
@@ -248,6 +256,7 @@ def _store(
     language = result.language or page_language
     redacted = redact(message, "").text  # anonymous: patterns only, no name to match
     calls = [asdict(c) for c in result.calls]
+    prompt_version = None if capped else prompt_id(load_answer_prompt(COLLECTION))
     if result.outcome == "answer":
         reply, kind = result.text, "answer"
     elif capped:
@@ -265,7 +274,7 @@ def _store(
                 draft=result.draft,
                 escalation_reason=result.reason or "unknown",
                 injection=result.reason == INJECTION_REASON,
-                prompt_version=None if capped else prompt_id(load_answer_prompt(COLLECTION)),
+                prompt_version=prompt_version,
                 calls=calls,
                 claim_check=result.claim_check.to_json() if result.claim_check is not None else None,
             )
@@ -284,6 +293,7 @@ def _store(
             reply=reply,
             articles=result.articles,
             calls=calls,
+            prompt_version=prompt_version,
         )
     # IDs, outcome and reason only: never the question or the reply (app/log.py).
     logger.info("chat %s: outcome=%s reason=%s ticket=%s", chat_id, result.outcome, result.reason, ticket_id)

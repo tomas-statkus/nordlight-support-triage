@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nordlight numbers</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; color: #1d1d1f; }
+  h1 { font-size: 1.4rem; }
+  h2 { font-size: 1.15rem; margin-top: 2rem; border-bottom: 1px solid #ccc; }
+  h3 { font-size: 1rem; margin: 1rem 0 0.3rem; }
+  table { border-collapse: collapse; margin: 0.3rem 0 0.8rem; }
+  th, td { text-align: left; padding: 0.2rem 0.8rem 0.2rem 0; vertical-align: top; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .meta { color: #555; font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<h1>Numbers: the last {{ days }} days</h1>
+<p class="meta">Signed in as {{ reviewer }}. An item is a form or email ticket or a chat turn; a conversation is a ticket or a chat.
+Cost is an estimate from stored tokens at list prices (production calls only). Prompt versions: the triage prompt for form and email, the answer prompt for the chat.</p>
+
+{% if not versions %}<p>Nothing in the last {{ days }} days.</p>{% endif %}
+
+{% for name, v in versions.items() %}
+<h2>Prompt version {{ name }}</h2>
+<table>
+  <tr><th>Items</th><td class="n">{{ v.items }}</td></tr>
+  <tr><th>Answered</th><td class="n">{{ v.answered }} ({{ share(v.answered, v.items) }})</td></tr>
+  <tr><th>Escalated</th><td class="n">{{ v.escalated }} ({{ share(v.escalated, v.items) }})</td></tr>
+  <tr><th>Conversations</th><td class="n">{{ v.conversations }}</td></tr>
+  <tr><th>Cost per conversation</th><td class="n">{% if v.cost_per_conversation is none %}–{% else %}${{ "%.4f" | format(v.cost_per_conversation) }}{% endif %}</td></tr>
+</table>
+
+<h3>Volume</h3>
+<table>
+  <tr><th>Channel</th><th>Language</th><th>Items</th></tr>
+  {% for channel, language, n in v.volume %}<tr><td>{{ channel }}</td><td>{{ language }}</td><td class="n">{{ n }}</td></tr>{% endfor %}
+</table>
+
+{% if v.reasons %}<h3>Escalation reasons</h3>
+<table>
+  {% for label, n in v.reasons %}<tr><td>{{ label }}</td><td class="n">{{ n }}</td></tr>{% endfor %}
+</table>{% endif %}
+
+{% if v.latency %}<h3>Latency</h3>
+<table>
+  <tr><th>Channel</th><th>Items</th><th>p50</th><th>p95</th></tr>
+  {% for channel, n, p50, p95 in v.latency %}<tr><td>{{ channel }}</td><td class="n">{{ n }}</td><td class="n">{{ "%.1f" | format(p50 / 1000) }} s</td><td class="n">{{ "%.1f" | format(p95 / 1000) }} s</td></tr>{% endfor %}
+</table>{% endif %}
+
+<h3>Reviewer overrides</h3>
+{% if v.reviews %}<table>
+  <tr><th>Reviews</th><td class="n">{{ v.reviews }}</td></tr>
+  <tr><th>Overridden</th><td class="n">{{ v.overrides }} ({{ share(v.overrides, v.reviews) }}): {{ v.edits }} edited, {{ v.rejects }} rejected, {{ v.send_anyway }} sent anyway</td></tr>
+</table>{% else %}<p class="meta">No reviews.</p>{% endif %}
+
+{% if v.checked %}<h3>Chat claim check (shadow)</h3>
+<table>
+  <tr><th>Checked</th><td class="n">{{ v.checked }}</td></tr>
+  <tr><th>Flagged</th><td class="n">{{ v.flagged }} ({{ share(v.flagged, v.checked) }})</td></tr>
+  <tr><th>Check failed</th><td class="n">{{ v.check_failed }} ({{ share(v.check_failed, v.checked) }})</td></tr>
+</table>{% endif %}
+{% endfor %}
+
+{% if flagged %}<h2>Flagged chat sentences (latest {{ flagged_shown }})</h2>
+<p class="meta">Our replies' sentences the shadow claim check called unsupported, with code's reason and the article it named.</p>
+<table>
+  <tr><th>When (UTC)</th><th>Version</th><th>Sentence</th><th>Why</th><th>Article</th></tr>
+  {% for at, version, span, problem, article in flagged %}<tr><td>{{ at.strftime("%Y-%m-%d %H:%M") }}</td><td>{{ version }}</td><td>{{ span }}</td><td>{{ problem or "" }}</td><td>{{ article or "" }}</td></tr>{% endfor %}
+</table>{% endif %}
+</body>
+</html>

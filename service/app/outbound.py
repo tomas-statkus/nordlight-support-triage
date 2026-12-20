@@ -24,7 +24,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from app import tickets
+from app import alerts, tickets
 from app.channels.email import NO_ID_DOMAIN
 from app.pipeline.claims import blocks_sending
 from app.pipeline.meta import matched_phrases
@@ -201,6 +201,11 @@ def deliver(pool: ConnectionPool, send_id: UUID, api_key: str, transport: httpx.
     # The error text can quote the address, so the log gets the status only; the page shows the error.
     log = logger.info if status == "sent" else logger.warning
     log("email send %s for ticket %s: %s (attempt %d)", send_id, send["ticket_id"], status, send["attempt"])
+    if status != "sent":
+        # Part O PR 3. The error's first words only ("HTTP 422", "Resend not reached (ConnectError)"): Resend's
+        # message can quote the address.
+        alerts.alert("email_send_failed", {"ticket": send["ticket_id"], "send": send_id, "status": status,
+                                           "attempt": send["attempt"], "error": (error or "").split(":")[0]})
     return status
 
 

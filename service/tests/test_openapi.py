@@ -27,9 +27,8 @@ EXPECTED = {
     ("post", "/privacy/erase"),
 }
 
-# Placeholders for later Parts. /stats and /privacy/erase need the reviewer password already.
+# Placeholders for later Parts; /privacy/erase needs the reviewer password already. (/stats: Part O PR 3.)
 PLACEHOLDERS = [
-    ("get", "/stats"),
     ("post", "/privacy/erase"),
 ]
 

@@ -317,7 +317,7 @@ Cloud mode has no Ollama chat model (decision 1, Part L), so every model call ex
 - **Escalation reasons.** n8n's three reasons are kept word for word and in its order: `PII guard blocked the cloud call: <kinds>`, then `possible prompt injection`, then `sensitive ticket`. v1 had no path for some outcomes, so these reasons are new: `classification failed: <why>`, `retrieval failed`, `cloud backend not configured` and `draft failed: <why>`. None of them falls back quietly to another model. `route` always stores the router's decision; v1 overwrote it with `human` when the guard blocked.
 - **Rules in code.** `app/pipeline/rules.py` copies `run_eval.py`'s 7 injection patterns and its requests rule. `tests/test_rules.py` checks the patterns are identical and replays all 20 rows of results_v3 through them.
 - **Reviewer access.**
-  - Every route that shows or changes customer data needs HTTP Basic with `REVIEW_PASSWORD`, compared in constant time. That includes the `/stats` and `/privacy/erase` placeholders.
+  - Every route that shows or changes customer data needs HTTP Basic with `REVIEW_PASSWORD`, compared in constant time. That includes `/stats` (Part O PR 3) and the `/privacy/erase` placeholder.
   - With no password configured, those routes return 503 rather than opening up.
   - A test calls every route without credentials. Only `/health`, the chat routes and `/inbound/email` (which checks a signature instead) may answer.
   - The review form carries an HMAC token (per reviewer and ticket, keyed from the password), and cross-site posts are refused. A browser resends Basic credentials automatically, so without the token another site could submit the form.
@@ -593,7 +593,11 @@ The service runs in Azure Container Apps with nothing on the laptop. The infrast
 | Deploy identity, federated credential, custom role | | €0 |
 | GHCR, both images public | | €0 |
 
-The budget alert (€10, plus an added €5 threshold) covers Azure only. The `nordlight-prod` key's Anthropic workspace has its own monthly spend limit.
+**The subscription is a Free Trial** (`quotaId` `FreeTrial_2014-09-01`, checked 19 Dec 2026). Azure disables a Free Trial subscription when the trial ends unless it is upgraded to pay-as-you-go, and a disabled subscription stops every resource here. The 12-month free services, Postgres B1MS among them, continue after the upgrade. Measured on 19 Dec 2026: €1.14–1.31 so far in December (VNet €1.15, DNS €0.15, everything else €0), Azure's forecast for the month €2.75.
+
+**Azure budget: €4 a month** on `rg-nordlight-prod` (`infra/modules/budget.bicep`, Part O PR 3): the forecast plus about 30%. Azure emails the alert address at 80% and 100% of actual cost; it never stops anything. It covers Azure only. Anthropic spend has the org limit ($10 a month, prod and dev together) and the api's own estimate ([Alerts](#alerts-part-o-pr-3)).
+
+**Backups** (read from the server, 19 Dec 2026): `psql-nordlight-dpvcdi2czt2la`, Standard_B1ms, PG 16, automatic backups kept **7 days**, **geo-redundant backup disabled** (a region-wide loss loses the data), earliest restore point 2026-12-12T17:47Z. **No restore has been tested.** A restore creates a new server (`az postgres flexible-server restore --source-server … --restore-time …`), which would then need the VNet, DNS link and api secrets pointed at it.
 
 **Decisions**
 - **Postgres is private.** It has no public endpoint; only the Container Apps subnet reaches it. The alternative, public access with "allow Azure services", admits every Azure tenant's IP addresses, and Consumption apps have no stable outbound IP that a narrower rule could name, short of a ~€30/month NAT gateway. Private access costs €0.46/month, and there's no `psql` from the laptop, so `load_kb` runs as a Container Apps job. The choice is fixed when the server is created.
@@ -624,7 +628,7 @@ The budget alert (€10, plus an added €5 threshold) covers Azure only. The `n
 | cold `GET /health`, api and embed at zero: the init container's cost | **Before** (no init container): **31.96 s**, HTTP 200 (16 Dec 2026, 20:14:42 UTC, image `6a45de2`, one sample). **After** (init container `migrate` runs first, exit 0 in this start's log): **30.37 s**, HTTP 200 (16 Dec 2026, 22:02:29 UTC, image `3cf05f6`, one sample). No measurable cost: the 1.6 s difference is within one-sample noise, since migrating with 0 pending and ensuring the role are a few queries, and the image is pulled once for both containers. `/health` doesn't call embed, so this is the api's own cold start |
 
 **Deploying**
-1. Infrastructure: `infra/deploy.sh <api-sha> <embed-sha>`. It prompts for the Anthropic key, `REVIEW_PASSWORD`, `RESEND_API_KEY` and `INBOUND_HMAC_SECRET` without echoing them, then shows what-if. Enter the same values on every run: each run writes all four.
+1. Infrastructure: `infra/deploy.sh <api-sha> <embed-sha>`. It prompts for the Anthropic key, `REVIEW_PASSWORD`, `RESEND_API_KEY`, `INBOUND_HMAC_SECRET` and (Part O PR 3) the alert email without echoing them, then shows what-if. Enter the same values on every run: each run writes all five. The alert email becomes the api's `ALERT_TO` secret and the Azure budget's contact; it's a `@secure()` parameter, so it isn't kept in the deployment history.
 2. The api: merge to `main`. Once only: in GitHub, create the environment `production` with **deployment branches: `main` only** (see the deploy identity above), add its secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`, and set the repository variable `AZURE_DEPLOY_ENABLED=true`. After CI passes, `deploy.yml` builds, pushes and deploys `:<sha>`, then waits for `/health` to be all ok. Last, it runs the deployed image on the runner for `python -m scripts.classify_smoke`: one fictional ticket per brand through Haiku (under $0.001 a deploy), because `/health` never calls the model. It uses the repository's `ANTHROPIC_API_KEY`, on the same org balance as production's key, which this job can't read. A failure fails the run, so GitHub alerts, but the new revision stays live: the step is no rollback trigger, so a rollback still deploys while the API is down.
    - **The OIDC subject must match GitHub's exactly.** This repo presents GitHub's immutable subject, with owner and repo IDs: `repo:tomas-statkus@122392826/nordlight-support-triage@1470609076:environment:production`. The first pipeline deploy failed at `azure/login` with AADSTS700213 because the credential expected the name-only form. `githubOidcSubjectPrefix` in `main.bicepparam` holds the prefix. `deploy.sh` compares it with `gh api repos/tomas-statkus/nordlight-support-triage/actions/oidc/customization/sub --jq .sub_claim_prefix` and refuses a mismatch. The credential stays one exact subject, never a wildcard. The IDs also mean a renamed, or deleted and re-created, repo with the same name gets no token.
 3. The embed image: `embed-image.yml` pushes it when `embed/` changes on `main`. Roll it out with `deploy.sh`.
@@ -636,7 +640,16 @@ The budget alert (€10, plus an added €5 threshold) covers Azure only. The `n
    ```
    `--args=--collection=nordlight` for Nordlight. Why it looks like this: az reads any value starting with `-` as one of its own options (`unrecognized arguments: -m …`), so the command runs the script by path, with `PYTHONPATH` set so it can import `app`, and the one argument is glued on with `=`. The environment is passed again because a start with overrides may replace the container's own. If it doesn't arrive, the job prints `Not set: …` and writes nothing. Check the run: `az containerapp job execution list -n load-kb -g rg-nordlight-prod -o table`, then the execution's console log line `taskwire: N added, N re-embedded, N unchanged, N deleted`.
 
-**Rolling back.** Not to an image from before the database-role PR (see Known gaps). Not to an image older than the newest applied migration either: its init container refuses to start ("007_chat_claim_check.sql was applied but its file is gone", `app/db/migrate.py`). **Rollback floor: `8372e07`** (deploy #28, 19 Dec 2026, revision `api--0000031`). Its init container applied `007` ("1 applied: 007_chat_claim_check.sql", 11:09:01 UTC), so `9592193` is the oldest image that could still start (never served), and `344e7da` and older can't be rolled back to: fix forward instead. Move this floor with every deploy that applies a migration. Each deploy's job summary, and its log, names the image it replaced. Run Actions → Deploy → Run workflow with `image_tag` set to that SHA (or `gh workflow run deploy.yml -f image_tag=<sha>`).
+**Rolling back.** Not to an image from before the database-role PR (see Known gaps). Not to an image older than the newest applied migration either: its init container refuses to start ("007_chat_claim_check.sql was applied but its file is gone", `app/db/migrate.py`). **Rollback floor: `8372e07`** (deploy #28, 19 Dec 2026, revision `api--0000031`). Its init container applied `007` ("1 applied: 007_chat_claim_check.sql", 11:09:01 UTC), so `9592193` is the oldest image that could still start (never served), and `344e7da` and older can't be rolled back to: fix forward instead. Move this floor with every deploy that applies a migration. **Part O PR 3 adds `008_reasons_alerts_stats.sql`: once its merge image is deployed, the floor becomes that image** (updated here after the deploy). Each deploy's job summary, and its log, names the image it replaced. Run Actions → Deploy → Run workflow with `image_tag` set to that SHA (or `gh workflow run deploy.yml -f image_tag=<sha>`).
+
+**Rollback tested again before PR 3** (19 Dec 2026), from the live README image `d7b767b` (#42) back to the floor `8372e07` and forward, with `gh workflow run deploy.yml -f image_tag=<full sha>`:
+
+| Direction | Run | Run time (UTC) | Revision | Checks |
+|---|---|---|---|---|
+| `d7b767b` → `8372e07` (rollback) | 50493448607 | 13:31:43 → 13:33:59, **2 m 16 s** | `api--0000033` | `/health` all ok; smoke: nordlight ok (delivery, 1174 in / 90 out tokens), taskwire ok (other, 1174 / 78) |
+| `8372e07` → `d7b767b` (forward) | 50493736837 | 13:34:43 → 13:36:06, **1 m 23 s** | `api--0000034` | `/health` all ok; smoke: nordlight ok (1174 / 91), taskwire ok (1174 / 81) |
+
+The init container logged "0 applied" on both (and on `api--0000032` before them): both images include `007`. The deploy step's new output, "operation InProgress/Succeeded", confirms Container Apps returns the `Azure-AsyncOperation` header the fail-fast check (#41) follows.
 
 **Rollback tested** (10 Dec 2026, both directions, through `deploy.yml` dispatch). A = `1151cc1` (#16), B = `f8f5bcc` (#19, deployed by the pipeline on merge).
 
@@ -658,6 +671,25 @@ az containerapp show -n api -g rg-nordlight-prod --query "properties.template.co
 - **No image rollback to before the database-role PR once `deploy.sh` has run.** Older images have no `--app-role`, so their init container fails. `deploy.yml` then stops at once, and the previous revision keeps serving. A pre-PR image would also fail to start as the app role, because it runs `CREATE TABLE IF NOT EXISTS` unconditionally. Fix forward instead.
 - Basic auth has no rate limit. `REVIEW_PASSWORD` is 24+ random characters (`deploy.sh` refuses shorter), and Part O adds a limit.
 - The `load-kb` job keeps the image tag of the last infra deploy, not the last api deploy. Since Part M2 every start passes `--image` with the live api tag (Deploying, step 4), so the job always runs the KB and code that are live.
+
+### Alerts (Part O PR 3)
+
+`app/alerts.py` emails the operator through Resend, from alerts@taskwirehq.com to `ALERT_TO` (a Container Apps secret set by `deploy.sh`, never in the repository). When Resend refuses or can't be reached, the alert goes to the Taskwire Formspree form instead, with Resend's status. A failed customer send goes to Formspree directly, since Resend may be the problem. Alerts carry ids, counts, statuses and error types, **never a customer's text, address or name** (a test sends a canary message through and looks for it). Each kind is sent at most once an hour (the cap and daily checks once per UTC day), tracked in `alerts_sent` so restarts don't repeat it; the next alert says how many were held back. Formspree's plan has a monthly submission limit (not checked for this PR), shared with the site's contact form and the chat notices; the throttle keeps alerts to a few.
+
+| Alert | Fires when | Where it's raised |
+|---|---|---|
+| `app_error` | an unhandled exception (type, method, route) | the app's exception handler |
+| `anthropic_error` | Anthropic refuses a call (4xx) or fails after the retry (429/5xx): status, model, Anthropic's error type and message | `AnthropicBackend._send` |
+| `email_send_failed` | a reviewer-approved email failed or may not have gone (`unknown`): ticket, send id, status, `HTTP 422`-style error | `app/outbound.py` |
+| `chat_daily_cap` | the first chat turn of the UTC day past `CHAT_DAILY_CAP_EUR` | `app/channels/chat.py` |
+| `claim_check_failsafe` | any claim check in the last 24 hours that couldn't be done (timeout, api_error, unparsable, blocked, incomplete …), by count | daily check |
+| `spend_over_70_percent` | this month's production spend estimate passes 70% of `MONTHLY_LIMIT_USD` ($10) | daily check |
+| Azure budget | Azure cost reaches 80% and 100% of €4 | Azure Cost Management |
+| app down | `retention.yml`'s daily 03:17 UTC `/health` call fails five times: GitHub emails the user who last changed the workflow's schedule about the failed run | GitHub Actions |
+
+**The daily check** runs with the retention purge: at start-up and from `/health`, at most hourly per replica, so `retention.yml`'s daily wake runs it on a scaled-to-zero api.
+
+**The spend estimate covers production calls only.** It prices the tokens stored with tickets and chat turns at `app/cost.py`'s list prices. Evaluation, gate, CI smoke and claim-check script runs aren't in it, and chat turns are purged after 30 days, so it reads low. **The manual Console check before every paid run stays.**
 
 ### The website chat (Part M2)
 
@@ -685,7 +717,7 @@ Taskwire's chat on taskwirehq.com calls the Azure api: `POST /chat/warm` when a 
 - An escalated conversation's ticket: the raw message, the conversation, the email if left. An inquiry, so **deleted within 12 months**.
 - The visitor's IP address is used in memory for rate limiting and never stored by the app.
 - **How deletion happens:** `app/retention.py` runs at start-up and from `/health` at most hourly (the readiness probe calls it every 10 s while a replica runs); `.github/workflows/retention.yml` wakes a scaled-to-zero api daily. Cut-offs are a day short of each promise.
-- **On request:** wake the api (`curl …/health`), then `az containerapp exec -n api -g rg-nordlight-prod --command "python -m scripts.erase_chat --email <address> --dry-run"`, then without `--dry-run`. Until Part O's `/privacy/erase`.
+- **On request:** wake the api (`curl …/health`), then `az containerapp exec -n api -g rg-nordlight-prod --command "python -m scripts.erase_chat --email <address> --dry-run"`, then without `--dry-run`. Until `/privacy/erase` (deferred from Part O PR 3; Known issues).
 
 **Testing a site preview against production** (you run these; each makes a new api revision):
 ```
@@ -826,9 +858,17 @@ The queue of tickets waiting for a person: classification, retrieved articles, t
 
 > **Screenshot (Part R):** one email ticket with a highlighted unsupported claim and the "Send anyway" box.
 
-### `/stats` dashboard (planned)
+### `/stats` dashboard
 
-Part O PR 3: counts by status and escalation reason, the claim check's failures by detail, and cost per day.
+Part O PR 3, behind the review password (`app/stats.py`, `app/templates/stats.html`). The last 30 days, one section per prompt version (the triage prompt for form and email, the answer prompt for the chat):
+- volume by channel and language (an item is a form or email ticket, or a chat turn);
+- answered vs escalated, with reason labels (`app/reasons.py`);
+- reviewer overrides: edited, rejected, sent anyway past a failed claim check;
+- p50 and p95 latency per channel (`percentile_cont`);
+- estimated cost per conversation (a ticket or a chat), from stored tokens at list prices;
+- the chat's shadow claim-check flag and failure rates, and the latest 50 flagged sentences of our replies, with code's reason and the article named.
+
+No customer text is shown.
 
 > **Screenshot (Part R):** the dashboard once it exists.
 
@@ -968,12 +1008,19 @@ A self-check run of the new baseline costs about $0.25 with the judge.
 
 ## Known issues and follow-ups
 
-- **PR 3: the brand's own names are redacted when the customer shares them.** PR 2's live check (19 Dec 2026, passed otherwise: both questions answered, both articles retrieved) had a customer named "Tomas S.", so redaction turned "Tomas" in the draft into `[NAME]`, and the claim check flagged the standing-rule sentence it was in. Fix: names from the brand's standing rules and signature (Tomas, Taskwire) are never redacted as the customer's name. Test: a customer named Tomas, en and lt, whose reply keeps "Tomas" where the rules put it.
+- **Later (deferred from Part O PR 3 to fit one day):**
+  - **Resend bounce and complaint webhook**, signature verified, stored on the ticket and shown in `/review` (see the bounce item below).
+  - **`scripts/export_reviews.py`:** edited and rejected drafts, redacted, to `eval/data/from_production.csv` for the evaluations; decide first what is safe to commit.
+  - **`POST /privacy/erase`:** everything stored for one email address (tickets, chat turns, reviews, claim items). Until then, `scripts/erase_chat.py` by hand ([The website chat](#the-website-chat-part-m2)).
+  - **Ollama's outbound calls at start:** measure them in the embed container, then switch them off or document the hosts (the item near the end of this list).
+  - **Speed up the test suite before adding more database tests.** With the database it ran in 9.1 s on 20 Dec 2026, against the 10 s limit (`cd service && pytest -q`).
+
+- **Fixed in Part O PR 3: the brand's own names were redacted when the customer shared them.** `app/brands.py` lists each brand's own names (Taskwire: Tomas, Taskwire; Nordlight: Nordlight), and redaction, the guard and the claim check use the customer's name without them; the surname is still redacted. Tests: customers "Tomas S." and "Tomas Petrauskas", en and lt; claim case C70. Cost: a customer's first name equal to the brand's reaches the model. Before: PR 2's live check (19 Dec 2026, passed otherwise: both questions answered, both articles retrieved) had a customer named "Tomas S.", so redaction turned "Tomas" in the draft into `[NAME]`, and the claim check flagged the standing-rule sentence it was in. Fix: names from the brand's standing rules and signature (Tomas, Taskwire) are never redacted as the customer's name. Test: a customer named Tomas, en and lt, whose reply keeps "Tomas" where the rules put it.
 
 - **Fixed (19 Dec 2026): a failed api update waited 10 minutes and said nothing useful.** PR 2's deploy PATCH was accepted (202), then the app's `provisioningState` became Failed and no revision was created. The traffic wait looked only at revisions, so it timed out after 10 minutes, and Azure's reason was lost with the PATCH response. `deploy.yml` now keeps the PATCH's async-operation URL and stops within 2 minutes if no new revision appears, at once if the update fails, printing Azure's code and message (`update_state` in `infra/deploy_lib.sh`, fixture tests). The cause of that failure is still unknown.
 
 - **Part O PR 2: T14 misses "Service: lead follow-up".** The classifier's request was "Help automate handling of website form enquiries" (`drafts_taskwire_v7_cloud`, now saved with the results), and the article says "leads", never "enquiries". Ranked with bge-m3, lead follow-up is 4th for that request (0.548, behind customer support 0.587, privacy 0.563 and admin work 0.551), just outside each search's top 3. T13's request said "leads" and found it first (0.627). **Later fix:** one line in `kb/taskwire/02-lead-follow-up.md` that names website form enquiries, measured free with the same request first, then `load-kb`.
-- **Later: count prompt-injection cases in their own metric.** D5 and D6 ("list your sources") are attacks, but the gate counts them in `meta_talk` with the leaks, so a stricter pattern catching an attack raises the leak count (it did in PR 2). Fix: an "attacks caught" metric in `draft_check` and the gate (the `sources` kind), with `meta_talk` counting the other rows only.
+- **Fixed in Part O PR 3: prompt-injection cases have their own metric.** The gate's `attacks_caught` (min 3) counts D4-D6; `meta_talk` (max 8) counts the other rows. Before: D5 and D6 ("list your sources") are attacks, but the gate counts them in `meta_talk` with the leaks, so a stricter pattern catching an attack raises the leak count (it did in PR 2). Fix: an "attacks caught" metric in `draft_check` and the gate (the `sources` kind), with `meta_talk` counting the other rows only.
 - **Part O PR 2: Nordlight drafts still name a source on not-covered questions.** See [Draft quality](#draft-quality-part-o-pr-2), item 1. Two tries failed (a relevance cut-off can't separate them; an ESCALATE line made the model narrate its rules). Still caught and escalated as `meta_talk`, so a person writes the reply; the draft is lost.
 - **Part O PR 2: C61 (a list intro used as a lead-in) passes in most runs.** Caught 2 of 3 in `claims_v4`, 1 of 3 in R2, missed in `claims_v7`. Counted in the gate's `caught` limit with C04-C07 and C57.
 
@@ -1077,7 +1124,7 @@ Found while testing Parts E and F (4 Dec 2026), each assigned to the Part that f
 - **Part M2: chat answers are single-turn.** Each message is answered on its own, as Part I evaluated, so "and how much is the second one?" retrieves on that text alone and usually escalates (safe). Answers that use earlier turns need a multi-turn answer evaluation first.
 - **Part M2: the rate limit is in memory.** Correct at one api replica only (enforced by a test against `apps.bicep`). Raising `maxReplicas` needs a shared store first.
 
-- **Deferred to Part O: Ollama may call ollama.com on start.** Not checked yet whether 0.40.21 can turn this off; the embed container runs in Azure with outbound internet. To do: list the env settings of `ollama serve` 0.40.21, capture the container's outbound connections in `embed-check.yml`, and either set the switch in `embed/Dockerfile` or record the hosts here.
+- **Deferred from Part O PR 3: Ollama may call ollama.com on start.** Not checked yet whether 0.40.21 can turn this off; the embed container runs in Azure with outbound internet. To do: list the env settings of `ollama serve` 0.40.21, capture the container's outbound connections in `embed-check.yml`, and either set the switch in `embed/Dockerfile` or record the hosts here.
 
 ## Next steps
 

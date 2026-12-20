@@ -60,6 +60,12 @@ class Settings(BaseSettings):
     inbound_hmac_secret: SecretStr | None = Field(default=None, min_length=32)  # shared with infra/email-worker
     resend_api_key: SecretStr | None = None  # a sending-only key, limited to taskwirehq.com
 
+    # Alerts (Part O PR 3, app/alerts.py): the operator's address, set by deploy.sh as a Container Apps env
+    # value (personal data: never in the repository). Unset: alerts go to the Formspree form only.
+    alert_to: str | None = Field(default=None, pattern=r"^[^@\s]+@[^@\s]+$")
+    # The org's monthly Anthropic spend limit, prod and dev together; the daily check alerts past 70% of it.
+    monthly_limit_usd: float = Field(default=10.0, gt=0)
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -28,6 +28,7 @@ from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
 
+from app.brands import customer_name_for_redaction
 from app.config import get_settings
 from app.cost import price
 from app.kb import RetrievedArticle, read_collection
@@ -202,6 +203,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def ticket_for(case: dict) -> TicketText:
+    """As production (triage.process, answer): the customer's name without the brand's own names, so a
+    case with a customer named Tomas (C70) is redacted the way a live Taskwire ticket is."""
+    name = customer_name_for_redaction(case.get("customer_name") or "", case["collection"])
+    return TicketText(name, None, case["question"], case["lang"])
+
+
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     out = RESULTS / f"{args.out}.csv"
@@ -221,8 +229,7 @@ def main(argv: list[str] | None = None) -> None:
     rows = []
     for run in range(1, args.runs + 1):
         for case in cases:
-            ticket = TicketText("", None, case["question"], case["lang"])
-            result = check_reply(checker, ticket, case["reply"], articles_for(case), case["collection"], case_channel(case))
+            result = check_reply(checker, ticket_for(case), case["reply"], articles_for(case), case["collection"], case_channel(case))
             rows.append(score(run, case, result))
             print(f"run {run} {case['id']}: {rows[-1]['got']}", flush=True)  # ids and verdicts only
     RESULTS.mkdir(exist_ok=True)

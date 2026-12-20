@@ -20,6 +20,11 @@ param reviewPassword string
 param resendApiKey string
 @secure()
 param inboundHmacSecret string
+// Alerts (Part O PR 3): the operator's address, for the api's alert emails (ALERT_TO) and the Azure budget.
+// Personal data, so @secure() like the keys: prompted by deploy.sh, kept out of the deployment history.
+@secure()
+param alertEmail string
+param budgetEur int = 4
 
 // Generated here and never output: it exists only in the server and in Container Apps secrets.
 // Upper + lower + digits (Azure's complexity rule) and URL-safe (DATABASE_URL isn't escaped).
@@ -80,9 +85,15 @@ module apps 'modules/apps.bicep' = {
     reviewPassword: reviewPassword
     resendApiKey: resendApiKey
     inboundHmacSecret: inboundHmacSecret
+    alertTo: alertEmail
     anthropicModel: anthropicModel
     rotationId: rotationId
   }
+}
+
+module budget 'modules/budget.bicep' = {
+  name: 'budget'
+  params: { amount: budgetEur, startDate: '2026-12-01', contactEmail: alertEmail }
 }
 
 module identity 'modules/identity.bicep' = {

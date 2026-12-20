@@ -101,7 +101,7 @@ def test_a_ticket_goes_through_and_is_stored_for_review(models):
 def test_approving_a_ticket_with_no_draft_is_refused_and_changes_nothing(models):
     models["backends"] = backends(FakeBackend("qwen-fake", labels_json(sensitive=True)))
     created = post()
-    assert (created["status"], created["escalation_reason"]) == ("escalated", "sensitive ticket")
+    assert (created["status"], created["escalation_reason"]) == ("escalated", "sensitive")
 
     response = review(created["id"], decision="approve")
 

@@ -53,6 +53,7 @@ def test_empty_values_count_as_unset(monkeypatch):
     assert values.pop("formspree_form") == "mvkrregv"
     assert values.pop("claim_check_model") == "claude-haiku-5-5"
     assert values.pop("claim_check_chat_mode") == "shadow"  # Part O: the chat never escalates on the check
+    assert values.pop("monthly_limit_usd") == 10.0  # Part O PR 3: the org's spend limit, for the 70% alert
     assert all(value is None for value in values.values())
 
 

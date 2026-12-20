@@ -227,9 +227,9 @@ def claude(pool):
 
 @pytest.mark.db
 @pytest.mark.parametrize(("subject", "body", "topic"), [
-    ("Invoice automation", "Hi, do you offer automation for small firms?\n\nTomas", "automation"),
-    ("Sąskaitų automatizavimas", "Sveiki, ar darote automatizavimą mažoms įmonėms?\n\nTomas", "automatizavimą"),
-    ("Automatización de facturas", "Hola, ¿hacéis automatización para empresas pequeñas?\n\nTomas", "automatización"),
+    ("Invoice automation", "Hi, do you offer automation for small firms?\n\nTomas Kairys", "automation"),
+    ("Sąskaitų automatizavimas", "Sveiki, ar darote automatizavimą mažoms įmonėms?\n\nTomas Kairys", "automatizavimą"),
+    ("Automatización de facturas", "Hola, ¿hacéis automatización para empresas pequeñas?\n\nTomas Kairys", "automatización"),
 ], ids=["en", "lt", "es"])
 def test_an_email_about_automation_from_a_tomas_gets_a_draft(claude, subject, body, topic):
     # The first live email (17 Dec 2026): the stem "toma" matched inside "automation" and blocked it.
@@ -238,9 +238,9 @@ def test_an_email_about_automation_from_a_tomas_gets_a_draft(claude, subject, bo
     # A draft, and its claim check: the guard blocked neither (the check calls the draft unsupported).
     assert (stored["draft"], stored["escalation_reason"]) == (DRAFT, "unsupported_claim")
     sent = [b["messages"][0]["content"] for b in claude.bodies()]
-    # The check's standing rules (prompts/rules_taskwire.txt) name Tomas the owner, not this customer.
-    customer_parts = [re.sub(r'<article id="R1".*?</article>', "", s, flags=re.DOTALL) for s in sent]
-    assert len(sent) == 3 and all(topic in s and "Tomas" not in s for s in customer_parts)
+    # Part O PR 3: "Tomas" is Taskwire's own name (its standing rules: "Tomas reviews each enquiry"), so it is
+    # never redacted as the customer's; the customer's surname still is, in every call.
+    assert len(sent) == 3 and all(topic in s and "Kairys" not in s and "Tomas [NAME]" in s for s in sent)
 
 
 @pytest.mark.db
@@ -492,11 +492,15 @@ def only_send(pool):
 
 
 @pytest.mark.db
-def test_a_refused_send_is_visible_and_a_retry_uses_a_new_key(pool, model, resend):
+def test_a_refused_send_is_visible_and_a_retry_uses_a_new_key(pool, model, resend, sent_alerts):
     resend.answers = [httpx.Response(422, json={"name": "validation_error", "message": "The domain is not verified."})]
     ticket_id = receive()["ticket"]
     stored = review(ticket_id, decision="approve")
     assert (stored["status"], stored["sends"][0]["status"]) == ("approved", "failed")
+    # Part O PR 3: one alert, with ids and the status line only (Resend's message can quote the address).
+    ((kind, fields, _),) = sent_alerts
+    assert (kind, str(fields["ticket"]), fields["status"], fields["error"]) == (
+        "email_send_failed", ticket_id, "failed", "HTTP 422")
     assert "Sending problems (1)" in page() and "The domain is not verified." in page()
 
     assert retry(ticket_id, only_send(pool)) == 303
@@ -507,10 +511,11 @@ def test_a_refused_send_is_visible_and_a_retry_uses_a_new_key(pool, model, resen
 @pytest.mark.db
 @pytest.mark.parametrize("answer", [httpx.ReadTimeout("slow"), httpx.Response(503, json={"name": "service_unavailable"}),
                                     httpx.Response(200, text="not json")])
-def test_an_unclear_send_is_retried_with_the_same_key(pool, model, resend, answer):
+def test_an_unclear_send_is_retried_with_the_same_key(pool, model, resend, answer, sent_alerts):
     resend.answers = [answer]
     ticket_id = receive()["ticket"]
     assert review(ticket_id, decision="approve")["sends"][0]["status"] == "unknown"
+    assert [(k, f["status"]) for k, f, _ in sent_alerts] == [("email_send_failed", "unknown")]
     assert "it may have been sent" in page()
 
     assert retry(ticket_id, only_send(pool)) == 303
@@ -607,7 +612,7 @@ def test_a_second_email_before_the_review_blocks_the_page_opened_earlier(model, 
 def test_a_sensitive_email_gets_no_draft(model, resend):
     model.classify_raw = labels_json(sensitive=True)
     stored = ticket(receive()["ticket"])
-    assert (stored["status"], stored["draft"], stored["escalation_reason"]) == ("escalated", None, "sensitive ticket")
+    assert (stored["status"], stored["draft"], stored["escalation_reason"]) == ("escalated", None, "sensitive")
 
 
 @pytest.mark.db
@@ -664,7 +669,8 @@ def test_an_edited_reply_goes_out_and_is_recorded_as_edited(model, resend):
 def test_a_failed_check_is_shown_and_blocks_like_an_unsupported_claim(model, resend):
     check_with(model, ModelCallFailed("timeout", Usage("claude-haiku-5-5", attempts=2)))
     ticket_id = receive()["ticket"]
-    assert ticket(ticket_id)["escalation_reason"] == "unsupported_claim: check_timeout"
+    stored = ticket(ticket_id)
+    assert (stored["escalation_reason"], stored["escalation_detail"]) == ("unsupported_claim", "check_timeout")
     html = page()
     assert "Claim check failed: timeout. Nothing in this draft was verified." in html
     assert "Claim check: <strong>failed: timeout</strong>" in html

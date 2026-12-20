@@ -478,3 +478,20 @@ def test_a_fail_closed_label_searches_with_the_message_alone():
     retrieve = FakeRetrieve()
     run(backends(classifier=FakeBackend("qwen-fake", "not json")), retrieve)
     assert len(retrieve.queries) == 1
+
+
+@pytest.mark.parametrize(("name", "used"), [("Tomas S.", ""), ("Tomas Petrauskas", "Petrauskas")])
+@pytest.mark.parametrize("message", [
+    "Hi, I'm Tomas Petrauskas. How does a project with Taskwire start?",
+    "Sveiki, esu Tomas Petrauskas. Kaip prasideda projektas su Taskwire?",
+])
+def test_a_taskwire_customer_named_tomas_is_redacted_without_tomas(name, used, message):
+    """Part O PR 3, the live PR 2 check: the drafter, the backend's redaction and the claim check all get the
+    name without the brand's own "Tomas", so the standing rule's "Tomas reviews each enquiry" stays."""
+    checker = FakeChecker()
+    b = dataclasses.replace(backends(), checker=checker)
+    ticket = Ticket(customer_name=name, customer_email="tomas.test@example.lt", order_number=None, message=message)
+    result = process(ticket, b, FakeRetrieve(), "taskwire")
+    assert [t.customer_name for t, _ in b.local.drafted] == [used]
+    assert [c["ticket"].customer_name for c in checker.calls] == [used]
+    assert "Tomas" in result.redacted_message and ("Petrauskas" not in result.redacted_message) == bool(used)

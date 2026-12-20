@@ -147,4 +147,20 @@ expect_secrets 1 "an empty Resend key is refused"         ""             "$HMAC"
 expect_secrets 1 "the two pasted the wrong way round"     "$HMAC"        "re_fictional"
 expect_secrets 1 "a short shared secret is refused"       "re_fictional" "abc123"
 
+# alert_email_guard (Part O PR 3): one address, never printed back.
+expect_alert_email() {
+  local want="$1" what="$2" got
+  message="$(alert_email_guard "$3" 2>&1)"
+  got=$?
+  if [ "$got" = "$want" ] && [[ -z "$3" || "$message" != *"$3"* ]]; then
+    echo "ok   $what"
+  else
+    echo "FAIL $what: status $got, want $want"; failures=$((failures + 1))
+  fi
+}
+expect_alert_email 0 "an address is accepted"            "ops@example.test"
+expect_alert_email 1 "an empty address is refused"       ""
+expect_alert_email 1 "a key pasted by mistake is refused" "re_fictional"
+expect_alert_email 1 "two addresses are refused"         "a@example.test, b@example.test"
+
 [ "$failures" = 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }

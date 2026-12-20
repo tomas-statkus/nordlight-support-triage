@@ -25,6 +25,9 @@ param reviewPassword string
 param resendApiKey string
 @secure()
 param inboundHmacSecret string
+// Alerts (Part O PR 3): where app/alerts.py emails. A secret only to keep the address out of the template.
+@secure()
+param alertTo string
 param anthropicModel string
 param rotationId string
 
@@ -98,6 +101,7 @@ var secrets = [
   { name: 'review-password', value: reviewPassword }
   { name: 'resend-api-key', value: resendApiKey }
   { name: 'inbound-hmac-secret', value: inboundHmacSecret }
+  { name: 'alert-to', value: alertTo }
 ]
 
 resource api 'Microsoft.App/containerApps@2025-01-01' = {
@@ -141,6 +145,7 @@ resource api 'Microsoft.App/containerApps@2025-01-01' = {
             { name: 'REVIEW_PASSWORD', secretRef: 'review-password' }
             { name: 'RESEND_API_KEY', secretRef: 'resend-api-key' }
             { name: 'INBOUND_HMAC_SECRET', secretRef: 'inbound-hmac-secret' }
+            { name: 'ALERT_TO', secretRef: 'alert-to' }
             { name: 'OLLAMA_URL', value: embedUrl }
             { name: 'OLLAMA_EMBED_MODEL', value: 'bge-m3' }
             { name: 'EXPOSE_DOCS', value: 'false' }

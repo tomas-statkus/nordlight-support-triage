@@ -135,13 +135,14 @@ def test_a_429_is_retried_once_by_the_sdk():
 
 
 @pytest.mark.parametrize("status", [500, 503, 529])
-def test_a_second_5xx_fails_closed_with_the_reason(status):
+def test_a_second_5xx_fails_closed_with_the_reason(status, sent_alerts):
     fake = FakeApi(api_error(status), api_error(status))
     result = fake.backend().classify(TICKET)
 
     assert result.failed_closed
     assert result.reason == f"HTTP {status} after retry"
     assert len(fake.requests) == 2
+    assert [(k, f["status"], f["after"]) for k, f, _ in sent_alerts] == [("anthropic_error", status, "retry")]
 
 
 def test_a_bad_request_is_not_retried_and_says_so(caplog):
@@ -153,10 +154,14 @@ def test_a_bad_request_is_not_retried_and_says_so(caplog):
     assert "test-key" not in caplog.text
 
 
-def test_a_rejected_request_logs_anthropics_error_type_and_message_but_never_the_ticket(caplog):
+def test_a_rejected_request_logs_anthropics_error_type_and_message_but_never_the_ticket(caplog, sent_alerts):
     """19 Dec 2026: the credit balance ran out and the api log said only "HTTP 400"."""
     credit = "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing."
     result = FakeApi(api_error(400, "invalid_request_error", credit)).backend().classify(TICKET)
+    # Part O PR 3: and an alert, the same detail, nothing of the ticket
+    ((kind, fields, _),) = sent_alerts
+    assert (kind, fields["status"], fields["error"]) == ("anthropic_error", 400, f"invalid_request_error: {credit}")
+    assert TICKET.message not in str(fields)
 
     assert result.reason == "model rejected the request (400)"  # the stored reason is unchanged
     assert f"HTTP 400 (BadRequestError) invalid_request_error: {credit}" in caplog.text
@@ -347,3 +352,18 @@ def test_a_sonnet_check_sends_the_lowest_thinking_setting_and_medium_effort():
     assert body["output_config"]["effort"] == "medium"
     assert body["output_config"]["format"]["type"] == "json_schema"
     assert not {"temperature", "top_p", "top_k"} & set(body)
+
+
+@pytest.mark.parametrize(("name", "message_sent"), [
+    ("", "Sveiki, esu Tomas S. Kaip prasideda projektas?"),  # "Tomas S." without the brand's own name
+    ("Petrauskas", "Sveiki, esu Tomas [NAME]. Kaip prasideda projektas?"),  # "Tomas Petrauskas"
+])
+def test_the_claim_check_keeps_the_brands_tomas_in_the_rule_sentence(name, message_sent):
+    """Part O PR 3: triage passes the name without "Tomas" (app/brands.py customer_name_for_redaction), so the
+    reply's standing-rule sentence reaches the check as written, and the guard lets it through."""
+    fake = FakeApi(message('{"items": []}'))
+    ticket = TicketText(name, None, message_sent.replace("[NAME]", "Petrauskas"), "lt")
+    reply = "Tomas peržiūri kiekvieną užklausą ir atsako per 1 darbo dieną."
+    fake.backend().check_claims("check prompt", ticket, reply, render_check, CHECK_SCHEMA)
+    (body,) = fake.bodies()
+    assert body["messages"][0]["content"] == f"MESSAGE:\n{message_sent}\nREPLY:\n{reply}"

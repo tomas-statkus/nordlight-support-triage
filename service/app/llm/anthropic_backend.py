@@ -24,6 +24,7 @@ from typing import Any
 
 import anthropic
 
+from app import alerts
 from app.llm.base import Embeddings, ModelBackend, ModelCallFailed, TicketText, Usage
 from app.llm.ollama_backend import OllamaEmbedder, labels_format_schema
 from app.llm.prompts import Prompts, classify_user_message, draft_user_message
@@ -186,6 +187,8 @@ class AnthropicBackend(ModelBackend):
             status = error.status_code
             if status in (408, 409, 429) or status >= 500:
                 reason = f"HTTP {status} after retry"
+                alerts.alert("anthropic_error", {"status": status, "model": self.model, "after": "retry",
+                                                 "error": api_error_detail(error) or type(error).__name__})
                 raise ModelCallFailed(reason, Usage(self.model, attempts=MAX_RETRIES + 1)) from error
             # 400/401/403/404/413: retrying won't help, and it's a configuration problem worth an alert. Anthropic's
             # error type and message describe the request (19 Dec 2026: "Your credit balance is too low..."
@@ -193,6 +196,8 @@ class AnthropicBackend(ModelBackend):
             logger.error(
                 "Anthropic rejected the request: HTTP %s (%s) %s", status, type(error).__name__, api_error_detail(error)
             )
+            alerts.alert("anthropic_error", {"status": status, "model": self.model,
+                                             "error": api_error_detail(error) or type(error).__name__})
             raise ModelCallFailed(f"model rejected the request ({status})", Usage(self.model)) from error
 
         message = raw.parse()

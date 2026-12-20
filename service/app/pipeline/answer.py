@@ -31,7 +31,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
-from app.brands import brand
+from app.brands import brand, customer_name_for_redaction
 from app.kb import RetrievedArticle
 from app.llm import Backends
 from app.llm.base import TicketText
@@ -135,6 +135,7 @@ def answer(
     only when it's clear (question_language), else the page's. The evaluation passes none and keeps
     plain detection, so its results are unchanged."""
     calls: list[Call] = []
+    customer_name = customer_name_for_redaction(customer_name, collection)  # as triage.process (Part O PR 3)
     redacted = redact(question, customer_name).text
     if fallback_language is None:
         language = detect_language(redacted)

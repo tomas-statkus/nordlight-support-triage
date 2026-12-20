@@ -28,7 +28,7 @@ from fastapi.templating import Jinja2Templates
 from psycopg_pool import ConnectionPool
 from pydantic import ValidationError
 
-from app import db, log, notify, outbound, retention, tickets
+from app import alerts, db, log, notify, outbound, reasons, retention, stats, tickets
 from app.auth import SECURITY_HEADERS, Reviewer, check_csrf, csrf_token
 from app.channels import chat
 from app.channels import email as email_channel
@@ -60,6 +60,7 @@ log.configure()  # at import: uvicorn imports this module before the lifespan's 
 logger = logging.getLogger(__name__)
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")  # autoescapes HTML
+templates.env.filters["reason_label"] = reasons.label  # {{ code | reason_label }} (Part O PR 3)
 
 
 @asynccontextmanager
@@ -78,6 +79,12 @@ async def lifespan(api: FastAPI) -> AsyncIterator[None]:
         api.state.pool = db.make_pool(url)
         api.state.pool.open()
         retention.purge_if_due(api.state.pool)  # Part M2: a daily wake-up (retention.yml) lands here
+    alerts.configure(
+        api.state.pool, settings.alert_to,
+        settings.resend_api_key.get_secret_value() if settings.resend_api_key else None,
+        settings.formspree_form, settings.monthly_limit_usd,
+    )
+    alerts.daily_checks_if_due()  # Part O PR 3: the daily wake-up runs the alert checks too
     try:
         api.state.backends = make_backends(settings, api.state.prompts)
     except BackendNotConfigured as error:
@@ -86,6 +93,7 @@ async def lifespan(api: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        alerts.reset()
         if api.state.pool is not None:
             api.state.pool.close()
 
@@ -98,6 +106,16 @@ def docs_urls(settings: Settings) -> dict[str, None]:
 
 
 app = FastAPI(title="Nordlight support service", version="0.2.0", lifespan=lifespan, **docs_urls(get_settings()))
+
+
+@app.exception_handler(Exception)
+async def unhandled_error(request: Request, error: Exception) -> JSONResponse:
+    """Part O PR 3: an unhandled error alerts with its type and route, never the request's content; the
+    client gets a plain 500 as before. Starlette re-raises after this, so uvicorn still logs the traceback."""
+    route = request.scope.get("route")
+    alerts.alert("app_error", {"error": type(error).__name__, "method": request.method,
+                               "route": getattr(route, "path", "unmatched")})
+    return JSONResponse({"detail": "Internal Server Error"}, status_code=500)
 
 
 @app.middleware("http")
@@ -187,6 +205,7 @@ def health(request: Request, settings: SettingsDep) -> Health:
     pool = getattr(request.app.state, "pool", None)
     if pool is not None:
         retention.purge_if_due(pool)
+        alerts.daily_checks_if_due()  # Part O PR 3: claim-check fail-safes and the spend estimate (app/alerts.py)
     backends = getattr(request.app.state, "backends", None)
     return Health(
         app="ok",
@@ -220,7 +239,8 @@ def create_ticket(
     if triaged.claim_check is not None:
         logger.info("claim check ticket %s: %s", ticket_id, triaged.claim_check.log_fields())
     return TicketCreated(
-        id=ticket_id, status=triaged.status, route=triaged.route, escalation_reason=triaged.escalation_reason
+        id=ticket_id, status=triaged.status, route=triaged.route,
+        escalation_reason=reasons.split(triaged.escalation_reason)[0],
     )
 
 
@@ -513,10 +533,12 @@ def inbound_email(
 # -- later Parts ----------------------------------------------------------------------------------
 
 
-@app.get("/stats", response_class=HTMLResponse, responses=NOT_IMPLEMENTED)
-def stats_page(reviewer: Reviewer) -> None:
-    """The numbers page."""
-    not_implemented("O")
+@app.get("/stats", response_class=HTMLResponse)
+def stats_page(request: Request, reviewer: Reviewer, pool: Pool) -> HTMLResponse:
+    """The numbers page (Part O PR 3, app/stats.py): the last 30 days by prompt version."""
+    with pool.connection() as conn:
+        context = stats.compute(conn)
+    return templates.TemplateResponse(request, "stats.html", {**context, "reviewer": reviewer, "share": stats.share})
 
 
 @app.post("/privacy/erase", responses=NOT_IMPLEMENTED)
