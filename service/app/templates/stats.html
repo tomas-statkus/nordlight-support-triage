@@ -16,14 +16,15 @@
 </style>
 </head>
 <body>
-<h1>Numbers: the last {{ days }} days</h1>
+<h1>Numbers: the last {{ days }} days{% if real_only %}, real traffic{% else %}, all traffic{% endif %}</h1>
+<p>{% if real_only %}Leaves out test traffic: anything before {{ real_since.isoformat() }}, the operator's own addresses, and messages starting with "[test]" or "Alert drill". <a href="?all=1">Show all traffic</a>{% else %}Includes test traffic. <a href="?">Show real traffic only</a>{% endif %}</p>
 <p class="meta">Signed in as {{ reviewer }}. An item is a form or email ticket or a chat turn; a conversation is a ticket or a chat.
 Cost is an estimate from stored tokens at list prices (production calls only). Prompt versions: the triage prompt for form and email, the answer prompt for the chat.</p>
 
 {% if not versions %}<p>Nothing in the last {{ days }} days.</p>{% endif %}
 
 {% for name, v in versions.items() %}
-<h2>Prompt version {{ name }}</h2>
+<h2>Prompt version {{ version_label(name) }}</h2>
 <table>
   <tr><th>Items</th><td class="n">{{ v.items }}</td></tr>
   <tr><th>Answered</th><td class="n">{{ v.answered }} ({{ share(v.answered, v.items) }})</td></tr>
@@ -67,7 +68,7 @@ Cost is an estimate from stored tokens at list prices (production calls only). P
 <p class="meta">Our replies' sentences the shadow claim check called unsupported, with code's reason and the article it named.</p>
 <table>
   <tr><th>When (UTC)</th><th>Version</th><th>Sentence</th><th>Why</th><th>Article</th></tr>
-  {% for at, version, span, problem, article in flagged %}<tr><td>{{ at.strftime("%Y-%m-%d %H:%M") }}</td><td>{{ version }}</td><td>{{ span }}</td><td>{{ problem or "" }}</td><td>{{ article or "" }}</td></tr>{% endfor %}
+  {% for at, version, span, problem, article in flagged %}<tr><td>{{ at.strftime("%Y-%m-%d %H:%M") }}</td><td>{{ version_label(version) }}</td><td>{{ span }}</td><td>{{ problem or "" }}</td><td>{{ article or "" }}</td></tr>{% endfor %}
 </table>{% endif %}
 </body>
 </html>

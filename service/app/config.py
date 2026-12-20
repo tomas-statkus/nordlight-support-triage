@@ -4,6 +4,7 @@ Locally they come from the repo-root .env (gitignored); in Azure from Container 
 secrets. Every value is optional here: each Part checks for the ones it needs.
 """
 
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -64,6 +65,10 @@ class Settings(BaseSettings):
     # value (personal data: never in the repository). Unset: alerts go to the Formspree form only. No pattern
     # here: a bad value must never stop the api. app/alerts.py checks it and falls back to Formspree.
     alert_to: str | None = None
+    # /stats (app/stats.py) counts real traffic from this date on (earlier: launch tests and drills), and leaves
+    # out tickets from ALERT_TO and these extra addresses (comma-separated; personal data, never committed).
+    stats_real_since: date = date(2026, 12, 21)
+    stats_test_emails: str | None = None
     # The org's monthly Anthropic spend limit, prod and dev together; the daily check alerts past 70% of it.
     monthly_limit_usd: float = Field(default=10.0, gt=0)
 
