@@ -23,6 +23,7 @@ Not configured (no pool, no ALERT_TO and no Formspree form: tests, scripts, loca
 """
 
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -48,6 +49,10 @@ CHECK_INTERVAL_S = 3600.0
 # Straight to Formspree: when Resend has just refused a customer's email, an alert through Resend may fail
 # the same way.
 FORMSPREE_ONLY = frozenset({"email_send_failed"})
+
+# One plain address, as Resend's "to" takes it. 20 Dec 2026: ALERT_TO went live as "mailto:<address>" (pasted
+# from a mail link), which the settings pattern and deploy.sh's check both let through.
+PLAIN_ADDRESS = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 
 Window = Literal["hour", "utc_day"]
 WINDOW_START = {
@@ -76,6 +81,10 @@ def configure(pool: ConnectionPool | None, alert_to: str | None, resend_key: str
     """Called at start-up (app/main.py). Alerts stay off without a pool or without any way to send."""
     global _config  # module state, like the rate limiter: one alert sender per process
     form = None if formspree_form in (None, "off") else formspree_form
+    if alert_to and not PLAIN_ADDRESS.fullmatch(alert_to):
+        # Not a reason to stop the api: alerts still reach the Formspree form. The value is never logged.
+        logger.warning("ALERT_TO is not a plain address (a mailto: prefix?): alerts go to the Formspree form only")
+        alert_to = None
     if pool is None or not ((alert_to and resend_key) or form):
         _config = None
         return

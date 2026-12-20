@@ -123,6 +123,17 @@ def test_without_alert_to_only_formspree_is_used(always_due):
     assert mail.hosts() == ["formspree.io"]
 
 
+@pytest.mark.parametrize("alert_to", ["mailto:ops@example.test", "Ops <ops@example.test>", "ops@example.test\r",
+                                      "ops@example", "a@example.test, b@example.test"])
+def test_an_alert_to_that_is_not_a_plain_address_means_formspree_only(always_due, caplog, alert_to):
+    """20 Dec 2026: ALERT_TO went live as "mailto:<address>". The api keeps running; alerts go to Formspree."""
+    mail = Mail()
+    config(always_due, mail, alert_to=alert_to)
+    alerts.alert("app_error", {"error": "KeyError"})
+    assert mail.hosts() == ["formspree.io"]
+    assert "not a plain address" in caplog.text and "ops@" not in caplog.text
+
+
 def test_with_nowhere_to_send_alerts_are_off():
     assert config(AlwaysDue(), Mail(), alert_to=None, form="off") is None
     assert config(None, Mail()) is None  # no database: no throttle, so no alerts
