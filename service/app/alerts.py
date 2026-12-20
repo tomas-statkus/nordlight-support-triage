@@ -3,8 +3,8 @@ customer's or visitor's text, address or name.
 
 Sent through Resend from alerts@taskwirehq.com to ALERT_TO (a Container Apps env value set by deploy.sh, never
 in the repository). If Resend refuses or can't be reached, the same alert goes to the Taskwire Formspree form
-(app/notify.py), which also covers a failed customer email send and any Resend error. Formspree's free plan
-allows 50 a month, shared with the contact form; the throttle keeps alerts well under that.
+(app/notify.py), which also covers a failed customer email send and any Resend error. Formspree's monthly
+submission limit is shared with the contact form; the throttle keeps alerts to a few.
 
 Throttle: alerts_sent (migration 008) lets one email per kind through per window, an hour or the UTC day; the
 next one says how many were held back. It's in the database, not in memory, so a restart or a second replica
