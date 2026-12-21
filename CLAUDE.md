@@ -40,6 +40,7 @@ Each task is one Part. Its "Done when" line is the acceptance test: don't call a
 - No `temperature`/`top_p`/`top_k` on Anthropic calls: API version 2026-10-21 (anthropic 2.x) rejects them.
 - Model output that doesn't parse fails closed: sensitive, high urgency, complex, so a person gets it.
 - Nothing reaches a customer without review, except grounded FAQ chat answers on taskwirehq.com.
+- Never send anything to production (chat, email, any API call that creates data) without asking the user first, even for clean-up or a screenshot.
 - Only `app/outbound.py` sends email, and only the reviewer's routes call it. Never call it from an intake route or a job.
 - Schema changes are new numbered files in `service/migrations/`. Never edit one that has been applied: `schema_migrations` stores checksums and start-up refuses an edited file.
 - Test data is fictional: no real names, emails or order numbers in fixtures.
