@@ -66,17 +66,24 @@ How each number was measured: [docs/evaluation.md](docs/evaluation.md).
 
 ## Run it locally
 
-Needs Docker and [Ollama](https://ollama.com). In `.env`, set `MODEL_BACKEND=ollama`, `POSTGRES_PASSWORD` and `REVIEW_PASSWORD`.
+Needs Docker and [Ollama](https://ollama.com), running, with about 5 GB for the two models. First run `cp .env.example .env` and set these four lines in `.env` (letters and digits only in the passwords; the last line stops your copy from sending notices to my contact form):
+
+```
+MODEL_BACKEND=ollama
+POSTGRES_PASSWORD=choose1
+REVIEW_PASSWORD=choose2
+FORMSPREE_FORM=off
+```
 
 ```bash
-cp .env.example .env
 ollama pull qwen3.5:4b && ollama pull bge-m3
 docker compose up --build -d
 docker compose exec api python -m scripts.load_kb
-open http://127.0.0.1:8000/docs    # and /review, with any user name
+curl -u me:choose2 http://127.0.0.1:8000/tickets -H 'Content-Type: application/json' \
+  -d '{"customer_name": "Test Person", "customer_email": "test@example.com", "message": "How long do I have to return a lamp?"}'
 ```
 
-Without an `ANTHROPIC_API_KEY` the claim check can't run, so every draft is marked for a person to check.
+The ticket takes about a minute on a laptop. Its draft is then at http://127.0.0.1:8000/review (any user name, your `REVIEW_PASSWORD`), marked for checking because the claim check needs an `ANTHROPIC_API_KEY`. On Linux, use the [bundled Ollama](docs/how-it-works.md#docker-and-compose-part-j) instead.
 
 ## More
 
