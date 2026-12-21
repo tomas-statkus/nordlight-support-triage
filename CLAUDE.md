@@ -5,7 +5,9 @@ Each task is one Part. Its "Done when" line is the acceptance test: don't call a
 
 # Commands
 - Venv (repo root): `source .venv/bin/activate`
-- Install (repo root): `pip install --group service/pyproject.toml:dev`. `service/pyproject.toml` is the only dependency list; there is no requirements.txt.
+- Install (repo root): `pip install --group service/pyproject.toml:dev`. `service/pyproject.toml` is the service's only dependency list; there is no requirements.txt.
+- Side tools (Part Q): `mcp_server/` and `agent/` have their own `pyproject.toml`, kept out of `service/pyproject.toml` (a gate path), in a second venv: `python3.12 -m venv .venv-tools && .venv-tools/bin/pip install --upgrade pip && .venv-tools/bin/pip install --group service/pyproject.toml:runtime --group mcp_server/pyproject.toml:dev --group agent/pyproject.toml:dev`. Tests: `cd mcp_server && ../.venv-tools/bin/pytest -q`, same in `agent/`; ruff: `.venv-tools/bin/ruff check mcp_server agent`. CI job `tools`
+- MCP server (Part Q): `python mcp_server/server.py` (stdio; needs `NORDLIGHT_AGENT_TOKEN` = the API's `AGENT_API_TOKEN`; create_ticket refuses any non-local API). Agent: `python agent/run.py --name … --email … "[test] …"`. Agent scenarios: `cd agent && python evaluate.py --backend ollama --out agent_ollama_vN` (free); `--backend anthropic` costs tokens (Haiku, under $0.01): ask first
 - Run the API: `cd service && uvicorn app.main:app --reload`, then open http://127.0.0.1:8000/docs
 - Tests (no model needed, must stay under 10 s): `cd service && pytest -q`
 - One test file: `pytest service/tests/test_redact.py -q`
