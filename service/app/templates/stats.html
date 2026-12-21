@@ -5,27 +5,49 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nordlight numbers</title>
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; color: #1d1d1f; }
-  h1 { font-size: 1.4rem; }
-  h2 { font-size: 1.15rem; margin-top: 2rem; border-bottom: 1px solid #ccc; }
-  h3 { font-size: 1rem; margin: 1rem 0 0.3rem; }
-  table { border-collapse: collapse; margin: 0.3rem 0 0.8rem; }
-  th, td { text-align: left; padding: 0.2rem 0.8rem 0.2rem 0; vertical-align: top; }
-  td.n { text-align: right; font-variant-numeric: tabular-nums; }
-  .meta { color: #555; font-size: 0.9rem; }
+{% include "_theme.css" %}
+  /* The real / all traffic toggle: a segmented pill, the current mode filled */
+  .toggle{display:inline-flex;align-items:center;gap:2px;margin:0 0 12px;padding:4px;border:1px solid var(--line-2);border-radius:999px}
+  .toggle > *{display:inline-flex;align-items:center;height:36px;padding:0 18px;border-radius:999px;font-family:var(--mono);font-size:.8125rem;text-decoration:none;white-space:nowrap}
+  .toggle [aria-current]{background:var(--fg);color:var(--bg)}
+  .toggle a{color:var(--fg-70);transition:color .3s,background-color .3s}
+  .toggle a:hover{color:var(--fg);background:rgba(236,235,231,.08)}
+  .scope{margin:0 0 8px;color:var(--fg-70)}
+  .about{margin:0 0 40px;max-width:52em}
+
+  /* One card per prompt version */
+  .version{margin:0 0 32px;padding:24px;background:var(--card);border:1px solid var(--line-2)}
+  h2{font-size:clamp(1.5rem,1vw + 1.1rem,2rem);line-height:1.15;margin:0 0 20px}
+  h3{margin:28px 0 8px;font-family:var(--mono);font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  h3::before{content:"";display:inline-block;width:24px;height:1px;margin-right:12px;vertical-align:middle;background:var(--fg-30)}
+  /* Key figures: a two-column table, label left */
+  table.kv{max-width:36rem}
+  table.kv th{width:55%;font-family:var(--sans);font-size:.9375rem;letter-spacing:0;text-transform:none;color:var(--fg-70)}
+  table.flagged td{font-size:.875rem}
+  table.flagged td:first-child,table.flagged td:nth-child(2){font-family:var(--mono);font-size:.75rem;white-space:nowrap;color:var(--fg-70)}
+  .scroll{overflow-x:auto}
+  @media (max-width:560px){.version{padding:16px} .toggle > *{padding:0 12px}}
 </style>
 </head>
 <body>
-<h1>Numbers: the last {{ days }} days{% if real_only %}, real traffic{% else %}, all traffic{% endif %}</h1>
-<p>{% if real_only %}Leaves out test traffic: anything before {{ real_since.isoformat() }}, the operator's own addresses, and messages starting with "[test]" or "Alert drill". <a href="?all=1">Show all traffic</a>{% else %}Includes test traffic. <a href="?">Show real traffic only</a>{% endif %}</p>
-<p class="meta">Signed in as {{ reviewer }}. An item is a form or email ticket or a chat turn; a conversation is a ticket or a chat.
+<div class="wrap">
+<header class="bar">
+  <h1>Numbers: the last {{ days }} days{% if real_only %}, real traffic{% else %}, all traffic{% endif %}</h1>
+  <nav><a href="/review">Review</a><a href="/stats" aria-current="page">Stats</a><span>{{ reviewer }}</span></nav>
+</header>
+<nav class="toggle" aria-label="Traffic">
+  {% if real_only %}<span aria-current="true">Real traffic</span><a href="?all=1">Show all traffic</a>{% else %}<a href="?">Show real traffic only</a><span aria-current="true">All traffic</span>{% endif %}
+</nav>
+<p class="scope">{% if real_only %}Leaves out test traffic: anything before {{ real_since.isoformat() }}, the operator's own addresses, and messages starting with "[test]" or "Alert drill".{% else %}Includes test traffic.{% endif %}</p>
+<p class="meta about">Signed in as {{ reviewer }}. An item is a form or email ticket or a chat turn; a conversation is a ticket or a chat.
 Cost is an estimate from stored tokens at list prices (production calls only). Prompt versions: the triage prompt for form and email, the answer prompt for the chat.</p>
 
-{% if not versions %}<p>Nothing in the last {{ days }} days.</p>{% endif %}
+{% if not versions %}<p class="meta">Nothing in the last {{ days }} days.</p>{% endif %}
 
 {% for name, v in versions.items() %}
+<section class="version">
 <h2>Prompt version {{ version_label(name) }}</h2>
-<table>
+<table class="kv">
   <tr><th>Items</th><td class="n">{{ v.items }}</td></tr>
   <tr><th>Answered</th><td class="n">{{ v.answered }} ({{ share(v.answered, v.items) }})</td></tr>
   <tr><th>Escalated</th><td class="n">{{ v.escalated }} ({{ share(v.escalated, v.items) }})</td></tr>
@@ -51,24 +73,28 @@ Cost is an estimate from stored tokens at list prices (production calls only). P
 </table>{% endif %}
 
 <h3>Reviewer overrides</h3>
-{% if v.reviews %}<table>
+{% if v.reviews %}<table class="kv">
   <tr><th>Reviews</th><td class="n">{{ v.reviews }}</td></tr>
   <tr><th>Overridden</th><td class="n">{{ v.overrides }} ({{ share(v.overrides, v.reviews) }}): {{ v.edits }} edited, {{ v.rejects }} rejected, {{ v.send_anyway }} sent anyway</td></tr>
 </table>{% else %}<p class="meta">No reviews.</p>{% endif %}
 
 {% if v.checked %}<h3>Chat claim check (shadow)</h3>
-<table>
+<table class="kv">
   <tr><th>Checked</th><td class="n">{{ v.checked }}</td></tr>
   <tr><th>Flagged</th><td class="n">{{ v.flagged }} ({{ share(v.flagged, v.checked) }})</td></tr>
   <tr><th>Check failed</th><td class="n">{{ v.check_failed }} ({{ share(v.check_failed, v.checked) }})</td></tr>
 </table>{% endif %}
+</section>
 {% endfor %}
 
-{% if flagged %}<h2>Flagged chat sentences (latest {{ flagged_shown }})</h2>
+{% if flagged %}<section class="version">
+<h2>Flagged chat sentences (latest {{ flagged_shown }})</h2>
 <p class="meta">Our replies' sentences the shadow claim check called unsupported, with code's reason and the article it named.</p>
-<table>
+<div class="scroll"><table class="flagged">
   <tr><th>When (UTC)</th><th>Version</th><th>Sentence</th><th>Why</th><th>Article</th></tr>
   {% for at, version, span, problem, article in flagged %}<tr><td>{{ at.strftime("%Y-%m-%d %H:%M") }}</td><td>{{ version_label(version) }}</td><td>{{ span }}</td><td>{{ problem or "" }}</td><td>{{ article or "" }}</td></tr>{% endfor %}
-</table>{% endif %}
+</table></div>
+</section>{% endif %}
+</div>
 </body>
 </html>
