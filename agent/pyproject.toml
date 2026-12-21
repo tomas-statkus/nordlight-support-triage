@@ -1,0 +1,21 @@
+# Part Q: the agent's own dependency list, apart from service/pyproject.toml (see mcp_server/pyproject.toml).
+# The agent imports the service's code (app.llm.anthropic_backend: every Anthropic call goes through
+# AnthropicBackend._send, with redaction and the guard), so it runs with the service's runtime group too:
+#
+#   Repo root, tools venv: pip install --group service/pyproject.toml:runtime --group agent/pyproject.toml:dev
+#
+# Python 3.12. Direct dependencies only, pinned.
+
+[dependency-groups]
+runtime = [
+    "mcp==2.4.0",  # the agent is an MCP client of mcp_server/server.py
+]
+dev = [
+    { include-group = "runtime" },
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "../service"]
