@@ -242,7 +242,7 @@ A chat box on the three language versions of taskwirehq.com. The claim check run
 
 What the customer receives after a reviewer approves the draft: plain text, signed "Taskwire", in the customer's language.
 
-![An email thread with a Taskwire reply](images/email.png)
+> **Screenshot to come:** a reply in a mail client, threaded under the customer's email.
 
 ### `/review` page
 
