@@ -1,0 +1,61 @@
+/* The taskwirehq.com look (taskwire-site/assets/styles.css): its tokens, type, tags, pill buttons and tables.
+   Shared by review.html and stats.html; each includes it inside its own <style>. No script, no requests. */
+{{ font_faces }}
+:root{
+  color-scheme:dark;
+  --bg:#000101; --bg-2:#04060b; --card:#030405;
+  --fg:#ecebe7; --fg-70:rgba(236,235,231,.7); --fg-50:rgba(236,235,231,.5); --fg-30:rgba(236,235,231,.3);
+  --muted:#807c72;
+  --line:rgba(236,235,231,.1); --line-2:rgba(236,235,231,.2); --line-3:rgba(236,235,231,.6);
+  --pink:#eca8d6; --violet:#be95ee; --blue:#92aafa; --lime:#cacd6b; --amber:#f6b75f;
+  --danger:#f2867c; /* not on the site: the one red, for Reject and blocking warnings */
+  --sans:"Instrument Sans","Helvetica Neue",Arial,system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+  --gutter:16px;
+  --ease:cubic-bezier(.2,.7,.2,1);
+}
+@media (min-width:768px){:root{--gutter:32px}}
+@media (min-width:1024px){:root{--gutter:48px}}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:1rem;line-height:1.6;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+::selection{background:rgba(236,168,214,.35);color:#fff}
+:focus-visible{outline:2px solid var(--fg);outline-offset:3px}
+a{color:var(--fg)}
+a:hover{color:#fff}
+h1,h2,h3{margin:0;font-weight:400;letter-spacing:-.02em;text-wrap:balance}
+.wrap{max-width:1100px;margin-inline:auto;padding:0 var(--gutter) 96px}
+
+/* Header bar */
+.bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;padding:24px 0;margin-bottom:32px;border-bottom:1px solid var(--line)}
+.bar h1{font-size:clamp(1.75rem,1.2vw + 1.2rem,2.25rem);line-height:1.1}
+.bar h1 .count{font-family:var(--mono);font-size:.875rem;letter-spacing:0;color:var(--muted);vertical-align:middle;margin-left:10px}
+.bar nav{display:flex;align-items:center;gap:16px;font-family:var(--mono);font-size:.75rem;color:var(--muted)}
+.bar nav a{color:var(--fg-70);text-decoration:none}
+.bar nav a:hover,.bar nav a[aria-current]{color:var(--fg)}
+
+/* Type */
+.eyebrow{display:flex;align-items:center;gap:16px;margin:0 0 16px;font-family:var(--mono);font-size:.75rem;line-height:1.4;color:var(--muted)}
+.eyebrow::before{content:"";flex:none;width:32px;height:1px;background:var(--fg-30)}
+.lede{margin:0 0 12px;max-width:52em;color:var(--fg-70)}
+.meta{color:var(--muted);font-size:.875rem}
+.mono{font-family:var(--mono)}
+
+/* Tags: the site's .tag */
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 16px;padding:0;list-style:none}
+.tag{display:inline-block;padding:2px 7px;border:1px solid var(--line-2);font-family:var(--mono);font-size:.6875rem;line-height:1.5;letter-spacing:.06em;text-transform:uppercase;color:var(--fg-50);white-space:nowrap}
+.tag b{font-weight:500;color:var(--fg)}
+.tag-amber{color:var(--amber);border-color:rgba(246,183,95,.45)}
+.tag-lime{color:var(--lime);border-color:rgba(202,205,107,.45)}
+.tag-danger{color:var(--danger);border-color:rgba(242,134,124,.5)}
+.tag-blue{color:var(--blue);border-color:rgba(146,170,250,.45)}
+
+/* Buttons: the site's pill .btn */
+button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 20px;font:inherit;font-size:.875rem;font-weight:500;line-height:1;white-space:nowrap;cursor:pointer;border:1px solid var(--line-2);border-radius:999px;background:var(--bg);color:var(--fg);text-decoration:none;transition:background-color .3s,border-color .3s,color .3s}
+button:hover,.btn:hover{border-color:var(--fg)}
+
+/* Tables */
+table{width:100%;border-collapse:collapse;margin:0 0 8px;font-size:.9375rem}
+th,td{text-align:left;padding:9px 16px 9px 0;vertical-align:top;border-bottom:1px solid var(--line)}
+th{font-family:var(--mono);font-size:.6875rem;font-weight:400;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+td.n{text-align:right;font-family:var(--mono);font-size:.875rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr:last-child>th,tr:last-child>td{border-bottom:0}

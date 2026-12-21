@@ -5,29 +5,84 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nordlight review queue</title>
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; color: #1d1d1f; }
-  h1 { font-size: 1.4rem; }
-  .ticket { border: 1px solid #ccc; border-radius: 6px; padding: 1rem; margin: 1rem 0; }
-  .ticket.escalated { border-left: 6px solid #b3261e; }
-  .ticket.pending_review { border-left: 6px solid #1a73e8; }
-  .meta { color: #555; font-size: 0.9rem; }
-  .reason { color: #b3261e; font-weight: 600; }
-  pre { white-space: pre-wrap; background: #f6f6f6; padding: 0.6rem; border-radius: 4px; }
-  textarea { width: 100%; min-height: 9rem; font: inherit; }
-  button { margin-right: 0.5rem; padding: 0.4rem 0.9rem; }
-  dt { font-weight: 600; margin-top: 0.6rem; }
-  .warning { background: #fce8e6; border: 2px solid #b3261e; border-radius: 4px; padding: 0.6rem 0.8rem; }
-  .warning mark { background: #f6c7c3; padding: 0 0.2rem; }
-  .note { color: #555; font-size: 0.85rem; margin: 0.2rem 0 0.8rem; }
-  .claims li { margin: 0.3rem 0; }
+{% include "_theme.css" %}
+  /* Ticket cards: square, bordered, an accent on the left by status */
+  .ticket{position:relative;margin:0 0 24px;padding:24px;background:var(--card);border:1px solid var(--line-2);border-left:3px solid var(--blue)}
+  .ticket.escalated{border-left-color:var(--amber)}
+  .ticket-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px 16px;margin-bottom:16px}
+  .ticket-head .meta{margin:0;font-family:var(--mono);font-size:.75rem;line-height:1.7;color:var(--fg-50)}
+  .ticket-head .meta strong{font-weight:500;color:var(--fg)}
+  .ticket-head .tags{margin:0}
+
+  /* Escalation reason: first thing in the card */
+  .reason-strip{display:flex;align-items:baseline;gap:12px;margin:0 0 12px;padding:10px 14px;border:1px solid rgba(246,183,95,.45);background:rgba(246,183,95,.06)}
+  .reason{margin:0;color:var(--amber);font-weight:500}
+
+  /* Claim check: its own box, coloured by the status line */
+  .claim-box{margin:0 0 16px;padding:10px 14px;border:1px solid var(--line-2)}
+  .claim-box .claim-status{margin:0;color:var(--fg-70);font-size:.9375rem}
+  .claim-box .claim-status strong{font-weight:500;color:var(--fg)}
+  .claim-box.ok{border-color:rgba(202,205,107,.45)}
+  .claim-box.ok strong{color:var(--lime)}
+  .claim-box.bad{border-color:rgba(242,134,124,.55);background:rgba(242,134,124,.05)}
+  .claim-box.bad strong{color:var(--danger)}
+
+  /* Warnings that block sending */
+  .warning{margin:0 0 16px;padding:14px 16px;border:1px solid rgba(242,134,124,.6);background:rgba(242,134,124,.07);color:var(--fg)}
+  .warning strong{color:var(--danger);font-weight:500}
+  .warning h2{font-size:1.25rem;color:var(--danger);margin-bottom:12px}
+  .warning > div + div{margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+  mark{background:rgba(236,168,214,.12);color:var(--fg);text-decoration:underline;text-decoration-color:var(--pink);text-decoration-thickness:2px;text-underline-offset:3px;padding:0 2px}
+  .claims{margin:8px 0;padding-left:20px}
+  .claims li{margin:6px 0}
+  .note{color:var(--muted);font-size:.8125rem;margin:4px 0 12px}
+  .note.reason{color:var(--amber)}
+
+  /* The ticket's details */
+  dl{display:grid;grid-template-columns:minmax(0,1fr);gap:4px 24px;margin:0 0 20px}
+  dt{font-family:var(--mono);font-size:.6875rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding-top:12px}
+  dd{margin:0;color:var(--fg)}
+  @media (min-width:768px){dl{grid-template-columns:10rem minmax(0,1fr)} dt{padding-top:3px} dt,dd{padding-bottom:10px;border-bottom:1px solid var(--line)} dt:last-of-type,dd:last-of-type{border-bottom:0}}
+  pre{white-space:pre-wrap;margin:0 0 8px;padding:10px 12px;border:1px solid var(--line);background:var(--bg-2);font-family:var(--mono);font-size:.8125rem;line-height:1.6;color:var(--fg-70)}
+
+  /* The reply form */
+  label{display:block}
+  form > label{margin-bottom:8px;font-family:var(--mono);font-size:.75rem;color:var(--muted)}
+  form > label strong{font-weight:400}
+  textarea{display:block;width:100%;min-height:10rem;padding:12px 14px;border:1px solid var(--line-2);border-radius:0;background:var(--bg);color:var(--fg);font:inherit;font-size:.9375rem;line-height:1.6;resize:vertical}
+  textarea:focus{outline:none;border-color:var(--fg-70)}
+  input[type=checkbox]{accent-color:var(--pink);width:16px;height:16px;vertical-align:-3px;margin-right:6px}
+  .actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:16px 0 0}
+
+  /* Buttons: primary = approve, secondary = edit, danger = reject (pushed right);
+     on email tickets approve and edit send a real email, so both are pink with an arrow. */
+  button[value=approve]{background:var(--fg);border-color:var(--fg);color:var(--bg)}
+  button[value=approve]:hover{background:#fff;border-color:#fff}
+  button[value=reject]{margin-left:auto;color:var(--danger);border-color:rgba(242,134,124,.5)}
+  button[value=reject]:hover{border-color:var(--danger);background:rgba(242,134,124,.08)}
+  .channel-email button[value=approve],.channel-email button[value=edit]{background:var(--pink);border-color:var(--pink);color:var(--bg)}
+  .channel-email button[value=approve]:hover,.channel-email button[value=edit]:hover{background:#f6cbe8;border-color:#f6cbe8}
+  .channel-email button[value=approve]::after,.channel-email button[value=edit]::after{content:"\2197";font-size:1rem}
+  .sends-note{margin:8px 0 0;font-family:var(--mono);font-size:.6875rem;letter-spacing:.04em;color:var(--pink)}
   /* Part O: Approve stays unusable until "Send anyway" is ticked (CSS only: the page has no script). The
      server refuses it with 409 anyway, so a keyboard or an old page can't get round it. */
   form:has(.send-anyway:not(:checked)) .approve-blocked { opacity: 0.4; pointer-events: none; }
+
+  /* Sent replies: the site's FAQ details */
+  details.meta{margin:0 0 32px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+  details.meta summary{padding:12px 0;cursor:pointer;font-family:var(--mono);font-size:.75rem}
+  details.meta ul{margin:0 0 12px;padding-left:20px;font-family:var(--mono);font-size:.75rem}
+  .empty{padding:48px 0;color:var(--muted);text-align:center;border:1px dashed var(--line-2)}
+  @media (max-width:560px){.ticket{padding:16px} button{height:44px} button[value=reject]{margin-left:0}}
 </style>
 </head>
 <body>
-<h1>Review queue ({{ tickets|length }})</h1>
-<p class="meta">Signed in as {{ reviewer }}. <strong>Email tickets: approving or saving an edit sends the reply to the customer.</strong> On form and chat tickets it only stores the final reply.</p>
+<div class="wrap">
+<header class="bar">
+  <h1>Review queue <span class="count">({{ tickets|length }})</span></h1>
+  <nav><a href="/review" aria-current="page">Review</a><a href="/stats">Stats</a><span>{{ reviewer }}</span></nav>
+</header>
+<p class="lede">Signed in as {{ reviewer }}. <strong>Email tickets: approving or saving an edit sends the reply to the customer.</strong> On form and chat tickets it only stores the final reply.</p>
 
 {% if unsent %}
 <section class="warning" id="sending-problems">
@@ -42,11 +97,11 @@
       <input type="hidden" name="send_id" value="{{ s.id }}">
       {% if s.must_check %}
       <p>Too old to retry safely. Look for it in Resend's dashboard first:</p>
-      <button name="checked" value="not_sent">It isn't there: send it again</button>
+      <div class="actions"><button name="checked" value="not_sent">It isn't there: send it again</button>
       {% else %}
-      <button>Retry</button>
+      <div class="actions"><button>Retry</button>
       {% endif %}
-      {% if s.status == "unknown" %}<button name="checked" value="was_sent">Resend shows it was sent</button>{% endif %}
+      {% if s.status == "unknown" %}<button name="checked" value="was_sent">Resend shows it was sent</button>{% endif %}</div>
     </form>
   </div>
   {% endfor %}
@@ -59,15 +114,25 @@
 {% endif %}
 
 {% for t in tickets %}
-<section class="ticket {{ t.status }}" id="t-{{ t.id }}">
-  <div class="meta">
-    {{ t.created_at.strftime("%Y-%m-%d %H:%M") }} · {{ t.channel }} · {{ t.status }}{% if t.route %} · route <strong>{{ t.route }}</strong>{% endif %}
-    · language {{ t.language or "unknown" }}
-    {% if t.labels %}{% if t.channel != "email" %} · {{ t.labels.category }}{% endif %} · urgency {{ t.labels.urgency }}{% endif %}
-    {% if t.injection_flag %} · injection rule fired{% endif %}
+{% set cs = claim_status[t.id] %}
+<section class="ticket {{ t.status }} channel-{{ t.channel }}" id="t-{{ t.id }}">
+  <div class="ticket-head">
+    <div class="meta">
+      {{ t.created_at.strftime("%Y-%m-%d %H:%M") }} · {{ t.channel }} · {{ t.status }}{% if t.route %} · route <strong>{{ t.route }}</strong>{% endif %}
+      · language {{ t.language or "unknown" }}
+      {% if t.labels %}{% if t.channel != "email" %} · {{ t.labels.category }}{% endif %} · urgency {{ t.labels.urgency }}{% endif %}
+      {% if t.injection_flag %} · injection rule fired{% endif %}
+    </div>
+    <ul class="tags">
+      {% if t.injection_flag %}<li class="tag tag-danger">injection</li>{% endif %}
+      {% if t.labels and t.labels.urgency == "high" %}<li class="tag tag-amber">high urgency</li>{% endif %}
+      <li class="tag {{ 'tag-amber' if t.status == 'escalated' else 'tag-blue' }}">{{ t.status | replace("_", " ") }}</li>
+    </ul>
   </div>
+  {% if t.escalation_reason %}<div class="reason-strip"><p class="reason">Escalated: {{ t.escalation_reason | reason_label }}{% if t.escalation_detail %} ({{ t.escalation_detail }}){% endif %}{% if t.escalation_reason == "customer_reply" %} (the customer wrote again: read the conversation){% endif %}</p></div>{% endif %}
+  <div class="claim-box {{ 'ok' if cs.startswith('passed') else ('bad' if cs.startswith('unsupported') or cs.startswith('failed') else '') }}">
   <p class="meta claim-status" id="claim-status-{{ t.id }}">Claim check: <strong>{{ claim_status[t.id] }}</strong></p>
-  {% if t.escalation_reason %}<p class="reason">Escalated: {{ t.escalation_reason | reason_label }}{% if t.escalation_detail %} ({{ t.escalation_detail }}){% endif %}{% if t.escalation_reason == "customer_reply" %} (the customer wrote again: read the conversation){% endif %}</p>{% endif %}
+  </div>
   {% if problems[t.id] %}
   <div class="warning" role="alert"><strong>Don't approve this draft as it is.</strong> It talks about its own sources or still has a placeholder:
     {% for phrase in problems[t.id] %}<mark>{{ phrase }}</mark>{% if not loop.last %}, {% endif %}{% endfor %}</div>
@@ -107,15 +172,17 @@
     {% if latest[t.id] %}<input type="hidden" name="last_message_id" value="{{ latest[t.id] }}">{% endif %}
     {% if claims_blocked[t.id] or problems[t.id] %}<p><label><input type="checkbox" class="send-anyway" name="send_anyway" value="true"> Send anyway: I've checked the flagged parts</label></p>{% endif %}
     {% endif %}
-    <p>
+    <div class="actions">
       {% if t.draft %}<button name="decision" value="approve"{% if t.channel == "email" and (claims_blocked[t.id] or problems[t.id]) %} class="approve-blocked"{% endif %}>{{ "Approve and send" if t.channel == "email" else "Approve draft" }}</button>{% endif %}
       <button name="decision" value="edit">{{ "Send edited reply" if t.channel == "email" else "Save edited reply" }}</button>
       <button name="decision" value="reject">Reject</button>
-    </p>
+    </div>
+    {% if t.channel == "email" %}<p class="sends-note">↗ Sends a real email to the customer</p>{% endif %}
   </form>
 </section>
 {% else %}
-<p>No tickets waiting for review.</p>
+<p class="empty">No tickets waiting for review.</p>
 {% endfor %}
+</div>
 </body>
 </html>

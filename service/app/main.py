@@ -28,7 +28,7 @@ from fastapi.templating import Jinja2Templates
 from psycopg_pool import ConnectionPool
 from pydantic import ValidationError
 
-from app import alerts, db, log, notify, outbound, reasons, retention, stats, tickets
+from app import alerts, db, log, notify, outbound, reasons, retention, stats, theme, tickets
 from app.auth import SECURITY_HEADERS, Agent, Reviewer, check_csrf, csrf_token
 from app.channels import chat
 from app.channels import email as email_channel
@@ -64,6 +64,7 @@ logger = logging.getLogger(__name__)
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")  # autoescapes HTML
 templates.env.filters["reason_label"] = reasons.label  # {{ code | reason_label }} (Part O PR 3)
+templates.env.globals["font_faces"] = theme.FONT_FACES  # the site's fonts, inlined (app/theme.py)
 
 
 @asynccontextmanager
