@@ -1,0 +1,21 @@
+# Part Q: the MCP server's own dependency list. Kept apart from service/pyproject.toml so a change here never
+# touches the service's evaluation-gate paths (.github/workflows/eval-gate.yml). Not a package.
+#
+#   Repo root, tools venv: pip install --group mcp_server/pyproject.toml:dev
+#
+# Python 3.12. Direct dependencies only, pinned.
+
+[dependency-groups]
+runtime = [
+    "mcp==2.4.0",
+    "httpx==0.29.0",  # the same pin as the service
+]
+dev = [
+    { include-group = "runtime" },
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
