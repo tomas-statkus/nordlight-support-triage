@@ -32,7 +32,14 @@ def app_routes():
                 yield method, route.path
 
 
-PROTECTED = sorted(set(app_routes()) - PUBLIC)
+# Part Q: these take the agent token instead (tests/test_agent_routes.py), never the review password.
+AGENT = {
+    ("GET", "/agent/kb/search"),
+    ("POST", "/agent/tickets"),
+    ("GET", "/agent/tickets/{ticket_id}/status"),
+}
+
+PROTECTED = sorted(set(app_routes()) - PUBLIC - AGENT)
 
 
 def url(path: str) -> str:
@@ -47,7 +54,7 @@ def unused_dependencies(app_settings):
 
 
 def test_the_public_list_matches_real_routes():
-    assert PUBLIC <= set(app_routes())
+    assert PUBLIC <= set(app_routes()) and AGENT <= set(app_routes())
     assert len(PROTECTED) == 9
 
 

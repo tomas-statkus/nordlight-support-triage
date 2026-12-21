@@ -12,7 +12,7 @@ runs sync routes in a thread pool, so a slow model call doesn't block the event 
 
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -29,7 +29,7 @@ from psycopg_pool import ConnectionPool
 from pydantic import ValidationError
 
 from app import alerts, db, log, notify, outbound, reasons, retention, stats, tickets
-from app.auth import SECURITY_HEADERS, Reviewer, check_csrf, csrf_token
+from app.auth import SECURITY_HEADERS, Agent, Reviewer, check_csrf, csrf_token
 from app.channels import chat
 from app.channels import email as email_channel
 from app.config import Settings, get_settings
@@ -41,6 +41,7 @@ from app.pipeline import claims
 from app.pipeline.triage import KB_COLLECTION, TOP_K, process
 from app.ratelimit import RateLimiter, client_ip
 from app.schemas import (
+    AgentTicket,
     ChatAnswer,
     ChatEmail,
     ChatEmailSaved,
@@ -49,11 +50,13 @@ from app.schemas import (
     ComponentStatus,
     EmailReceived,
     Health,
+    KbHit,
     Review,
     Ticket,
     TicketCreated,
     TicketOut,
     TicketStatus,
+    TicketStatusOut,
 )
 
 log.configure()  # at import: uvicorn imports this module before the lifespan's first log line
@@ -223,6 +226,11 @@ def create_ticket(
 ) -> TicketCreated:
     """Runs the whole pipeline on a new ticket and stores it as pending_review or escalated.
     Sends nothing to the customer."""
+    return _create_ticket(ticket, pool, backends)
+
+
+def _create_ticket(ticket: Ticket, pool: ConnectionPool, backends: Backends) -> TicketCreated:
+    """POST /tickets and POST /agent/tickets: the whole pipeline, then the stored ticket."""
 
     def retrieve(query: str, vector: list[float]) -> list[RetrievedArticle]:
         # A connection per step, not one held through the model calls (they take seconds).
@@ -242,6 +250,74 @@ def create_ticket(
         id=ticket_id, status=triaged.status, route=triaged.route,
         escalation_reason=reasons.split(triaged.escalation_reason)[0],
     )
+
+
+# -- the agent routes (Part Q): for mcp_server/ and agent/, with the agent token only ---------------------------
+
+
+def get_ticket_creator(
+    pool: Pool, backends: Annotated[Backends, Depends(get_backends)]
+) -> Callable[[Ticket], TicketCreated]:
+    return lambda ticket: _create_ticket(ticket, pool, backends)
+
+
+def get_kb_search(pool: Pool, backends: Annotated[Backends, Depends(get_backends)]) -> Callable[[str, int], list[KbHit]]:
+    def search(query: str, k: int) -> list[KbHit]:
+        vector = backends.embedder.embed([query]).vectors[0]  # bge-m3 in the embed container: never a cloud call
+        with pool.connection() as conn:
+            found = retrieve_articles(conn, KB_COLLECTION, vector, k, query=query)
+        return [KbHit(title=a.title, snippet=" ".join(a.body.split())[:SNIPPET_CHARS], distance=round(a.distance, 4))
+                for a in found]
+
+    return search
+
+
+def get_status_lookup(pool: Pool) -> Callable[[UUID], TicketStatusOut]:
+    def lookup(ticket_id: UUID) -> TicketStatusOut:
+        with pool.connection() as conn:
+            return TicketStatusOut.model_validate(tickets.ticket_status(conn, ticket_id))
+
+    return lookup
+
+
+SNIPPET_CHARS = 400
+
+
+@app.get("/agent/kb/search", dependencies=[Agent], responses={503: {"description": "Search unavailable"}})
+def agent_kb_search(
+    search: Annotated[Callable[[str, int], list[KbHit]], Depends(get_kb_search)],
+    q: Annotated[str, Query(min_length=2, max_length=500)],
+    k: Annotated[int, Query(ge=1, le=5)] = 3,
+) -> list[KbHit]:
+    """The k best knowledge-base articles for a question (the nordlight collection, as POST /tickets)."""
+    try:
+        hits = search(q, k)
+    except Exception as error:  # noqa: BLE001  the type only, as in the pipeline: a message can name the host
+        logger.warning("agent kb search failed: %s", type(error).__name__)
+        raise HTTPException(status_code=503, detail="Knowledge-base search is unavailable") from None
+    logger.info("agent kb search: k=%d hits=%d", k, len(hits))  # never the query
+    return hits
+
+
+@app.post("/agent/tickets", status_code=201, dependencies=[Agent])
+def agent_create_ticket(
+    body: AgentTicket, create: Annotated[Callable[[Ticket], TicketCreated], Depends(get_ticket_creator)]
+) -> TicketCreated:
+    """A new ticket through the whole pipeline, as POST /tickets: a person reviews it before anything is sent."""
+    created = create(Ticket(customer_name=body.name, customer_email=body.email, message=body.message))
+    logger.info("agent ticket %s: status=%s", created.id, created.status)
+    return created
+
+
+@app.get("/agent/tickets/{ticket_id}/status", dependencies=[Agent], responses={404: {"description": "No such ticket"}})
+def agent_ticket_status(
+    ticket_id: UUID, lookup: Annotated[Callable[[UUID], TicketStatusOut], Depends(get_status_lookup)]
+) -> TicketStatusOut:
+    """A ticket's status, route and escalation reason: nothing the customer wrote."""
+    try:
+        return lookup(ticket_id)
+    except tickets.TicketNotFound:
+        raise HTTPException(status_code=404, detail="No such ticket") from None
 
 
 @app.get("/tickets")

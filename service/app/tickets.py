@@ -107,6 +107,17 @@ def list_tickets(conn: psycopg.Connection, statuses: list[str] | None = None) ->
         return _with_messages(cur, cur.fetchall())
 
 
+def ticket_status(conn: psycopg.Connection, ticket_id: UUID) -> dict[str, Any]:
+    """Part Q: a ticket's status fields only, for the agent. Raises TicketNotFound."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        row = cur.execute(
+            "SELECT id, status, route, escalation_reason, created_at FROM tickets WHERE id = %s", (ticket_id,)
+        ).fetchone()
+    if row is None:
+        raise TicketNotFound(ticket_id)
+    return row
+
+
 def get_ticket(conn: psycopg.Connection, ticket_id: UUID) -> dict[str, Any]:
     """The ticket with its reviews. Raises TicketNotFound."""
     with conn.cursor(row_factory=dict_row) as cur:

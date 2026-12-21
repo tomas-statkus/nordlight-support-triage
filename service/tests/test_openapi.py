@@ -25,6 +25,9 @@ EXPECTED = {
     ("post", "/inbound/email"),
     ("get", "/stats"),
     ("post", "/privacy/erase"),
+    ("get", "/agent/kb/search"),  # Part Q
+    ("post", "/agent/tickets"),
+    ("get", "/agent/tickets/{ticket_id}/status"),
 }
 
 # Placeholders for later Parts; /privacy/erase needs the reviewer password already. (/stats: Part O PR 3.)
