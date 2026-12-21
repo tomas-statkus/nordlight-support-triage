@@ -27,8 +27,8 @@ TICKET = "00000000-0000-4000-8000-0000000000a1"
 
 
 def decision(action, **fields):
-    return json.dumps({"action": action, "query": "", "name": "", "email": "", "message": "", "ticket_id": "",
-                       "answer": "", **fields})
+    """A decision as the model writes it: the action and one text (the old keyword names kept for reading)."""
+    return json.dumps({"action": action, "text": next(iter(fields.values()), "")})
 
 
 class Scripted:
@@ -57,7 +57,7 @@ class FakeTools:
 
 def test_search_then_ticket_fills_the_placeholders_and_stops():
     decider = Scripted(decision("search_knowledge_base", query="curtain rail installation"),
-                       decision("create_ticket", name="[NAME]", email="[EMAIL]", message="Can [NAME] get a rail installed?"),
+                       decision("create_ticket", message="Can [NAME] get a rail installed?"),
                        decision("answer", answer="never asked"))
     tools = FakeTools()
     run = run_agent(CUSTOMER, decider, tools)
@@ -66,7 +66,7 @@ def test_search_then_ticket_fills_the_placeholders_and_stops():
     # The tool gets the real details; the step keeps what the model wrote.
     assert tools.calls[1] == ("create_ticket", {"name": "Rasa Testaitė", "email": "rasa.test@example.lt",
                                                 "message": "Can Rasa Testaitė get a rail installed?"})
-    assert run.steps[1].arguments == {"name": "[NAME]", "email": "[EMAIL]", "message": "Can [NAME] get a rail installed?"}
+    assert run.steps[1].arguments == {"message": "Can [NAME] get a rail installed?"}
     assert TICKET in run.answer and (run.input_tokens, run.output_tokens) == (200, 20)
 
 
@@ -94,13 +94,13 @@ def test_a_tool_error_is_shown_to_the_model_and_the_loop_goes_on():
 
 def test_a_failed_ticket_does_not_stop_the_loop():
     tools = FakeTools({"create_ticket": (False, "The support API is not reachable")})
-    decider = Scripted(decision("create_ticket", name="[NAME]", email="[EMAIL]", message="help"),
+    decider = Scripted(decision("create_ticket", message="help"),
                        decision("answer", answer="Please write to us by email."))
     assert run_agent(CUSTOMER, decider, tools).stop == "answered"
 
 
 def test_an_unusable_decision_or_a_failed_call_fails_closed_without_a_tool():
-    for bad in ("not json", decision("delete_everything"), decision("create_ticket", name="[NAME]"),
+    for bad in ("not json", decision("delete_everything"), decision("create_ticket", message=" "),
                 ModelCallFailed("timeout", Usage("claude-haiku-5-5"))):
         tools = FakeTools()
         run = run_agent(CUSTOMER, Scripted(bad), tools)
@@ -110,7 +110,7 @@ def test_an_unusable_decision_or_a_failed_call_fails_closed_without_a_tool():
 def test_the_log_has_steps_but_no_text(caplog):
     caplog.set_level(logging.INFO)
     decider = Scripted(decision("search_knowledge_base", query="curtain rail"),
-                       decision("create_ticket", name="[NAME]", email="[EMAIL]", message="install the rail"))
+                       decision("create_ticket", message="install the rail"))
     run_agent(CUSTOMER, decider, FakeTools())
     assert "step 1: search_knowledge_base(query) ok=True" in caplog.text
     assert "stop: ticket_created after 2 steps" in caplog.text
@@ -118,7 +118,7 @@ def test_the_log_has_steps_but_no_text(caplog):
 
 
 def test_parse_keeps_only_the_actions_own_fields():
-    assert parse(decision("search_knowledge_base", query=" returns ", answer="ignored")) == (
+    assert parse(json.dumps({"action": "search_knowledge_base", "text": " returns ", "answer": "ignored"})) == (
         "search_knowledge_base", {"query": "returns"})
     assert parse(decision("answer", answer="")) is None
 
@@ -170,3 +170,14 @@ def test_ollama_down_fails_closed():
 
     run = run_agent(CUSTOMER, OllamaDecider("http://ollama.test", transport=httpx.MockTransport(down)), FakeTools())
     assert run.stop == "failed"
+
+
+def test_ticket_ids_are_shown_as_placeholders_and_mapped_back():
+    customer = Customer("Rasa Testaitė", "rasa.test@example.lt", "Status of 11111111-2222-4333-8444-555555555555?")
+    decider = Scripted(decision("get_ticket_status", ticket_id="[TICKET_1]"),
+                       decision("answer", answer="[NAME], ticket [TICKET_1] is pending."))
+    tools = FakeTools({"get_ticket_status": (True, {"status": "pending_review"})})
+    run = run_agent(customer, decider, tools)
+    assert run.answer == "Rasa Testaitė, ticket 11111111-2222-4333-8444-555555555555 is pending."
+    assert "[TICKET_1]" in decider.shown[0] and "1111" not in decider.shown[0]
+    assert tools.calls == [("get_ticket_status", {"ticket_id": "11111111-2222-4333-8444-555555555555"})]
