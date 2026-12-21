@@ -159,6 +159,32 @@ class TicketCreated(BaseModel):
     escalation_reason: str | None
 
 
+class AgentTicket(BaseModel):
+    """Part Q: a new ticket from the MCP server or the agent (POST /agent/tickets)."""
+
+    name: str = Field(min_length=1, max_length=200)
+    email: str = Field(min_length=3, max_length=320)
+    message: str = Field(min_length=1, max_length=5000)
+
+
+class KbHit(BaseModel):
+    """Part Q: one article from GET /agent/kb/search, best first."""
+
+    title: str
+    snippet: str  # the article's start; the knowledge base is public help text, not customer data
+    distance: float  # cosine distance of the closest chunk: 0 is identical
+
+
+class TicketStatusOut(BaseModel):
+    """Part Q: what GET /agent/tickets/{id}/status shows. No customer data and no text."""
+
+    id: UUID
+    status: TicketStatus
+    route: Route | None
+    escalation_reason: str | None
+    created_at: datetime
+
+
 class EmailReceived(BaseModel):
     """What became of an inbound email (Part N). reason: why there is no ticket."""
 

@@ -58,6 +58,35 @@ jobs:
       - name: Evaluation tests (prompt hash, scoring, the gate's baseline)
         run: pytest eval/tests -q
 
+  tools:
+    # Part Q: the MCP server and the agent, with their own dependency lists (mcp_server/ and agent/
+    # pyproject.toml), so nothing here touches service/pyproject.toml or the evaluation gate's paths.
+    # The agent imports the service's code, so the service's runtime group is installed too. No model, no API.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            service/pyproject.toml
+            mcp_server/pyproject.toml
+            agent/pyproject.toml
+      - name: Install
+        run: |
+          python -m pip install --upgrade "pip>=25.1"
+          pip install --group service/pyproject.toml:runtime --group mcp_server/pyproject.toml:dev --group agent/pyproject.toml:dev
+      - name: Ruff
+        run: ruff check mcp_server agent
+      - name: MCP server tests
+        working-directory: mcp_server
+        run: pytest -q
+      - name: Agent tests
+        working-directory: agent
+        run: pytest -q
+
   email-worker:
     # Part N: the Email Worker's own tests, including the signature it shares with the api (vector.json).
     runs-on: ubuntu-latest

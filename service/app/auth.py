@@ -30,7 +30,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBasic, HTTPBasicCredentials, HTTPBearer
 
 from app.config import Settings, get_settings
 
@@ -60,6 +60,28 @@ def require_reviewer(
 
 
 Reviewer = Annotated[str, Depends(require_reviewer)]
+
+
+# -- the agent token (Part Q) ---------------------------------------------------------------------------------
+# A Bearer token for the three /agent/ routes only (knowledge-base search, a new ticket, a ticket's status): the
+# MCP server and the agent use it. It can't review, send or read a ticket's text, which the review password can.
+# Not set in Azure, so production has no agent access (503).
+_bearer = HTTPBearer(auto_error=False)
+
+
+def require_agent(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> None:
+    """Passes if the Bearer token is AGENT_API_TOKEN; 401 otherwise, 503 when it isn't configured."""
+    if settings.agent_api_token is None:
+        raise HTTPException(status_code=503, detail="Agent access is not configured (AGENT_API_TOKEN)")
+    expected = settings.agent_api_token.get_secret_value().encode("utf-8")
+    if credentials is None or not secrets.compare_digest(credentials.credentials.encode("utf-8"), expected):
+        raise HTTPException(status_code=401, detail="Agent token required", headers={"WWW-Authenticate": "Bearer"})
+
+
+Agent = Depends(require_agent)
 
 
 def _csrf_key(settings: Settings) -> bytes:

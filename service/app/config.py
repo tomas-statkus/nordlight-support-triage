@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     # value (personal data: never in the repository). Unset: alerts go to the Formspree form only. No pattern
     # here: a bad value must never stop the api. app/alerts.py checks it and falls back to Formspree.
     alert_to: str | None = None
+    # Part Q: the Bearer token for the /agent/ routes (app/auth.py), used by mcp_server/ and agent/. Local only:
+    # never set in Azure. Generate with `openssl rand -hex 32`.
+    agent_api_token: SecretStr | None = Field(default=None, min_length=32)
     # /stats (app/stats.py) counts real traffic from this date on (earlier: launch tests and drills), and leaves
     # out tickets from ALERT_TO and these extra addresses (comma-separated; personal data, never committed).
     stats_real_since: date = date(2026, 12, 21)

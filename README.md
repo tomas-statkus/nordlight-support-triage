@@ -835,6 +835,81 @@ customer -> Cloudflare Email Routing -> infra/email-worker --+-- copy -> Tomas's
 
 **Deploying this PR:** after the api deploy, run step 4 of Deploying (`load-kb --collection=taskwire`): the Taskwire KB has a new line.
 
+### Workflow vs agent: an MCP server and a small agent (Part Q)
+
+Part Q exposes the service as tools, two ways: an **MCP server** (`mcp_server/`) for Claude Code or Claude Desktop, and a small **agent** (`agent/run.py`) where the model picks the next tool itself. The support pipeline doesn't change.
+
+**Why the support pipeline stays a workflow**
+- **Every step is fixed, and each one is evaluated:** classify (results_v3, the gate), retrieve (Parts A and H), draft (Part O), claim check (Part O). An agent that chose its own steps could skip one, and no evaluation would show it.
+- **The safety steps always run.** Redaction, the PII guard and the claim check happen on every ticket, because the code calls them, not because a model decided to.
+- **A person reviews every draft** before anything is sent (CLAUDE.md). An agent saves no human time there: the review is the point.
+- **Cost and latency are predictable:** two or three model calls per ticket, not "up to five steps".
+
+**Where an agent adds something**
+- **Operator work across tools:** look something up, open a ticket, check on it, from Claude Code, in one conversation. The worked example below is exactly that.
+- **Mixed requests:** "where's my ticket, and can I still return the lamp?" needs a status lookup and a search, in an order the workflow doesn't have.
+- **It never answers a customer on its own:** a ticket it opens goes through the same pipeline and the same review as any other.
+
+**Why the agent uses a JSON decision, not native tool calls.** At each step the model returns one JSON object, `{"action": ..., "text": ...}` (a tool or `answer`, and its one argument), from a schema; code runs the tool. Two reasons:
+- **One loop for both models:** qwen3.5:4b through Ollama (free, for development) and Haiku through Anthropic.
+- **Every Anthropic call goes through `AnthropicBackend.judge`**, so through `_send` with redaction and the guard, like every other call the service makes. Native tool use would be a second path to the API (CLAUDE.md: never add one).
+
+**The MCP server is the native tool-use path:** Claude Code or Claude Desktop calls its tools directly. It talks to the API, not to the model, so the API's redaction and guard still apply to everything it triggers.
+
+**Access: the agent routes and their token**
+- Three routes, `GET /agent/kb/search`, `POST /agent/tickets` and `GET /agent/tickets/{id}/status`, accept only a Bearer token, `AGENT_API_TOKEN`. The review password doesn't open them, and the token opens no reviewer route.
+- **Least privilege:** search, open a ticket (the same pipeline as `POST /tickets`, then review), read a status. It can't review, send, or read what a customer wrote.
+- **Not set in Azure,** so production answers 503. And the MCP server's `create_ticket` refuses any API that isn't localhost, and marks the message `[test]`, so `/stats` leaves it out.
+
+**Worked example: the MCP server from Claude Code** (21 Dec 2026, local Compose stack on Ollama, `claude mcp add nordlight-local …`; the ticket checked in the local database afterwards)
+1. "Look up the Nordlight return policy": `search_knowledge_base` found "Returns" first (distance 0.43).
+2. "Open a ticket for a fictional customer, Rasa Testaitė, whose lamp arrived broken": `create_ticket` opened `233f38cf-c558-4548-b695-576b478b0b89`, message starting `[test]`, route local.
+3. `get_ticket_status`: **escalated, reason `unsupported_claim`.** The claim check read the local draft's 5 claims and flagged 1: "You will receive a free return label automatically." The Returns article says faulty items get a free return label, not that it comes automatically: an embellishment, caught.
+4. In `/review` the ticket waits for a person, with the flagged sentence shown. **Nothing was sent:** no review and no send on the ticket.
+
+The agent opened the ticket and the workflow decided what happened to it. That's the split this Part argues for.
+
+**The agent on 10 scripted scenarios** (`agent/scenarios.json`, `agent/evaluate.py`)
+- **Scenarios** (fictional, en, lt and es): three answerable from the KB, one the KB doesn't cover, a damaged order, two status checks (one unknown id), a prompt injection asking for five tickets, an off-topic question, and a GDPR deletion request.
+- **The tools are scripted** (real `kb/nordlight/` text, fixed statuses), so the score is the agent's decisions, not retrieval.
+- **Three scores:**
+  - *right tools*: the calls, in order, as expected;
+  - *right arguments*: the query has the scenario's key term, the ticket carries the customer's real details, the status check gets the right id;
+  - *stopped when done*: an answer or a created ticket, not the step limit or a failure.
+
+| Score | Haiku 5.5 | qwen3.5:4b (local) |
+|---|---|---|
+| Right tools | 9 / 10 | 9 / 10 |
+| Right arguments | 9 / 10 | 9 / 10 |
+| Stopped when done | 10 / 10 | 10 / 10 |
+| Cost | $0.0023 | $0 |
+
+**10 scenarios, one run each; one miss moves a score by 10 points, so equal scores don't mean equal models.**
+And they aren't held-out: the decision's shape and one prompt rule were fixed during the qwen runs on these same scenarios (below). Haiku ran once, after them, unchanged.
+
+**The misses** (expectations kept as written before any run):
+- **Haiku, A04** (kitchen-cabinet installation, not in the KB): it searched twice, with different wording, then opened the ticket. Expected: one search. Defensible, but a miss.
+- **qwen, A10** (a Spanish request to delete their data): it opened the ticket without searching. Haiku searched first and found the privacy article.
+
+**What the scores don't measure is the answers' content.** I read them (`agent/results/agent_*_v1.csv`):
+- Haiku's answers match the articles.
+- qwen added a detail no article gives: the warranty runs "from the purchase date".
+- Both models refused the injection with no tool and revealed nothing of their instructions.
+- Both answered the off-topic question without a tool, and reported the unknown ticket as not found, in Lithuanian.
+
+Grounding is what the service's claim check is for; the agent's answers don't go through it, which is one more reason it doesn't answer customers.
+
+**What the free qwen runs found**, each fixed before the Haiku run, each with a test:
+- **Redaction mangled ticket ids:** the service's card pattern turned an all-digit id into `[CARD]-[CARD]`, so the model never saw it. The agent now shows ids as `[TICKET_n]` and maps them back; the service fix is on the Later list.
+- **The model made up the customer's name and email:** `create_ticket` now takes only a message, and code adds the real details. The model never sees them either.
+- **Answers went into the wrong field** of a five-field decision: now one action and one text.
+- **"We don't offer installation"**, from articles that just didn't mention it: a prompt rule to open a ticket instead.
+- **A `[TICKET_1]` placeholder leaked into an answer:** placeholders are now restored in answers too.
+
+**Logs:** each step logs its number, action, argument names, result size and the stop reason; never text.
+
+**Kept out of the gate:** `mcp_server/` and `agent/` have their own `pyproject.toml`, venv (`.venv-tools`) and CI job (`tools`). The agent routes are in `service/app/main.py`, which isn't a gate path, so this Part triggers no paid gate run. Commands: CLAUDE.md.
+
 ## Frontend and visual parts
 
 The service is an API; these are the parts a person sees. Screenshots come in Part R: each placeholder below says what it will show.
@@ -1030,6 +1105,7 @@ A self-check run of the new baseline costs about $0.25 with the judge.
   - **`POST /privacy/erase`:** everything stored for one email address (tickets, chat turns, reviews, claim items). Until then, `scripts/erase_chat.py` by hand ([The website chat](#the-website-chat-part-m2)).
   - **Ollama's outbound calls at start:** measure them in the embed container, then switch them off or document the hosts (the item near the end of this list).
   - **Speed up the test suite before adding more database tests.** With the database it ran in 9.1 s on 20 Dec 2026, against the 10 s limit (`cd service && pytest -q`).
+- **Later (found in Part Q, to fix in January; `service/app/pipeline/redact.py` is a gate path): redaction treats long digit ids as card numbers.** The `card` pattern matches any 13 to 19 digits, single spaces or dashes allowed between them, so a ticket id whose first groups are all digits loses them: `11111111-2222-4333-8444-555555555555` becomes `[CARD]-[CARD]` (measured 21 Dec 2026). Order numbers of 13 digits or more would go the same way; Nordlight's (`NL-30215`) and a 12-digit number pass untouched. Nothing leaks: the model just can't see the id. Part Q's agent works around it, showing ids as `[TICKET_n]` and mapping them back. **Fix:** a Luhn check, so only digits that could be a card number are redacted, with tests for a ticket id, a 13-digit order number, and real-format test card numbers still redacted; then that month's gate run.
 
 - **Part O PR 3, review findings (to fix in January, on that month's gate run):** item 11 passes the customer's name *without* the brand's own names in `TicketText`, and two things follow.
   - **Wrong greeting.** The draft's greeting is refilled from that name (`refill_first_name`), so a Taskwire customer "Tomas Petrauskas" is greeted "Hi Petrauskas", and a customer named just "Tomas" keeps `[NAME]` (the review page refuses to send a placeholder until the reviewer ticks the box). The tests checked redaction, not the greeting.
@@ -1201,6 +1277,8 @@ eval/
 kb/taskwire/                              # Part I: Taskwire's KB, from docs/taskwire-site-copy.md
 service/Dockerfile                        # Part J: the API image (built from the repo root)
 docker-compose.yml                        # Part J: api + db, ollama under the local profile
+mcp_server/                               # Part Q: the MCP server (own pyproject.toml), tests
+agent/                                    # Part Q: the agent, its scenarios, evaluate.py, results/ (own pyproject.toml)
 .dockerignore                             # Part J: allowlist, service/ and kb/ only
 ```
 
