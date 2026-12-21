@@ -30,7 +30,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol, Self
+from typing import Any, Protocol
 
 import httpx
 
@@ -279,25 +279,17 @@ def anthropic_decider(model: str = HAIKU) -> AnthropicDecider:
 
 
 class McpTools:
-    """The MCP server (mcp_server/server.py) over stdio, as Claude Code runs it. Needs NORDLIGHT_AGENT_TOKEN."""
+    """The MCP server's tools, called from the agent's (synchronous) loop in a worker thread.
 
-    def __init__(self, server_path: Path = MCP_SERVER):
-        from mcp import Client, StdioServerParameters
+    The MCP client keeps anyio task groups open for the whole session, and anyio requires a session to be entered
+    and exited in the same task. So the session lives in one task (run_with_mcp), the loop runs in a thread, and
+    each call is handed back to the event loop: asyncio.run_coroutine_threadsafe(...).result()."""
 
-        env = {k: v for k, v in os.environ.items() if k in ("PATH", "NORDLIGHT_AGENT_TOKEN", "NORDLIGHT_API_URL")}
-        self._client = Client(StdioServerParameters(command=sys.executable, args=[str(server_path)], env=env))
-        self._runner = asyncio.Runner()  # one event loop held open for the session's lifetime
-
-    def __enter__(self) -> Self:
-        self._runner.run(self._client.__aenter__())
-        return self
-
-    def __exit__(self, *exc: object) -> None:
-        self._runner.run(self._client.__aexit__(None, None, None))
-        self._runner.close()
+    def __init__(self, client: Any, loop: asyncio.AbstractEventLoop):
+        self._client, self._loop = client, loop
 
     def call(self, name: str, arguments: dict[str, Any]) -> tuple[bool, Any]:
-        result = self._runner.run(self._client.call_tool(name, arguments))
+        result = asyncio.run_coroutine_threadsafe(self._client.call_tool(name, arguments), self._loop).result()
         text = result.content[0].text if result.content else ""
         if result.is_error:
             return False, text
@@ -305,6 +297,21 @@ class McpTools:
             return True, json.loads(text)
         except ValueError:
             return True, text
+
+
+def mcp_client(server_path: Path = MCP_SERVER) -> Any:
+    """A client for the MCP server over stdio, as Claude Code runs it. Needs NORDLIGHT_AGENT_TOKEN."""
+    from mcp import Client, StdioServerParameters
+
+    env = {k: v for k, v in os.environ.items() if k in ("PATH", "NORDLIGHT_AGENT_TOKEN", "NORDLIGHT_API_URL")}
+    return Client(StdioServerParameters(command=sys.executable, args=[str(server_path)], env=env))
+
+
+async def run_with_mcp(customer: Customer, decider: Decider, client: Any) -> Run:
+    """One agent run against an MCP client (not yet entered): the session is entered and exited in this task."""
+    async with client:
+        tools = McpTools(client, asyncio.get_running_loop())
+        return await asyncio.to_thread(run_agent, customer, decider, tools)
 
 
 def main(argv: list[str] | None = None, decider_for: Callable[[str], Decider] | None = None) -> None:
@@ -319,8 +326,7 @@ def main(argv: list[str] | None = None, decider_for: Callable[[str], Decider] | 
     logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     decider = (decider_for or (lambda b: anthropic_decider() if b == "anthropic" else OllamaDecider(args.ollama_url)))(
         args.backend)
-    with McpTools() as tools:
-        run = run_agent(Customer(args.name, args.email, args.message), decider, tools)
+    run = asyncio.run(run_with_mcp(Customer(args.name, args.email, args.message), decider, mcp_client()))
     print(run.answer)
 
 

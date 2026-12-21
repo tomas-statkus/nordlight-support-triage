@@ -181,3 +181,33 @@ def test_ticket_ids_are_shown_as_placeholders_and_mapped_back():
     assert run.answer == "Rasa Testaitė, ticket 11111111-2222-4333-8444-555555555555 is pending."
     assert "[TICKET_1]" in decider.shown[0] and "1111" not in decider.shown[0]
     assert tools.calls == [("get_ticket_status", {"ticket_id": "11111111-2222-4333-8444-555555555555"})]
+
+
+# -- the real MCP session (in-process server), as the review found the stdio path never ran in a test -------------
+
+
+def test_a_run_through_the_mcp_server_enters_and_exits_its_session_cleanly():
+    import asyncio
+    import sys
+    from pathlib import Path
+
+    from mcp import Client
+    from run import run_with_mcp
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "mcp_server"))
+    from server import make_server
+
+    requests = []
+
+    def api(request):
+        requests.append(request)
+        return httpx.Response(200, json=[{"title": "Returns", "snippet": "30 days.", "distance": 0.3}])
+
+    server = make_server("http://127.0.0.1:8000", "f" * 64, httpx.MockTransport(api))
+    decider = Scripted(decision("search_knowledge_base", query="returns"), decision("answer", answer="30 days."))
+    run = asyncio.run(run_with_mcp(CUSTOMER, decider, Client(server)))  # used to raise at exit
+
+    assert (run.stop, run.answer) == ("answered", "30 days.")
+    assert run.steps[0].ok and run.steps[0].result == {"articles": [{"title": "Returns", "snippet": "30 days.",
+                                                                     "distance": 0.3}]}
+    assert [r.url.path for r in requests] == ["/agent/kb/search"]
